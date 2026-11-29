@@ -471,7 +471,7 @@ try {
   });
   const archBase = archCraft.getStats();
   assert.ok(archBase.warmPoolCount > 0, `architectural-craft builds warm amber ground light pools (${archBase.warmPoolCount})`);
-  assert.equal(archBase.mothCount, 28, 'architectural-craft builds 28 lantern moths');
+  assert.equal(archBase.mothCount, 32, 'architectural-craft builds 32 lantern moths (8 interior lanterns x 4)');
 
   // Clear summer night -> moths visible; daytime -> hidden; winter -> hidden; dt=0 -> frozen
   phenology.setPhenology('summer', { silent: true });

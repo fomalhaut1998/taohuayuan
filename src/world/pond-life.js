@@ -29,7 +29,7 @@ export function createPondLife(options){
   }
   const material=(key,submerged=false,transparent=false)=>{if(!materials.has(key)){const m=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide,transparent:transparent,opacity:transparent?.62:1,depthWrite:!transparent});owned.add(m);materials.set(key,m);}return materials.get(key);};
   const meshSphere=pond?new THREE.Sphere(new THREE.Vector3(pond.x,pond.waterY+.3,pond.z),(pond.radius||9)+3.5):null;
-  function mesh(name,geometry,key='solid',submerged=false,instances=0){owned.add(geometry);const m=instances?new THREE.InstancedMesh(geometry,material(key,submerged,key==='ripples'),instances):new THREE.Mesh(geometry,material(key,submerged,key==='ripples'));m.name='pond-life-'+name;m.userData.submerged=submerged;m.renderOrder=key==='ripples'?5:0;if(instances){m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);if(meshSphere){m.boundingSphere=meshSphere;m.frustumCulled=true;}else m.frustumCulled=false;}group.add(m);return m;}
+  function mesh(name,geometry,key='solid',submerged=false,instances=0){owned.add(geometry);const matKey=instances?key+':inst':key;const m=instances?new THREE.InstancedMesh(geometry,material(matKey,submerged,key==='ripples'),instances):new THREE.Mesh(geometry,material(matKey,submerged,key==='ripples'));m.name='pond-life-'+name;m.userData.submerged=submerged;m.renderOrder=key==='ripples'?5:0;if(instances){m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);if(meshSphere){m.boundingSphere=meshSphere;m.frustumCulled=true;}else m.frustumCulled=false;}group.add(m);return m;}
   const surface=new PondGeometry(),underwater=new PondGeometry(),shore=new PondGeometry();
   const floor=(x,z)=>habitatSurface(field,x,z);
   function inRim(x,z){const r=village.pond.rim;let inside=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=i*TAU/r.length,b=j*TAU/r.length,ax=pond.x+Math.cos(a)*r[i],az=pond.z+Math.sin(a)*r[i],bx=pond.x+Math.cos(b)*r[j],bz=pond.z+Math.sin(b)*r[j];if((az>z)!==(bz>z)&&x<(bx-ax)*(z-az)/(bz-az)+ax)inside=!inside;}return inside;}
@@ -148,7 +148,7 @@ export function createPondLife(options){
   let triangles=0,drawCalls=0;group.traverse(o=>{if(o.isMesh){drawCalls++;triangles+=(o.geometry.index?.count||o.geometry.attributes.position.count)/3*(o.isInstancedMesh?o.count:1);}});
   const polygonArea=complete?village.pond.rim.reduce((sum,r,i)=>sum+r*village.pond.rim[(i+1)%village.pond.rim.length]*Math.sin(TAU/village.pond.rim.length)/2,0):1;
   return {group,blockers,targets,stations,layout,
-    update(dt,elapsed,sky){if(disposed||!Number.isFinite(dt)||dt<=0)return;const step=Math.min(dt,.05);time+=step;animate(step,sky?.getAppearance?.()||sky);},
+    update(dt,elapsed,sky){if(disposed||!Number.isFinite(dt)||dt<=0)return;const step=Math.min(dt,.05);time+=step;animate(step,sky?.getAppearanceState?.()||sky?.getAppearance?.()||sky);},
     getStats:()=>({counts:{...counts},triangles,drawCalls,surfaceCoverage:surfaceArea/polygonArea,time,touches,disposed,degraded:!complete,limits:{triangles:9000,drawCalls:14}}),
     dispose(){if(disposed)return;disposed=true;for(const resource of owned)resource.dispose();group.removeFromParent();}
   };

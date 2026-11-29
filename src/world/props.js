@@ -138,6 +138,10 @@ export function createProps(cfg, field, houses, plots, road) {
   // 舆图要画的那些家什：3D 里摆过一遍，图上照着同一份坐标再画一遍，
   // 免得图和景各说各话（图上有井、场景里没有之类）。
   const marks = [];
+  const blockers = [];
+  function addBlocker(x, z, hw, hd, rot, minY, maxY, source, part) {
+    blockers.push({ x, z, hw, hd, rot: rot || 0, minY, maxY, source, part });
+  }
   const cWood = new THREE.Color(cfg.wood);
   const cWoodDark = new THREE.Color(cfg.woodDark);
   const cStone = new THREE.Color(cfg.stone);
@@ -251,6 +255,7 @@ export function createProps(cfg, field, houses, plots, road) {
       }
     }
     marks.push({ kind: 'tree', x, z, r, h, blossom: !!blossom });
+    addBlocker(x, z, tw * 1.15, tw * 1.15, 0, gy - 0.15, gy + th + 0.5, 'props-tree', 'tree');
   }
 
   function put(geo, base, lx, ly, lz, sx, sy, sz, color, rotY, rotX) {
@@ -284,8 +289,8 @@ export function createProps(cfg, field, houses, plots, road) {
     };
   }
 
-  // ---------- 篱笆 ----------
-  function fence(hi, halfW, front, color) {
+  // ---------- 篱笆 / 矮青石院墙 ----------
+  function fence(hi, halfW, front, color, style = 'wood') {
     const b = local(hi);
     marks.push({ kind: 'fence', x: hi.x, z: hi.z, rot: hi.rot, halfW: halfW, front: front, back: -1.4, gap: 0.85 });
     const postH = 0.9;
@@ -300,6 +305,45 @@ export function createProps(cfg, field, houses, plots, road) {
     for (let x = -halfW + step * 0.5; x <= halfW; x += step) {
       if (Math.abs(x) < gap) continue;
       posts.push([x, front]);
+    }
+    if (style === 'stone') {
+      // 保持与木篱笆完全一致的 rand() 步进次数，不扰动后续树木/杂件布局
+      for (let i = 0; i < posts.length; i++) { void rand(); void rand(); }
+      const wallH = 0.86;
+      const wallT = 0.24;
+      const stoneGap = 1.05;
+      const cWallStone = cStone.clone().offsetHSL(0, -0.02, -0.03);
+      const cCoping = cStone.clone().offsetHSL(0, -0.02, -0.15);
+      const cPier = cStone.clone().offsetHSL(0, -0.01, -0.08);
+      const sideLen = front + 1.4;
+      const sideMidZ = (front - 1.4) * 0.5;
+      for (let s = -1; s <= 1; s += 2) {
+        // 两侧青石矮墙与压顶条石
+        put(RES.box, b, s * halfW, wallH * 0.5, sideMidZ, wallT, wallH, sideLen, cWallStone, 0);
+        put(RES.box, b, s * halfW, wallH + 0.045, sideMidZ, wallT + 0.09, 0.09, sideLen + 0.08, cCoping, 0);
+        // 前隅角石墩柱
+        put(RES.box, b, s * halfW, 0.54, front, 0.36, 1.08, 0.36, cPier, 0);
+        put(RES.box, b, s * halfW, 1.11, front, 0.44, 0.09, 0.44, cCoping, 0);
+        // 院门两侧青石门柱与挑顶石帽
+        put(RES.box, b, s * (stoneGap + 0.16), 0.62, front, 0.36, 1.24, 0.36, cPier, 0);
+        put(RES.box, b, s * (stoneGap + 0.16), 1.28, front, 0.46, 0.10, 0.46, cCoping, 0);
+      }
+      const segLen = Math.max(0.2, halfW - (stoneGap + 0.30));
+      const segMidX = (stoneGap + 0.30) + segLen * 0.5;
+      for (let s = -1; s <= 1; s += 2) {
+        put(RES.box, b, s * segMidX, wallH * 0.5, front, segLen, wallH, wallT, cWallStone, 0);
+        put(RES.box, b, s * segMidX, wallH + 0.045, front, segLen + 0.06, 0.09, wallT + 0.09, cCoping, 0);
+      }
+      for (let s = -1; s <= 1; s += 2) {
+        const sp = b.px(s * halfW, sideMidZ);
+        const sgy = field.sample(sp.x, sp.z);
+        addBlocker(sp.x, sp.z, 0.14, sideLen * 0.5, hi.rot, sgy - 0.15, sgy + wallH + 0.09, 'props-fence', 'fence');
+        const frontHalf = (halfW - stoneGap) * 0.5;
+        const fp = b.px(s * (stoneGap + frontHalf), front);
+        const fgy = field.sample(fp.x, fp.z);
+        addBlocker(fp.x, fp.z, frontHalf, 0.14, hi.rot, fgy - 0.15, fgy + wallH + 0.18, 'props-fence', 'fence');
+      }
+      return;
     }
     for (let i = 0; i < posts.length; i++) {
       const p = posts[i];
@@ -319,6 +363,21 @@ export function createProps(cfg, field, houses, plots, road) {
         put(RES.box, b, s * (gap + segW), railY[r], front, segW * 2, 0.075, 0.055, color, 0);
       }
     }
+    const sideLen = front + 1.4;
+    const sideMidZ = (front - 1.4) * 0.5;
+    for (let s = -1; s <= 1; s += 2) {
+      const sp = b.px(s * halfW, sideMidZ);
+      const sgy = field.sample(sp.x, sp.z);
+      addBlocker(sp.x, sp.z, 0.09, sideLen * 0.5, hi.rot, sgy - 0.15, sgy + postH, 'props-fence', 'fence');
+    }
+    const segW = (halfW - gap) * 0.5;
+    if (segW > 0.05) {
+      for (let s = -1; s <= 1; s += 2) {
+        const fp = b.px(s * (gap + segW), front);
+        const fgy = field.sample(fp.x, fp.z);
+        addBlocker(fp.x, fp.z, segW, 0.09, hi.rot, fgy - 0.15, fgy + postH, 'props-fence', 'fence');
+      }
+    }
   }
 
   // ---------- 水缸 ----------
@@ -330,6 +389,8 @@ export function createProps(cfg, field, houses, plots, road) {
     put(RES.vat, b, lx, 0, lz, r * 2, 0.495, r * 2, cClay.clone().offsetHSL(0, 0, (rand() - 0.5) * 0.05), rand());
     // Recessed water, not a clay cap. Keep the legacy RNG draw for stable layouts.
     put(RES.cyl10, b, lx, 0.30, lz, r * 1.43, 0.008, r * 1.43, new THREE.Color('#526C60'), rand());
+    const vgy = field.sample(vp.x, vp.z);
+    addBlocker(vp.x, vp.z, r, r, hi.rot, vgy - 0.1, vgy + 0.52, 'props-vat', 'vat');
   }
 
   // ---------- 石磨 ----------
@@ -340,6 +401,8 @@ export function createProps(cfg, field, houses, plots, road) {
     put(RES.cyl10, b, lx, 0.16, lz, 1.05, 0.32, 1.05, cStone, 0);
     put(RES.cyl10, b, lx, 0.4, lz, 0.92, 0.16, 0.92, cStone.clone().offsetHSL(0, 0, 0.06), 0);
     put(RES.box, b, lx + 0.62, 0.42, lz, 0.7, 0.07, 0.09, cWoodDark, 0);
+    const mgy = field.sample(mp.x, mp.z);
+    addBlocker(mp.x, mp.z, 0.56, 0.54, hi.rot, mgy - 0.1, mgy + 0.54, 'props-mill', 'mill');
   }
 
   // ---------- 水井 ----------
@@ -360,6 +423,7 @@ export function createProps(cfg, field, houses, plots, road) {
     put(RES.bucket, b, 0.18, 0.86, 0, 0.28, 0.30, 0.28, cWood, 0);
     put(RES.band, b, 0.18, 1.02, 0, 0.25, 0.022, 0.25, cWoodDark, 0);
     put(RES.box, b, 0.18, 1.24, 0, 0.022, 0.26, 0.022, cStraw, 0);
+    addBlocker(x, z, 0.76, 0.76, 0, gy - 0.1, gy + 2.26, 'props-well', 'well');
   }
 
   // ---------- 柴堆 ----------
@@ -376,6 +440,8 @@ export function createProps(cfg, field, houses, plots, road) {
         put(RES.cyl6, b, x, y, lz, 0.24, 1.02, 0.24, cWoodDark.clone().offsetHSL(0, 0, (rand() - 0.5) * 0.09), 0, Math.PI / 2);
       }
     }
+    const wgy = field.sample(wp.x, wp.z);
+    addBlocker(wp.x, wp.z, 0.62, 0.52, hi.rot, wgy - 0.1, wgy + 0.74, 'props-woodpile', 'woodpile');
   }
 
   // ---------- 酒坛 ----------
@@ -390,6 +456,8 @@ export function createProps(cfg, field, houses, plots, road) {
       const h = 0.36 + rand() * 0.12;
       put(RES.wineJar, b, x, 0, z, 0.34, h + 0.06, 0.34, cClay.clone().offsetHSL(0, 0, (rand() - 0.5) * 0.07), rand());
     }
+    const jgy = field.sample(jp.x, jp.z);
+    addBlocker(jp.x, jp.z, 0.44, 0.44, hi.rot, jgy - 0.1, jgy + 0.54, 'props-jars', 'jars');
   }
 
   // ---------- 菜畦 ----------
@@ -419,6 +487,8 @@ export function createProps(cfg, field, houses, plots, road) {
       const x = lx - 0.9 + i * 0.9;
       put(RES.cloth, b, x, 1.34, lz, 0.64, 0.74, 0.42, cCloth.clone().offsetHSL(0, 0, (rand() - 0.5) * 0.1), 0);
     }
+    const cgy = field.sample(cp.x, cp.z);
+    addBlocker(cp.x, cp.z, 1.56, 0.16, hi.rot, cgy - 0.1, cgy + 1.80, 'props-clothesline', 'clothesline');
   }
 
   // ---------- 石凳 ----------
@@ -430,6 +500,8 @@ export function createProps(cfg, field, houses, plots, road) {
     for (let s = -1; s <= 1; s += 2) {
       put(RES.box, b, lx + s * 0.42, 0.18, lz, 0.14, 0.36, 0.32, cStone.clone().offsetHSL(0, 0, -0.05), 0);
     }
+    const bgy = field.sample(bp.x, bp.z);
+    addBlocker(bp.x, bp.z, 0.56, 0.22, hi.rot, bgy - 0.1, bgy + 0.48, 'props-bench', 'bench');
   }
 
   // ---------- 鸡窝 ----------
@@ -442,6 +514,8 @@ export function createProps(cfg, field, houses, plots, road) {
     put(RES.gableRoof, b, lx, 0.72, lz, 1.18, 0.34, 0.96, cStraw, rot);
     void rand();
     put(RES.ico, b, lx + 0.1, 0.12, lz + 0.5, 0.5, 0.16, 0.4, cStraw.clone().offsetHSL(0, 0, 0.05), 0);
+    const ogy = field.sample(op.x, op.z);
+    addBlocker(op.x, op.z, 0.54, 0.44, hi.rot + rot, ogy - 0.1, ogy + 0.88, 'props-coop', 'coop');
   }
 
   // ---------- 门面：门框 / 门槛 / 石阶 / 秦汉直棂窗 ----------
@@ -453,56 +527,57 @@ export function createProps(cfg, field, houses, plots, road) {
 
   function facade(hi) {
     const b = local(hi);
-    // 石脚 + 四角木骨：一整面平墙最假，先给它一条基座和四根柱子
-    put(RES.box, b, 0, 0.19, 0, hi.w + 0.3, 0.38, hi.d + 0.3, cStone.clone().offsetHSL(0, 0, -0.04), 0);
+    const plinthH = hi.plinthH ?? 0.16;
+    const isDarkTrim = hi.bodyVariant === 0;
+    const cPost = isDarkTrim ? new THREE.Color('#3F362E') : cWoodDark;
+    const cFrame = isDarkTrim ? new THREE.Color('#4B4036') : cWinTimber;
+    const cJamb = isDarkTrim ? new THREE.Color('#3C332B') : cWinJamb;
+    // 夯实台基石脚（顶面平齐室内地坪 gy + plinthH）+ 四角木骨
+    put(RES.box, b, 0, plinthH * 0.5, 0, hi.w + 0.34, plinthH, hi.d + 0.34, cStone.clone().offsetHSL(0, 0, isDarkTrim ? -0.08 : -0.04), 0);
     for (let sx = -1; sx <= 1; sx += 2) {
       for (let sz = -1; sz <= 1; sz += 2) {
         put(RES.box, b, sx * (hi.w * 0.5 - 0.02), hi.h * 0.5, sz * (hi.d * 0.5 - 0.02),
-          0.17, hi.h, 0.17, cWoodDark, 0);
+          0.18, hi.h, 0.18, cPost, 0);
       }
     }
     // 檐口板：把墙顶和屋顶的接缝压住
-    put(RES.box, b, 0, hi.h + 0.04, hi.d * 0.5 + 0.12, hi.w + 0.5, 0.16, 0.2, cWoodDark, 0);
+    put(RES.box, b, 0, hi.h + 0.04, hi.d * 0.5 + 0.12, hi.w + 0.5, 0.16, 0.2, cPost, 0);
     const fz = hi.d * 0.5 + 0.032;
-    const doorW = 1.15;
-    const doorH = 2.0;
-    // 门框两柱 + 门楣（温润老榆木色）
+    const doorHalfFrac = hi.doorHalfFrac ?? 0.094;
+    const doorTopFrac = hi.doorTopFrac ?? 0.735;
+    const doorW = Math.max(1.15, hi.w * doorHalfFrac * 2);
+    const doorH = Math.max(2.0, hi.h * doorTopFrac - 0.15);
+    // 门框两柱 + 门楣（真实贯通门洞，活动门扇由 house-interiors 接管）
     for (let s = -1; s <= 1; s += 2) {
-      put(RES.box, b, s * (doorW * 0.5 + 0.065), doorH * 0.5 + 0.08, fz + 0.012, 0.13, doorH + 0.18, 0.14, cWinTimber, 0);
+      put(RES.box, b, s * (doorW * 0.5 + 0.065), doorH * 0.5 + 0.08, fz + 0.012, 0.13, doorH + 0.18, 0.14, cFrame, 0);
     }
-    put(RES.box, b, 0, doorH + 0.20, fz + 0.016, doorW + 0.38, 0.15, 0.18, cWinTimber, 0);
-    // 两扇木门板（略退入框内，既合闭户人家，也不穿出敞门人家的暗室门槛）
-    for (let s = -1; s <= 1; s += 2) {
-      put(RES.box, b, s * 0.275, 1.01, hi.d * 0.5 + 0.036, 0.52, 1.86, 0.022, cDoor, 0);
-      put(RES.box, b, s * 0.275, 1.01, hi.d * 0.5 + 0.046, 0.048, 1.86, 0.016, cWinJamb, 0);
-    }
-    // 门槛石 + 阶前石
-    put(RES.box, b, 0, 0.09, fz + 0.14, doorW + 0.3, 0.18, 0.5, cStone, 0);
-    put(RES.box, b, 0, 0.05, fz + 0.62, doorW + 0.9, 0.14, 0.55, cStone.clone().offsetHSL(0, 0, -0.04), 0);
-    // 两扇秦汉直棂木窗：精准对齐 village.js (±0.29 * hi.w) 与直棂窗位，深色内室暗影取代刺眼亮白窗纸
-    const wy = -0.15 + 0.565 * hi.h;
-    const winW = 0.17 * hi.w;
-    const winH = 0.26 * hi.h;
+    put(RES.box, b, 0, doorH + 0.14, fz + 0.016, doorW + 0.42, 0.16, 0.19, cFrame, 0);
+    void cDoor;
+    // 门槛石 + 阶前石（有前廊时移至前廊外沿）
+    const porchD = hi.porchDepth || 0;
+    put(RES.box, b, 0, plinthH * 0.5 + 0.005, fz + 0.14, doorW + 0.34, plinthH + 0.01, 0.48, cStone, 0);
+    put(RES.box, b, 0, plinthH * 0.28, fz + porchD + 0.58, doorW + 0.96, Math.max(0.11, plinthH * 0.56), 0.56, cStone.clone().offsetHSL(0, 0, -0.04), 0);
+    // 两扇秦汉透光直棂木窗：按各自体式精准对齐 village.js 镂空窗洞，内外通透
+    const wy = -0.15 + (hi.winMidYFrac ?? 0.565) * hi.h;
+    const winW = (hi.winWFrac ?? 0.17) * hi.w;
+    const winH = (hi.winHFrac ?? 0.26) * hi.h;
+    const winCenter = (hi.winCenterFrac ?? 0.29) * hi.w;
     const wz = hi.d * 0.5 + 0.012;
     for (let s = -1; s <= 1; s += 2) {
       void rand(); // 保持旧版随机数序列严格一致
-      const wx = s * hi.w * 0.29;
-      // 老木窗楣、窗台与两侧窗框立颊
-      put(RES.box, b, wx, wy + winH * 0.5 + 0.038, wz + 0.018, winW + 0.16, 0.064, 0.072, cWinTimber, 0);
-      put(RES.box, b, wx, wy - winH * 0.5 - 0.034, wz + 0.020, winW + 0.18, 0.062, 0.082, cWinTimber, 0);
-      put(RES.box, b, wx - winW * 0.5 - 0.038, wy, wz + 0.016, 0.064, winH + 0.08, 0.066, cWinJamb, 0);
-      put(RES.box, b, wx + winW * 0.5 + 0.038, wy, wz + 0.016, 0.064, winH + 0.08, 0.066, cWinJamb, 0);
-      // 内退暗室与竹帘油绢底影（不再是耀眼白纸块）
-      put(RES.box, b, wx, wy, hi.d * 0.5 + 0.006, winW, winH, 0.014, cWinInterior, 0);
+      const wx = s * winCenter;
+      put(RES.box, b, wx, wy + winH * 0.5 + 0.038, wz + 0.018, winW + 0.16, 0.064, 0.072, cFrame, 0);
+      put(RES.box, b, wx, wy - winH * 0.5 - 0.034, wz + 0.020, winW + 0.18, 0.062, 0.082, cFrame, 0);
+      put(RES.box, b, wx - winW * 0.5 - 0.038, wy, wz + 0.016, 0.064, winH + 0.08, 0.066, cJamb, 0);
+      put(RES.box, b, wx + winW * 0.5 + 0.038, wy, wz + 0.016, 0.064, winH + 0.08, 0.066, cJamb, 0);
       for (let k = -1; k <= 1; k++) {
-        put(RES.box, b, wx + k * (winW * 0.20), wy, wz + 0.014, 0.024, winH, 0.024, cWinShade, 0);
+        put(RES.box, b, wx + k * (winW * 0.20), wy, wz + 0.010, 0.022, winH, 0.022, cWinShade, 0);
       }
-      put(RES.box, b, wx, wy + winH * 0.34, wz + 0.010, winW, 0.022, 0.018, cWinShade, 0);
-      // 窗台承托老木石沿
+      put(RES.box, b, wx, wy + winH * 0.34, wz + 0.008, winW, 0.020, 0.016, cWinShade, 0);
       put(RES.box, b, wx, wy - winH * 0.5 - 0.078, wz + 0.028, winW + 0.24, 0.058, 0.12, cSillBlend, 0);
     }
-    // 檐下压一道暗影：屋顶与墙面的接缝不压住，整栋房子像一块切开的蛋糕
-    const cShade = cWoodDark.clone().multiplyScalar(0.52);
+    // 檐下压一道暗影
+    const cShade = cPost.clone().multiplyScalar(0.52);
     put(RES.box, b, 0, hi.h - 0.1, hi.d * 0.5 + 0.05, hi.w + 0.42, 0.2, 0.06, cShade, 0);
     put(RES.box, b, 0, hi.h - 0.1, -hi.d * 0.5 - 0.05, hi.w + 0.42, 0.2, 0.06, cShade, 0);
     put(RES.box, b, hi.w * 0.5 + 0.05, hi.h - 0.1, 0, 0.06, 0.2, hi.d + 0.42, cShade, 0);
@@ -510,12 +585,12 @@ export function createProps(cfg, field, houses, plots, road) {
     sideWindows(hi);
   }
 
-  // ---------- 侧墙 / 背墙的秦汉直棂窗 ----------
+  // ---------- 侧墙 / 背墙的秦汉透光直棂窗 ----------
   function sideWindows(hi) {
     const b = local(hi);
-    const wy = -0.15 + 0.565 * hi.h;
-    const winZ = 0.23 * hi.d;
-    const winH = 0.26 * hi.h;
+    const wy = -0.15 + (hi.winMidYFrac ?? 0.565) * hi.h;
+    const winZ = (hi.sideWinFrac ?? 0.23) * hi.d;
+    const winH = (hi.winHFrac ?? 0.26) * hi.h;
     const n = hi.d > 8.6 ? 2 : 1;
     for (let s = -1; s <= 1; s += 2) {
       const lx = s * (hi.w * 0.5 + 0.008);
@@ -525,25 +600,24 @@ export function createProps(cfg, field, houses, plots, road) {
         put(RES.box, b, lx + s * 0.020, wy - winH * 0.5 - 0.034, lz, 0.078, 0.060, winZ + 0.18, cWinTimber, 0);
         put(RES.box, b, lx + s * 0.016, wy, lz - winZ * 0.5 - 0.036, 0.064, winH + 0.08, 0.064, cWinJamb, 0);
         put(RES.box, b, lx + s * 0.016, wy, lz + winZ * 0.5 + 0.036, 0.064, winH + 0.08, 0.064, cWinJamb, 0);
-        put(RES.box, b, lx, wy, lz, 0.014, winH, winZ, cWinInterior, 0);
         for (let m = -1; m <= 1; m++) {
-          put(RES.box, b, lx + s * 0.014, wy, lz + m * (winZ * 0.22), 0.024, winH, 0.026, cWinShade, 0);
+          put(RES.box, b, lx + s * 0.010, wy, lz + m * (winZ * 0.22), 0.022, winH, 0.022, cWinShade, 0);
         }
-        put(RES.box, b, lx + s * 0.010, wy + winH * 0.34, lz, 0.020, 0.022, winZ, cWinShade, 0);
+        put(RES.box, b, lx + s * 0.008, wy + winH * 0.34, lz, 0.018, 0.020, winZ, cWinShade, 0);
         put(RES.box, b, lx + s * 0.028, wy - winH * 0.5 - 0.076, lz, 0.11, 0.056, winZ + 0.22, cSillBlend, 0);
       }
     }
-    // 背墙一扇小直棂窗（后窗）
+    // 背墙一扇透光直棂窗（与 village.js backWinFrac 精准对齐）
     const bz = -hi.d * 0.5 - 0.008;
-    const bWinW = 0.78;
-    const bWinH = 0.66;
+    const bWinW = Math.max(0.78, (hi.backWinFrac ?? 0.116) * hi.w);
+    const bWinH = Math.max(0.66, 0.23 * hi.h);
     put(RES.box, b, 0, wy + bWinH * 0.5 + 0.034, bz - 0.018, bWinW + 0.14, 0.058, 0.068, cWinTimber, 0);
     put(RES.box, b, 0, wy - bWinH * 0.5 - 0.034, bz - 0.020, bWinW + 0.16, 0.060, 0.076, cWinTimber, 0);
     put(RES.box, b, -bWinW * 0.5 - 0.034, wy, bz - 0.016, 0.062, bWinH + 0.06, 0.062, cWinJamb, 0);
     put(RES.box, b, bWinW * 0.5 + 0.034, wy, bz - 0.016, 0.062, bWinH + 0.06, 0.062, cWinJamb, 0);
-    put(RES.box, b, 0, wy, bz, bWinW, bWinH, 0.016, cWinInterior, 0);
-    put(RES.box, b, 0, wy, bz - 0.014, 0.028, bWinH, 0.026, cWinShade, 0);
+    put(RES.box, b, 0, wy, bz - 0.010, 0.026, bWinH, 0.024, cWinShade, 0);
     void cPaper;
+    void cWinInterior;
   }
 
   // ---------- 檐下挂的蒜辫与草药（汉晋合时风物） ----------
@@ -586,6 +660,8 @@ export function createProps(cfg, field, houses, plots, road) {
       put(RES.cyl6, b, hx, 2.05, hz, 0.13, 0.4, 0.13, cWoodDark, 0);
       // 草垛下压一圈散草
       put(RES.cyl10, b, hx, 0.14, hz, 2.4, 0.06, 2.4, cStraw.clone().offsetHSL(0, 0, -0.06), 0);
+      const hgy = field.sample(x + hx, z + hz);
+      addBlocker(x + hx, z + hz, 0.92, 0.92, 0, hgy - 0.1, hgy + 2.15, 'props-thresh-hay', 'hay');
     }
     // 石碾：碾盘 + 躺在盘上的石磙
     const px = -r * 0.15;
@@ -594,6 +670,8 @@ export function createProps(cfg, field, houses, plots, road) {
     put(RES.cyl10, b, px, 0.46, pz, 0.95, 0.5, 0.95, cStone.clone().offsetHSL(0, 0, 0.05), 0);
     put(RES.cyl8, b, px + 0.62, 0.42, pz, 0.7, 1.35, 0.7, cStone.clone().offsetHSL(0, 0, 0.09), 0, Math.PI * 0.5);
     put(RES.box, b, px + 0.62, 0.42, pz, 0.1, 0.1, 1.5, cWood, 0);
+    const rgy = field.sample(x + px, z + pz);
+    addBlocker(x + px + 0.15, z + pz, 1.05, 0.98, 0, rgy - 0.1, rgy + 0.78, 'props-thresh-roller', 'roller');
     // 摊开晒的谷子：几片浅黄
     for (let i = 0; i < 4; i++) {
       const a = rand() * 6.28;
@@ -647,6 +725,7 @@ export function createProps(cfg, field, houses, plots, road) {
       put(RES.ico, b, x, 0.44 + detailRand() * 0.04, z, 0.23, 0.17, 0.22, color, detailRand() * 6.28);
     }
     marks.push({ kind: 'basket', x: p.x, z: p.z, r: 0.4 });
+    addBlocker(p.x, p.z, 0.36, 0.36, hi.rot, b.y - 0.1, b.y + 0.52, 'props-basket', 'basket');
   }
 
   function leaningTools(hi) {
@@ -681,18 +760,21 @@ export function createProps(cfg, field, houses, plots, road) {
   // ---- 布置 ----
   for (let i = 0; i < houses.length; i++) {
     const hi = houses[i];
+    const porchD = hi.porchDepth || 0;
+    const shedSide = hi.sideShed ? hi.sideShed.side : 0;
+    const shedW = hi.sideShed ? hi.sideShed.w : 0;
     facade(hi);
-    if (i % 2 === 0) hanging(hi);
-    if (i % 2 === 0) fence(hi, hi.w * 0.5 + 1.1, hi.d * 0.5 + 1.9, cWood.clone().offsetHSL(0, 0, (rand() - 0.5) * 0.05));
-    vat(hi, -1.25 - rand() * 0.4, hi.d * 0.5 + 0.75);
-    if (i % 2 === 1) garden(hi, 2.6 + rand() * 0.4, hi.d * 0.5 + 2.2, 2.4, 2.2);
+    if (i % 2 === 0 && !porchD) hanging(hi);
+    if (i % 2 === 0) fence(hi, hi.w * 0.5 + (shedSide > 0 ? shedW : 0) + 1.1, hi.d * 0.5 + porchD + 1.9, cWood.clone().offsetHSL(0, 0, (rand() - 0.5) * 0.05), i === 0 ? 'stone' : 'wood');
+    vat(hi, -1.35 - rand() * 0.4, hi.d * 0.5 + porchD + 0.85);
+    if (i % 2 === 1) garden(hi, 2.6 + rand() * 0.4, hi.d * 0.5 + porchD + 2.2, 2.4, 2.2);
     if (i % 3 === 2) woodpile(hi, 1.9 + rand() * 0.5, -hi.d * 0.5 - 0.9);
-    if (i % 3 === 0) jars(hi, 1.0 + rand() * 0.3, hi.d * 0.5 + 0.9);
-    if (i % 3 === 1) bench(hi, -1.9 - rand() * 0.3, hi.d * 0.5 + 1.5);
+    if (i % 3 === 0) jars(hi, 1.2 + rand() * 0.3, hi.d * 0.5 + porchD + 0.95);
+    if (i % 3 === 1) bench(hi, -2.0 - rand() * 0.3, hi.d * 0.5 + porchD + 1.55);
     if (i === 2) clothesLine(hi, 0, -hi.d * 0.5 - 1.8);
-    if (i === 4) coop(hi, 2.2, -hi.d * 0.5 - 1.3);
+    if (i === 4) coop(hi, 2.4, -hi.d * 0.5 - 1.3);
     // 每家都有门侧菜篮；背墙交替出现靠墙农具与晒席，避免复制同一个院子。
-    produceBasket(hi, -hi.w * 0.34, hi.d * 0.5 + 0.82, i % 3 !== 0);
+    produceBasket(hi, -hi.w * 0.34, hi.d * 0.5 + porchD + 0.85, i % 3 !== 0);
     if (i % 2 === 0) leaningTools(hi);
     if (i % 3 === 1 && i !== 4) dryingMat(hi);
   }
@@ -720,6 +802,7 @@ export function createProps(cfg, field, houses, plots, road) {
       put(RES.box, b, 0, 0.3 + r * 0.3, 0, 0.05, 0.07, len, cWood, 0);
     }
     marks.push({ kind: 'fence', x: x, z: z, rot: ang, halfW: 0.5, front: len * 0.5, back: -len * 0.5, gap: 0 });
+    addBlocker(x, z, 0.10, len * 0.5, ang, b.y - 0.15, b.y + 0.86, 'props-fence-seg', 'fence');
   }
 
   function bedPatch(x, z, ang, w, d) {
@@ -747,6 +830,7 @@ export function createProps(cfg, field, houses, plots, road) {
     // One shouldered, softly gathered stack, inside the old cone footprint.
     put(RES.hay, b, 0, 0, 0, rr * 2.2, hh + rr * 1.15, rr * 2.2, cStraw, 0);
     dressSpots.push([x, z, rr + 0.6]);
+    addBlocker(hx, hz, rr * 0.92, rr * 0.92, 0, b.y - 0.1, b.y + hh + rr * 0.95, 'props-haystack', 'haystack');
   }
 
   function woodStack(x, z, ang) {
@@ -758,16 +842,19 @@ export function createProps(cfg, field, houses, plots, road) {
       }
     }
     dressSpots.push([x, z, 0.9]);
+    addBlocker(x, z, 0.42, 0.74, ang, b.y - 0.1, b.y + 0.68, 'props-woodstack', 'woodstack');
   }
 
   function stonePile(x, z, n) {
+    const gy = field.sample(x, z);
     for (let i = 0; i < n; i++) {
       const rr = 0.22 + rand() * 0.26;
-      put(RES.ico, { x: x, y: field.sample(x, z), z: z, rot: 0 },
+      put(RES.ico, { x: x, y: gy, z: z, rot: 0 },
         (rand() - 0.5) * 1.1, rr * 0.55, (rand() - 0.5) * 1.1,
         rr * 2, rr * 1.4, rr * 2, cStone.clone().offsetHSL(0, 0, (rand() - 0.5) * 0.08), rand() * 3);
     }
     dressSpots.push([x, z, 0.9]);
+    addBlocker(x, z, 0.58, 0.58, 0, gy - 0.1, gy + 0.55, 'props-stonepile', 'stonepile');
   }
 
   function bushPatch(x, z, n) {
@@ -798,13 +885,15 @@ export function createProps(cfg, field, houses, plots, road) {
         const off = 4.4 + rand() * 3.6;
         const x = p0.x + p0.nx * off * sd;
         const z = p0.z + p0.nz * off * sd;
-        let bad = nearSpur(x, z, 2.5) || field.sample(x, z) < 0.6;
+        let bad = nearSpur(x, z, 2.5) || field.sample(x, z) < 0.6 || Math.hypot(x - 22, z + 60) < 4.2;
         for (let k = 0; k < plots.length && !bad; k++) {
           if (Math.hypot(x - plots[k][0], z - plots[k][1]) < 6.2) bad = true;
         }
         for (let k = 0; k < houses.length && !bad; k++) {
           const hi = houses[k];
-          if (Math.hypot(x - hi.x, z - hi.z) < Math.hypot(hi.w, hi.d) * 0.5 + 2.4) bad = true;
+          const hxHalf = hi.w * 0.5 + (hi.sideShed ? hi.sideShed.w : 0);
+          const hzHalf = hi.d * 0.5 + (hi.porchDepth || 0);
+          if (Math.hypot(x - hi.x, z - hi.z) < Math.hypot(hxHalf, hzHalf) + 2.2) bad = true;
         }
         for (let k = 0; k < marks.length && !bad; k++) {
           const m = marks[k];
@@ -865,12 +954,14 @@ export function createProps(cfg, field, houses, plots, road) {
       tries++;
       const x = 18.5 + rand() * 29.5;
       const z = -38 - rand() * 176;
-      if (field.sample(x, z) < 0.6) continue;
-      // 屋子与院子
+      if (field.sample(x, z) < 0.6 || Math.hypot(x - 22, z + 60) < 4.8 || (Math.abs(z + 188) < 5.0 && x < 26)) continue;
+      // 屋子、前廊、附檐与院子
       let bad = false;
       for (let i = 0; i < houses.length && !bad; i++) {
         const hi = houses[i];
-        const rr = Math.hypot(hi.w, hi.d) * 0.5 + 2.1;
+        const hxHalf = hi.w * 0.5 + (hi.sideShed ? hi.sideShed.w : 0);
+        const hzHalf = hi.d * 0.5 + (hi.porchDepth || 0);
+        const rr = Math.hypot(hxHalf, hzHalf) + 2.1;
         if (Math.hypot(x - hi.x, z - hi.z) < rr) bad = true;
       }
       if (bad) continue;
@@ -917,5 +1008,5 @@ export function createProps(cfg, field, houses, plots, road) {
   const group = new THREE.Group();
   group.name = 'props';
   group.add(mesh);
-  return { group: group, tris: sk.pos.length / 9, marks: marks };
+  return { group: group, tris: sk.pos.length / 9, marks: marks, blockers: blockers };
 }

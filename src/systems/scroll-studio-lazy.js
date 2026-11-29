@@ -300,6 +300,8 @@ export function createLazyScrollStudio(options = {}) {
     setCustomInscription: (opts) => (real ? real.setCustomInscription(opts) : null),
     getCustomInscription: () => (real ? real.getCustomInscription() : { verse: '', seal: '', sealStyle: 'zhuwen' }),
     getAvailableQuestSeals: () => (real ? real.getAvailableQuestSeals() : []),
+    getCommissions: (meta) => (real ? real.getCommissions(meta) : []),
+    completeMatchingCommissions: (meta) => (real ? real.completeMatchingCommissions(meta) : []),
     captureScrollDataUrl: (opts) => (real ? real.captureScrollDataUrl(opts) : ensureLoaded().then(s => s?.captureScrollDataUrl?.(opts) ?? null)),
     downloadSavedScroll: (id) => (real ? real.downloadSavedScroll(id) : ensureLoaded().then(s => s?.downloadSavedScroll?.(id) ?? false)),
     removeSavedScroll: (id) => (real ? real.removeSavedScroll(id) : false),

@@ -314,6 +314,7 @@ export function createBoats(cfg, stream, terrainCfg, curve, field) {
   for (const key in cfg.colors) colors[key] = new THREE.Color(cfg.colors[key]);
   const waterLevel = terrainCfg.waterLevel;
   const list = [];
+  const blockers = [];
   const moor = createSink();
   const halfLength = cfg.length * 0.5;
 
@@ -372,6 +373,26 @@ export function createBoats(cfg, stream, terrainCfg, curve, field) {
     put(moor, CYL, bank.x, bank.y + cfg.mooring.poleHeight * 0.5 - 0.04, bank.z,
       cfg.mooring.poleRadius * 2, cfg.mooring.poleHeight, cfg.mooring.poleRadius * 2,
       colors.bamboo, 0, 0, 0);
+    blockers.push({
+      x: bank.x,
+      z: bank.z,
+      hw: Math.max(0.12, cfg.mooring.poleRadius * 1.4),
+      hd: Math.max(0.12, cfg.mooring.poleRadius * 1.4),
+      rot: 0,
+      minY: bank.y - 0.1,
+      maxY: bank.y + cfg.mooring.poleHeight,
+      source: 'boat-mooring-pole-' + i
+    });
+    blockers.push({
+      x: spec.x,
+      z: spec.z,
+      hw: halfLength * 0.85,
+      hd: cfg.width * 0.45,
+      rot: yaw,
+      minY: waterLevel - 0.3,
+      maxY: waterLevel + cfg.freeboard + (spec.canopy ? cfg.width * cfg.canopy.radius * cfg.canopy.height : 0.25),
+      source: 'boat-' + i
+    });
     // 缆绳分几段往下垂，避免两点之间一根直杆似的折线
     let px = bank.x;
     let py = top;
@@ -411,5 +432,5 @@ export function createBoats(cfg, stream, terrainCfg, curve, field) {
     }
   }
 
-  return { group: group, count: list.length, update: update };
+  return { group: group, count: list.length, blockers: blockers, update: update };
 }

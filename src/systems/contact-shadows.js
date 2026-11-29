@@ -277,6 +277,7 @@ export function createContactShadows(ctx = {}) {
     }
   }
   let lastStaticCamX = NaN, lastStaticCamZ = NaN, lastStaticEnabled = null;
+  let prevActorsCount = -1;
   const lastOwnerVis = staticOwners.map(() => null);
   const waterAt = (x, z) => {
     if (ctx.waterAt) { const y = ctx.waterAt(x, z); return finite(y) ? y : -Infinity; }
@@ -355,7 +356,10 @@ export function createContactShadows(ctx = {}) {
     if (!finite(cameraPosition.x) || !finite(cameraPosition.z)) return;
     updates++;
     const time = sky?.timeId || 'day';
-    const base = time === 'night' ? cfg.nightStrength : time === 'dusk' ? cfg.duskStrength : time === 'dawn' ? cfg.dawnStrength : cfg.dayStrength;
+    const live = typeof sky?.getAppearanceState === 'function' ? sky.getAppearanceState() : null;
+    const base = (live && Number.isFinite(live.day) && Number.isFinite(live.dawn) && Number.isFinite(live.dusk) && Number.isFinite(live.night))
+      ? (live.day * cfg.dayStrength + live.dawn * cfg.dawnStrength + live.dusk * cfg.duskStrength + live.night * cfg.nightStrength)
+      : (time === 'night' ? cfg.nightStrength : time === 'dusk' ? cfg.duskStrength : time === 'dawn' ? cfg.dawnStrength : cfg.dayStrength);
     strength = clamp(base, 0, 1) * (1 - clamp(sky?.rainIntensity || 0, 0, 1) * clamp(cfg.rainAttenuation, 0, 1));
     material.uniforms.uStrength.value = strength;
 
@@ -364,7 +368,7 @@ export function createContactShadows(ctx = {}) {
     if (!rebuildStatic) {
       const cdx = cameraPosition.x - lastStaticCamX;
       const cdz = cameraPosition.z - lastStaticCamZ;
-      if (cdx * cdx + cdz * cdz > 0.0625) rebuildStatic = true;
+      if (cdx * cdx + cdz * cdz > 0.3025) rebuildStatic = true;
       else {
         for (let i = 0; i < staticOwners.length; i++) {
           if (visible(staticOwners[i]) !== lastOwnerVis[i]) { rebuildStatic = true; break; }
@@ -451,17 +455,30 @@ export function createContactShadows(ctx = {}) {
         if (eligible(data, owner, missingY) === null) return;
         supports(actorsBatch, cfg.maxActorInstances, data, kind, baseHashOf(label), cameraPosition, cfg.actorDistance);
       };
-      for (let i = 0; i < (ctx.people?.list?.length || 0) && actorTargets < cfg.maxActorTargets; i++) addActor(ctx.people.list[i], 'person', ctx.people.group, 'person-' + i, true);
-      for (let i = 0; i < (ctx.fauna?.animals?.length || 0) && actorTargets < cfg.maxActorTargets; i++) { const a = ctx.fauna.animals[i]; addActor(a, a.kind || 'animal', ctx.fauna.group, 'fauna-' + i); }
-      if (actorTargets < cfg.maxActorTargets && ctx.homestead?.getBuffaloState) addActor(ctx.homestead.getBuffaloState(), 'buffalo', ctx.homestead.group, 'buffalo');
-      if (actorTargets < cfg.maxActorTargets && ctx.homestead?.getInteractables) {
-        const list = ctx.homestead.getInteractables();
-        for (let i = 0; i < list.length && actorTargets < cfg.maxActorTargets; i++) addActor(list[i], 'person', ctx.homestead.group, 'homestead-' + i, true);
+      if (visible(ctx.people?.group)) {
+        const plist = ctx.people?.list;
+        for (let i = 0; i < (plist?.length || 0) && actorTargets < cfg.maxActorTargets; i++) addActor(plist[i], 'person', ctx.people.group, 'person-' + i, true);
+      }
+      if (visible(ctx.fauna?.group)) {
+        const alist = ctx.fauna?.animals;
+        for (let i = 0; i < (alist?.length || 0) && actorTargets < cfg.maxActorTargets; i++) { const a = alist[i]; addActor(a, a.kind || 'animal', ctx.fauna.group, 'fauna-' + i); }
+      }
+      if (visible(ctx.homestead?.group)) {
+        if (actorTargets < cfg.maxActorTargets && ctx.homestead?.getBuffaloState) addActor(ctx.homestead.getBuffaloState(), 'buffalo', ctx.homestead.group, 'buffalo');
+        if (actorTargets < cfg.maxActorTargets && ctx.homestead?.getInteractables) {
+          const list = ctx.homestead.getInteractables();
+          for (let i = 0; i < list.length && actorTargets < cfg.maxActorTargets; i++) addActor(list[i], 'person', ctx.homestead.group, 'homestead-' + i, true);
+        }
       }
       const list = typeof ctx.actors === 'function' ? ctx.actors() : ctx.actors || [];
       for (let i = 0; i < list.length && actorTargets < cfg.maxActorTargets; i++) addActor(list[i], list[i]?.kind || 'person', list[i]?.owner, list[i]?.id || 'actor-' + i, list[i]?.y === undefined);
     }
-    upload(actorsBatch);
+    if (actorsBatch.count === 0 && prevActorsCount === 0) {
+      actorsBatch.visible = false;
+    } else {
+      prevActorsCount = actorsBatch.count;
+      upload(actorsBatch);
+    }
   }
   function getStats() {
     const staticInstances = disposed ? 0 : staticBatch.count, actorInstances = disposed ? 0 : actorsBatch.count;

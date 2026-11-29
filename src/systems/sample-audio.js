@@ -6,7 +6,10 @@ export const SAMPLE_DEFAULTS = Object.freeze({
   repeatWindow: 12, maxClipSeconds: 8, maxDecodedBytes: 48 * 1024 * 1024,
   maxEncodedBytes: 24 * 1024 * 1024, loadConcurrency: 3, loadTimeoutMs: 15000
 });
-const CATEGORIES = new Set(['voice-ack', 'voice-laugh', 'cluck', 'crow', 'frog', 'stag', 'bark', 'chirp', 'low', 'quack', 'river', 'leaves']);
+const CATEGORIES = new Set([
+  'voice-ack', 'voice-laugh', 'cluck', 'crow', 'frog', 'stag', 'bark', 'chirp', 'low', 'quack',
+  'river', 'leaves', 'ambience-spring', 'ambience-summer', 'ambience-autumn', 'ambience-winter'
+]);
 const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
 const finite = (n, fallback = 0) => Number.isFinite(n) ? n : fallback;
 
@@ -228,5 +231,13 @@ export function createSampleAudio({ catalogue = { version: 1, clips: [] }, confi
     previous.set(category, { id: entry.clip.id, time: t });
     return entry.buffer;
   }
-  return { attach, unlock, play, pickBuffer, setListener, setMuted, isMuted, dispose, getStats };
+  function getReadyBuffer(category) {
+    if (disposed || muted || !unlocked || !cfg.enabled || ctx?.state !== 'running') return null;
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      if (e.clip.category === category && e.status === 'ready' && e.buffer) return e.buffer;
+    }
+    return null;
+  }
+  return { attach, unlock, play, pickBuffer, getReadyBuffer, setListener, setMuted, isMuted, dispose, getStats };
 }

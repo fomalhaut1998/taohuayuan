@@ -587,6 +587,7 @@ export function createWaterworks(options) {
     box(staticB, p4.x + 0.12, midChuteY, p4.z, 0.08, chuteH, 0.42, C.dark);
     for (const dz of [-0.19, 0.19]) box(staticB, p4.x - 0.04, midChuteY, p4.z + dz, 0.32, chuteH, 0.06, C.wood);
     for (const f of [0.28, 0.56, 0.82]) box(staticB, p4.x - 0.02, p5.y + (p4.y - p5.y) * f, p4.z, 0.24, 0.06, 0.34, C.cut);
+    addBlock(p4.x, p4.z, 0.26, 0.30, 0, towerG, p4.y);
     openRod(wetB, [p4.x - 0.08, p4.y, p4.z], [p5.x + 0.05, p5.y + 0.04, p5.z], 0.085, C.foam, 4);
     box(staticB, p5.x, p5.y - 0.11, p5.z, 0.40, 0.20, 0.40, C.wood);
 
@@ -737,6 +738,7 @@ export function createWaterworks(options) {
     }
     box(staticB, gPt.x, gPt.y + 0.44, gPt.z, 0.10, 0.10, 0.66, C.wood, 0, yawGate);
     box(staticB, gPt.x, gPt.y + 0.21, gPt.z, 0.06, 0.26, 0.44, C.cut, 0, yawGate);
+    addBlock(gPt.x, gPt.z, 0.20, 0.34, yawGate, gFl, gPt.y + 0.50);
     foamRing(wetB, gPt.x + Math.cos(yawGate) * 0.20, gPt.y + 0.018, gPt.z - Math.sin(yawGate) * 0.20, 0.04, 0.18, C.foam, 6);
 
     // 4. Bluestone slab footpath bridge where inter-b1-c0 crosses headland ditch (x = 87.40, z = -84.42)
@@ -905,6 +907,7 @@ export function createWaterworks(options) {
           for (const side of [-1, 1]) {
             const px = bx + nx * side * 0.26, pz = bz + nz * side * 0.26, pf = habitatSurface(options.field, px, pz) - 0.05;
             openRod(staticB, [px, pf, pz], [px, by, pz], 0.075, C.wood, 5);
+            addBlock(px, pz, 0.11, 0.11, segYaw, pf, by);
           }
           openRod(staticB, [bx - nx * 0.34, by, bz - nz * 0.34], [bx + nx * 0.34, by, bz + nz * 0.34], 0.055, C.dark, 4);
           const midF = habitatSurface(options.field, bx, bz);

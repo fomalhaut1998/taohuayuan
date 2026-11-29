@@ -76,6 +76,18 @@ Adaptation: original 0.12–1.23 s excerpt, mono downmix, 44.1 kHz MP3 re-encode
 - quack-02: “Ducks” by DenisChardonnet / BigSoundBank, CC0-1.0; excerpted, mono downmix, 44.1 kHz MP3 re-encode and short edge fades.
   Source: https://bigsoundbank.com/ducks-s0276.html
   License: https://creativecommons.org/publicdomain/zero/1.0/
+- ambience-spring-01: “Birds In Spring (Scotland)” by BurghRecords / Freesound, CC0-1.0; seamless 16 s equal-power crossfade loop, mono downmix, 44.1 kHz MP3 re-encode, +10.0 dB loudness match (-22 LUFS).
+  Source: https://freesound.org/people/BurghRecords/sounds/463903/
+  License: https://creativecommons.org/publicdomain/zero/1.0/
+- ambience-summer-01: “260623_124149_Taiwan Alishan Forest in June - Dense Cicada Chorus - Summer Insect Ambience” by BayTsai / Freesound, CC0-1.0; seamless 16 s equal-power crossfade loop, mono downmix, 44.1 kHz MP3 re-encode, +0.7 dB loudness match (-22 LUFS).
+  Source: https://freesound.org/people/BayTsai/sounds/860235/
+  License: https://creativecommons.org/publicdomain/zero/1.0/
+- ambience-autumn-01: “Wind in the Trees” by Joseph SARDIN / BigSoundBank, CC0-1.0; seamless 16 s equal-power crossfade loop, mono downmix, 44.1 kHz MP3 re-encode, +22.8 dB loudness match (-22 LUFS).
+  Source: https://bigsoundbank.com/wind-in-the-trees-s0904.html
+  License: https://creativecommons.org/publicdomain/zero/1.0/
+- ambience-winter-01: “Winter Snowstorm Ambience” by HECKFRICKER / Freesound, CC0-1.0; seamless 16 s equal-power crossfade loop, mono downmix, 44.1 kHz MP3 re-encode, +20.9 dB loudness match (-22 LUFS).
+  Source: https://freesound.org/people/HECKFRICKER/sounds/754256/
+  License: https://creativecommons.org/publicdomain/zero/1.0/
 
 CC0 1.0 public-domain dedication: https://creativecommons.org/publicdomain/zero/1.0/
 Offline license texts and source-page excerpts are in the licenses subdirectory.

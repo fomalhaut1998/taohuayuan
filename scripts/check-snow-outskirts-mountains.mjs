@@ -747,8 +747,18 @@ assert.equal(outskirtsSnow.getStats().snowAccum, 0, 'returning to spring resets 
 outskirtsSnow.update(0.05, 43.0, { timeId: 'day', rainIntensity: 0, snowIntensity: 0, wind: 0.4 }, teaPlayer);
 assert.equal(outskirtsSnow.getStats().intSteamVisible, false, 'spring clear daytime hides tea-jar steam before sipping');
 assert.equal(outskirtsSnow.getStats().extSteamVisible, false, 'spring clear daytime hides breath wisps');
-const sipRes = outskirtsSnow.interactById('entrance-tea-shelter', null, null);
+const noteClasses = new Set();
+const mockNoteEl = {
+  textContent: '',
+  hidden: false,
+  classList: { add: c => noteClasses.add(c), remove: c => noteClasses.delete(c), contains: c => noteClasses.has(c) },
+  setAttribute() {}
+};
+const mockNoteDoc = { getElementById: id => (id === 'mystery-note' ? mockNoteEl : null) };
+const sipRes = outskirtsSnow.interactById('entrance-tea-shelter', null, mockNoteDoc);
 assert.equal(sipRes?.id, 'entrance-tea-shelter', 'interactById triggers entrance-tea-shelter sip');
+assert.equal(noteClasses.has('show'), true, 'entrance-tea-shelter reveals #mystery-note using .show class');
+assert.equal(noteClasses.has('is-open'), false, 'entrance-tea-shelter does not use legacy .is-open class');
 assert.ok(outskirtsSnow.getStats().teaSteamBoost > 0.95, 'sipping mountain tea boosts warm steam burst');
 outskirtsSnow.update(0.05, 43.05, { timeId: 'day', rainIntensity: 0, snowIntensity: 0, wind: 0.4 }, teaPlayer);
 assert.equal(outskirtsSnow.getStats().intSteamVisible, true, 'sipping tea emits brief warm steam even in spring daytime');
@@ -756,9 +766,11 @@ assert.ok(outskirtsSnow.getStats().steamActivePuffs >= 10, 'tea sip burst emits 
 const boostFrozen = outskirtsSnow.getStats().teaSteamBoost;
 outskirtsSnow.update(0, 999, { timeId: 'day', rainIntensity: 0, snowIntensity: 0, wind: 0.4 }, teaPlayer);
 assert.equal(outskirtsSnow.getStats().teaSteamBoost, boostFrozen, 'dt === 0 freezes teaSteamBoost decay');
-for (let i = 0; i < 45; i++) {
-  outskirtsSnow.update(0.1, 43.2 + i * 0.1, { timeId: 'day', rainIntensity: 0, snowIntensity: 0, wind: 0.4 }, teaPlayer);
+for (let i = 0; i < 120; i++) {
+  outskirtsSnow.update(0.05, 43.2 + i * 0.05, { timeId: 'day', rainIntensity: 0, snowIntensity: 0, wind: 0.4 }, teaPlayer);
 }
+assert.equal(noteClasses.has('show'), false, 'mystery-note .show clears after 5.4s');
+assert.equal(mockNoteEl.hidden, false, 'mystery-note expiry never sets hidden=true on shared DOM node');
 assert.equal(outskirtsSnow.getStats().teaSteamBoost, 0, 'teaSteamBoost decays cleanly to 0 after ~4s');
 assert.equal(outskirtsSnow.getStats().intSteamVisible, false, 'spring tea steam hides cleanly back to 0 draws after burst');
 assert.equal(outskirtsSnow.getStats().snowFootprints, 0, 'spring clear daytime leaves 0 snow footprints');

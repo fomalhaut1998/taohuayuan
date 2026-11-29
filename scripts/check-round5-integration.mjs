@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { assertWorldConfigContract } from './world-config-delta.mjs';
 import { assertStreamBehavior } from './stream-behavior-contract.mjs';
 import { readFile } from 'node:fs/promises';
 const text = p => readFile(new URL('../' + p, import.meta.url), 'utf8');
@@ -7,7 +8,7 @@ const [main, config, oldConfig] = await Promise.all([
   text('src/data/world.json'),
   text('.visual-round5-baseline/src/data/world.json')
 ]);
-assert.equal(config, oldConfig, 'all accepted world, day/night, actor and save config remains byte-identical');
+assertWorldConfigContract(config, oldConfig, 'all accepted world, day/night, actor and save config remains identical except registered palette deltas');
 await assertStreamBehavior('.visual-round5-baseline/src/world/stream.js');
 const at = value => { const p = main.indexOf(value); assert(p >= 0, 'missing ' + value); return p; };
 assert(main.includes("import { createWaterSurface } from './systems/twilight-water.js';"), 'twilight water adapter imported');

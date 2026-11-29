@@ -767,10 +767,322 @@ function makeMockWorld(h, extra = {}) {
   const interSrc = readFileSync(new URL('../src/systems/interaction.js', import.meta.url), 'utf8');
   const styleCss = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
   assert.match(questSrc, /@media\s*\(max-width:\s*480px\)\s*\{[\s\S]*?#quest-tracker\s*\{[^}]*\+\s*98px[\s\S]*?#quest-tracker\.is-collapsed\s*\{[^}]*\+\s*42px/s);
+  assert.ok(questSrc.includes('syncTrackerBottomVar') && questSrc.includes('--hud-quest-bottom'), 'quest-system publishes --hud-quest-bottom for .classic clearance');
+  assert.equal((questSrc.match(/removeProperty\?\.\('--hud-quest-bottom'\)/g) || []).length, 1, '--hud-quest-bottom is removed only on dispose()');
   assert.ok(mapSrc.includes('drawQuestMarks') && mapSrc.includes('hitQuestMarkAt') && mapSrc.includes('refs.questSystem'));
   assert.ok(mainSrc.includes('map.setRuntimeSources?.({ questSystem })'));
   assert.ok(interSrc.includes('getPromptHint') && interSrc.includes('talk-reply--quest'));
   assert.ok(styleCss.includes('.talk-reply--quest') && styleCss.includes('.talk-reply__quest-tag'));
 }
 
-console.log('PASS quest-system: main story sync, 9 side quests across 3 categories, dialogue bridge, wayfinder, seal linkage, top dock, prompt hint, map markers, audio plucks, KeyQ guard and dispose');
+// 7. Reset (Option A inline paper confirm, baseline preservation across reload, replay from Step 1)
+{
+  const h = createHarness();
+  let confirmCalls = 0;
+  h.win.confirm = () => { confirmCalls++; return true; };
+
+  const journalClassics = new Set(['peach-grove', 'cave-glimmer', 'valley-open', 'village-gate', 'feast-history', 'act3-prefect-return']);
+  const journalVisited = new Set(['wuling', 'taolin', 'kou', 'cun']);
+  const liveFired = new Set(journalClassics);
+  let dialogueResets = 0;
+  let act3Resets = 0;
+  let act3Restored = [];
+  let dest = null;
+  let valleyUnveiled = true;
+  let phenologyId = 'spring';
+
+  const makeWorld = (initAct3Stage = 'returning') => {
+    const player = { state: { x: 24, y: 0, z: -100, speed: 0, godFlight: false }, clearInput() {} };
+    const sky = { timeId: 'day', weatherId: 'clear', rainIntensity: 0, snowIntensity: 0, get phenologyId() { return phenologyId; } };
+    const act3Finale = {
+      stage: initAct3Stage,
+      placedCount: initAct3Stage === 'idle' ? 0 : 2,
+      caveSealed: initAct3Stage !== 'idle' && initAct3Stage !== 'marking',
+      departFerryPos: { x: 13, z: 160 },
+      getNextUnplacedMarker: () => ({ id: 'mark-cave', x: 19, z: 8, name: '洞口石堆竹标' }),
+      reset() {
+        act3Resets++;
+        this.stage = 'idle';
+        this.placedCount = 0;
+        this.caveSealed = false;
+      },
+      restoreState(opts) {
+        act3Restored.push(opts);
+        this.stage = opts.stage || 'returning';
+        this.caveSealed = this.stage !== 'idle' && this.stage !== 'marking';
+        return true;
+      }
+    };
+    const map = {
+      get valleyUnveiled() { return valleyUnveiled; },
+      get caveSealed() { return act3Finale.caveSealed; },
+      getDestination: () => dest,
+      setDestination(id) { dest = id ? { id, name: id, x: id === 'kou' ? 22 : -10, z: id === 'kou' ? 13.5 : 78 } : null; },
+      setCustomDest(x, z, meta = {}) { dest = { id: meta.id || 'custom-pin', name: meta.name || 'custom', x, z }; },
+      clearCustomDest() { dest = null; }
+    };
+    const dialogue = {
+      hasFired: id => liveFired.has(id),
+      trigger(id) {
+        if (liveFired.has(id)) return false;
+        liveFired.add(id);
+        journalClassics.add(id);
+        return true;
+      },
+      unfire(ids) { for (const id of ids) liveFired.delete(id); },
+      reset() { dialogueResets++; liveFired.clear(); }
+    };
+    const journal = {
+      classics: () => [...journalClassics],
+      visited: () => [...journalVisited],
+      onEvent: null,
+      onClear: null,
+      isOpen: () => false
+    };
+    const poeticInteractions = { pentatonicCount: 2, guqinCount: 2, fouCount: 0 };
+    const situationalRest = { currentSeatId: null };
+    const mysteries = {
+      interact(target) {
+        return target ? { id: target.id || target.siteId || target.seatId, ok: true } : null;
+      }
+    };
+    const villagerDialogue = createVillagerDialogue({
+      sky,
+      getPhenology: () => ({ currentId: phenologyId, getStats: () => ({ phenologyId }) }),
+      doc: h.doc,
+      win: h.win
+    });
+    const qs = createQuestSystem({
+      player,
+      canvas: h.canvas,
+      sky,
+      map,
+      journal,
+      dialogue,
+      act3Finale,
+      leisureGrove: { layout: { regions: [{ kind: 'social', x: 31, z: -120 }, { kind: 'pavilion', x: 58, z: -130 }] } },
+      valleyBorderlands: { layout: { teaStove: { x: -14.2, z: -222.2 } } },
+      deepHollows: { layout: { soundAnchors: { coldSpring: { x: 55.3, z: -295.8 } } } },
+      hospitalityFeast: { layout: { site: { x: 22, z: -60 } } },
+      qinHanHomestead: { layout: { weaving: { x: 42, z: -120 }, carpentry: { x: 36, z: -136 }, hearth: { x: 38, z: -108 } } },
+      waterworks: { layout: { wheels: [{ x: 112, z: -82 }] } },
+      oxPlowing: { targets: [{ x: 56, z: -84 }] },
+      poeticInteractions,
+      situationalRest,
+      villagerDialogue,
+      mysteries,
+      openingCurtain: { isOpen: () => true },
+      doc: h.doc,
+      win: h.win,
+      storage: h.storage
+    });
+    return { qs, player, sky, map, dialogue, act3Finale, poeticInteractions, situationalRest, mysteries, villagerDialogue };
+  };
+
+  const w1 = makeWorld();
+  assert.equal(w1.qs.getStats().mainStep, 6, 'starts on Step 7 (迷津不复) from historical classics');
+
+  // Open quest dialog -> click 重修简册 -> uses inline paper confirm, never window.confirm
+  assert.equal(w1.qs.open(), true);
+  const resetBtn = h.doc.getElementById('quest-reset');
+  const confirmEl = h.doc.getElementById('quest-reset-confirm');
+  const yesBtn = h.doc.getElementById('quest-reset-yes');
+  const noBtn = h.doc.getElementById('quest-reset-no');
+  assert.ok(resetBtn && confirmEl && yesBtn && noBtn, 'inline reset confirmation DOM mounted');
+  assert.equal(confirmEl.hidden, true);
+
+  resetBtn.click();
+  assert.equal(confirmCalls, 0, 'inline confirm must not call native window.confirm');
+  assert.equal(confirmEl.hidden, false, 'inline confirm strip opens');
+  assert.equal(w1.qs.getStats().mainStep, 6, 'progress unchanged before confirmation');
+
+  noBtn.click();
+  assert.equal(confirmEl.hidden, true);
+  assert.equal(w1.qs.getStats().mainStep, 6);
+
+  resetBtn.click();
+  yesBtn.click();
+  assert.equal(confirmEl.hidden, true);
+  assert.equal(w1.qs.getStats().mainStep, 0, 'confirmed reset restores mainStep to 0');
+  assert.equal(w1.qs.getStats().mainCompleted, false);
+  assert.equal(act3Resets, 1, 'reset unseals and resets Act 3');
+  assert.equal(dialogueResets, 1, 'reset clears dialogue fired flags so classics can replay');
+  assert.equal(journalClassics.size, 6, 'Option A preserves journal classics intact');
+  assert.equal(journalVisited.size, 4, 'Option A preserves journal visited places intact');
+
+  // Polling while still inside valley (z=-100) with prior guqinCount=2 must NOT snap progress back
+  for (let i = 0; i < 10; i++) w1.qs.update(0.05);
+  assert.equal(w1.qs.getStats().mainStep, 0, 'mainStep stays 0 after polling inside valley');
+  assert.equal(w1.qs.getState().sides['side-guqin-deer'].status, 'available', 'prior guqinCount does not auto-resurrect guqin side quest');
+  w1.qs.dispose();
+
+  // Simulated page reload: dialogue re-hydrated from untouched journal, act3 starts idle, quest-system reloads baseline
+  liveFired.clear();
+  for (const c of journalClassics) liveFired.add(c);
+  const w2 = makeWorld('idle');
+  for (let i = 0; i < 10; i++) w2.qs.update(0.05);
+  assert.equal(w2.qs.getStats().mainStep, 0, 'reloading after reset stays at mainStep 0 despite journal history');
+
+  // Exiting valley and re-triggering peach-grove advances cleanly to Step 2
+  w2.player.state.z = 80;
+  for (let i = 0; i < 6; i++) w2.qs.update(0.05);
+  w2.dialogue.trigger('peach-grove');
+  for (let i = 0; i < 6; i++) w2.qs.update(0.05);
+  assert.equal(w2.qs.getStats().mainStep, 1, 're-triggering peach-grove after reset advances to Step 2');
+
+  // Step 5 (设酒杀鸡): sitting & toasting at feast-seat (seatId only) advances to Step 6
+  w2.dialogue.trigger('cave-glimmer');
+  w2.dialogue.trigger('valley-open');
+  w2.dialogue.trigger('village-gate');
+  for (let i = 0; i < 6; i++) w2.qs.update(0.05);
+  assert.equal(w2.qs.getStats().mainStep, 4);
+  w2.mysteries.interact({ kind: 'mystery', isRest: true, restAction: 'sit', seatId: 'feast-seat' });
+  assert.equal(w2.qs.getStats().mainStep, 5, 'sitting at feast-seat advances Step 5 -> Step 6');
+  assert.ok(w2.dialogue.hasFired('feast-history'), 'feast-seat fires feast-history classic');
+
+  // Step 6 dynamic wayfinder auto-refreshes from 归途山口 -> 未立路标 -> 下津扁舟
+  w2.qs.toggleWayfinder('main-taohuayuan');
+  assert.equal(w2.map.getDestination()?.z, -22, 'Step 6 initially guides to 归途山口');
+  w2.act3Finale.stage = 'marking';
+  w2.act3Finale.placedCount = 0;
+  for (let i = 0; i < 6; i++) w2.qs.update(0.05);
+  assert.equal(w2.map.getDestination()?.name, '洞口石堆竹标', 'Step 6 auto-refreshes wayfinder to next unplaced marker');
+  w2.act3Finale.placedCount = 2;
+  for (let i = 0; i < 6; i++) w2.qs.update(0.05);
+  assert.equal(w2.map.getDestination()?.name, '下津扁舟', 'Step 6 auto-refreshes wayfinder to 下津扁舟 once 2 markers placed');
+
+  // Step 7 self-heal: if Act 3 reset to idle while mainStep === 6 and player is outside (z >= 6), restores returning
+  w2.dialogue.trigger('act3-prefect-return');
+  for (let i = 0; i < 6; i++) w2.qs.update(0.05);
+  assert.equal(w2.qs.getStats().mainStep, 6);
+  w2.act3Finale.stage = 'idle';
+  w2.act3Finale.caveSealed = false;
+  w2.player.state.z = 120;
+  act3Restored = [];
+  for (let i = 0; i < 6; i++) w2.qs.update(0.05);
+  assert.equal(act3Restored.length, 1, 'Step 7 self-heals idle Act 3 back into returning');
+  assert.equal(act3Restored[0]?.stage, 'returning');
+  assert.equal(w2.act3Finale.caveSealed, true);
+
+  w2.qs.dispose();
+}
+
+// 8. Side quest fixes: seatId, pavilion-seat vs cloud-pavilion-seat, fou vs guqin, turnIn giver markers, wayfinder kou toggle, 4th reply
+{
+  const h = createHarness();
+  let dest = null;
+  let valleyUnveiled = false;
+  let phenologyId = 'summer';
+  const player = { state: { x: 26, y: 0, z: 204, speed: 4.5, godFlight: false }, clearInput() {} };
+  const sky = { timeId: 'day', weatherId: 'clear', rainIntensity: 0, snowIntensity: 0, get phenologyId() { return phenologyId; } };
+  const map = {
+    get valleyUnveiled() { return valleyUnveiled; },
+    get caveSealed() { return false; },
+    getDestination: () => dest,
+    setDestination(id) { dest = id ? { id, name: id, x: id === 'kou' ? 22 : -10, z: id === 'kou' ? 13.5 : 78 } : null; },
+    setCustomDest(x, z, meta = {}) { dest = { id: meta.id || 'custom-pin', name: meta.name || 'custom', x, z }; },
+    clearCustomDest() { dest = null; }
+  };
+  const poeticInteractions = { pentatonicCount: 0, guqinCount: 0, fouCount: 0 };
+  const situationalRest = { currentSeatId: null };
+  const mysteries = {
+    interact(target) {
+      return target ? { id: target.id || target.siteId || target.seatId, ok: true } : null;
+    }
+  };
+  const villagerDialogue = createVillagerDialogue({
+    sky,
+    getPhenology: () => ({ currentId: phenologyId, getStats: () => ({ phenologyId }) }),
+    doc: h.doc,
+    win: h.win
+  });
+  const qs = createQuestSystem({
+    player,
+    canvas: h.canvas,
+    sky,
+    map,
+    journal: { classics: () => [], visited: () => [], onEvent: null, onClear: null, isOpen: () => false },
+    dialogue: { hasFired: () => false },
+    act3Finale: { stage: 'idle', placedCount: 0, caveSealed: false, departFerryPos: { x: 13, z: 160 } },
+    leisureGrove: { layout: { regions: [{ kind: 'social', x: 31, z: -120 }, { kind: 'pavilion', x: 58, z: -130 }] } },
+    valleyBorderlands: { layout: { teaStove: { x: -14.2, z: -222.2 } } },
+    deepHollows: { layout: { soundAnchors: { coldSpring: { x: 55.3, z: -295.8 } } } },
+    hospitalityFeast: { layout: { site: { x: 22, z: -60 } } },
+    qinHanHomestead: { layout: { weaving: { x: 42, z: -120 }, carpentry: { x: 36, z: -136 }, hearth: { x: 38, z: -108 } } },
+    waterworks: { layout: { wheels: [{ x: 112, z: -82 }] } },
+    oxPlowing: { targets: [{ x: 56, z: -84 }] },
+    poeticInteractions,
+    situationalRest,
+    villagerDialogue,
+    mysteries,
+    doc: h.doc,
+    win: h.win,
+    storage: h.storage
+  });
+
+  // Before entering valley: wayfinder for interior side quest redirects to 'kou' AND toggles off cleanly
+  assert.equal(qs.toggleWayfinder('side-tea-message'), true);
+  assert.equal(map.getDestination()?.id, 'kou', 'interior side quest redirects to kou before valley unveiled');
+  assert.equal(qs.toggleWayfinder('side-tea-message'), false, 'second toggle cleanly turns off redirected kou wayfinder');
+  assert.equal(map.getDestination(), null);
+
+  valleyUnveiled = true;
+
+  // Sitting at mountain-tea-seat (seatId only) completes side-tea-message step 1
+  mysteries.interact({ kind: 'mystery', isRest: true, restAction: 'sit', seatId: 'mountain-tea-seat' });
+  assert.ok(qs.getState().sides['side-tea-message'].doneSteps.includes('visit-pine-tea'), 'mountain-tea-seat completes visit-pine-tea');
+
+  // Summer: sitting at cloud-pavilion-seat must NOT complete season-summer-liubo; pavilion-seat DOES
+  phenologyId = 'summer';
+  situationalRest.currentSeatId = 'cloud-pavilion-seat';
+  for (let i = 0; i < 6; i++) qs.update(0.05);
+  assert.ok(!qs.getState().sides['side-four-seasons-tea'].doneSteps.includes('season-summer-liubo'), 'cloud-pavilion-seat must not trigger summer Liubo pavilion');
+  situationalRest.currentSeatId = 'pavilion-seat';
+  for (let i = 0; i < 6; i++) qs.update(0.05);
+  assert.ok(qs.getState().sides['side-four-seasons-tea'].doneSteps.includes('season-summer-liubo'), 'pavilion-seat triggers summer Liubo pavilion');
+  situationalRest.currentSeatId = null;
+
+  // Fou drumming (fouCount++, pentatonicCount++, guqinCount=0) must NOT complete guqin side step
+  poeticInteractions.pentatonicCount = 3;
+  poeticInteractions.fouCount = 3;
+  poeticInteractions.guqinCount = 0;
+  for (let i = 0; i < 6; i++) qs.update(0.05);
+  assert.ok(!qs.getState().sides['side-guqin-deer'].doneSteps.includes('lore-play-guqin'), 'fou drumming must not complete guqin step');
+  poeticInteractions.guqinCount = 1;
+  for (let i = 0; i < 6; i++) qs.update(0.05);
+  assert.ok(qs.getState().sides['side-guqin-deer'].doneSteps.includes('lore-play-guqin'), 'guqin pluck completes lore-play-guqin');
+
+  // Running past oxPlowing in spring (speed=4.5) must not prematurely finish before player pauses or talks
+  phenologyId = 'spring';
+  player.state.x = 56;
+  player.state.z = -84;
+  player.state.speed = 4.5;
+  for (let i = 0; i < 6; i++) qs.update(0.05);
+  assert.equal(qs.getState().sides['side-spring-plow'].status, 'available', 'running past oxPlowing does not prematurely swallow plowman offer');
+  player.state.speed = 0;
+  for (let i = 0; i < 6; i++) qs.update(0.05);
+  assert.equal(qs.getState().sides['side-spring-plow'].status, 'completed', 'pausing at oxPlowing completes side-spring-plow');
+
+  // spring_scholar has 3 base replies + 1 quest reply = 4 replies (supported by interaction.js Digit4)
+  const scholarTurn = villagerDialogue.beginOrAdvance({ kind: 'community', key: 'c_scholar', name: '北涧书生', ref: { role: 'spring_scholar' } });
+  assert.equal(scholarTurn.replies.length, 4, 'spring_scholar exposes 4th quest reply');
+  villagerDialogue.close();
+  const interSrc = readFileSync(new URL('../src/systems/interaction.js', import.meta.url), 'utf8');
+  assert.ok(interSrc.includes('(?:Digit|Numpad)([1-5])'), 'interaction.js supports Digit1-5 / Numpad1-5 for 4-option NPC dialogues');
+
+  // Complete side-qin-records & side-guqin-deer & side-lanke-brew -> turnIn markers must point to actual givers!
+  for (const id of ['qin-bamboo-slips', 'borderland-qin-stele', 'ancient-qin-altar', 'moon-white-stag', 'floating-wine-cup', 'camphor-hollow-brew', 'lanke-chess-crag']) {
+    mysteries.interact({ kind: 'mystery', id });
+  }
+  const turnMarkers = qs.getMapMarkers().filter(m => m.kind === 'turnIn');
+  const qinMark = turnMarkers.find(m => m.questId === 'side-qin-records');
+  const deerMark = turnMarkers.find(m => m.questId === 'side-guqin-deer');
+  const lankeMark = turnMarkers.find(m => m.questId === 'side-lanke-brew');
+  assert.ok(qinMark && Math.hypot(qinMark.x - 31, qinMark.z + 120) < 1, 'side-qin-records turnIn points to 社树长老 (social)');
+  assert.ok(deerMark && Math.hypot(deerMark.x - 60, deerMark.z + 296) < 1, 'side-guqin-deer turnIn points to 北涧书生 (coldSpring)');
+  assert.ok(lankeMark && Math.hypot(lankeMark.x - 58, lankeMark.z + 130) < 1, 'side-lanke-brew turnIn points to 亭中博弈者 (pavilion)');
+
+  qs.dispose();
+}
+
+console.log('PASS quest-system: main story sync, 9 side quests across 3 categories, dialogue bridge, wayfinder, seal linkage, top dock, prompt hint, map markers, audio plucks, KeyQ guard, reset baseline, Act 3 self-heal and dispose');

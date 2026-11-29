@@ -7,6 +7,7 @@ import {
   resolveExpandedRegionAt
 } from './scroll-colophons.js';
 import { isModalBusy, isEditableTarget, isVeilBlocking as sharedIsVeilBlocking } from './modal-state.js';
+import { SCROLL_COMMISSIONS, evaluateAllCommissions, getEarnedCommissionSeals } from './scroll-commissions.js';
 import wildsEggsCfg from '../data/wilds-easter-eggs.json' with { type: 'json' };
 
 export { CLASSICAL_COLOPHONS };
@@ -319,6 +320,62 @@ body:has(#veil.ink-epilogue) #scroll-open {
   color: #faf3e4;
   background: #a43a2e;
   border-color: #86291e;
+}
+.scroll-dialog__commissions {
+  margin-top: 8px;
+  padding: 9px 11px;
+  background: rgba(248, 242, 229, .62);
+  border: 1px solid rgba(154, 138, 114, .34);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.scroll-commissions__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.scroll-commissions__label {
+  font-size: 11.5px;
+  color: #5b4d3c;
+  letter-spacing: .14em;
+  margin-right: 2px;
+}
+.scroll-comm-pill {
+  font-family: ${SERIF_FONT};
+  font-size: 11.5px;
+  letter-spacing: .1em;
+  padding: 3px 9px;
+  color: #4b4135;
+  background: rgba(252, 247, 236, .88);
+  border: 1px solid rgba(154, 138, 114, .44);
+  border-radius: 2px;
+  cursor: pointer;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+}
+.scroll-comm-pill:hover {
+  border-color: rgba(164, 58, 46, .58);
+  background: rgba(245, 234, 214, .95);
+}
+.scroll-comm-pill.is-matched {
+  color: #214e41;
+  background: rgba(227, 241, 234, .92);
+  border-color: rgba(62, 122, 104, .65);
+}
+.scroll-comm-pill.is-done {
+  color: #8f2d22;
+  background: rgba(250, 238, 228, .92);
+  border-color: rgba(164, 58, 46, .5);
+}
+.scroll-comm-pill.is-selected {
+  box-shadow: inset 0 0 0 1px rgba(164, 58, 46, .45);
+}
+.scroll-commissions__hint {
+  font-size: 12px;
+  line-height: 1.55;
+  letter-spacing: .06em;
+  color: #5d5142;
 }
 .scroll-dialog__status {
   margin-top: 10px;
@@ -1148,6 +1205,8 @@ export function createScrollStudio({
   getTravelerGuide,
   getGodFlight,
   getQuestSystem = null,
+  kinMemory = null,
+  sound = null,
   getSceneContext,
   sceneContext,
   renderSceneNow,
@@ -1880,6 +1939,104 @@ export function createScrollStudio({
   let customSealInput = null;
   let sealStyleBtn = null;
   let questSealsRow = null;
+  let commissionsBox = null;
+  let commissionsListEl = null;
+  let commissionsHintEl = null;
+  let selectedCommissionId = '';
+  const localCompletedCommissions = new Set();
+
+  function getCompletedCommissionIds() {
+    const out = new Set(localCompletedCommissions);
+    const saved = kinMemory?.getCompletedCommissions?.();
+    if (Array.isArray(saved)) {
+      for (let i = 0; i < saved.length; i++) out.add(saved[i]);
+    }
+    return Array.from(out);
+  }
+
+  function getCommissions(metaOverride = snapshotMeta) {
+    return evaluateAllCommissions(metaOverride, getCompletedCommissionIds());
+  }
+
+  function completeMatchingCommissions(metaOverride = snapshotMeta) {
+    const evaluated = getCommissions(metaOverride);
+    const newlyDone = [];
+    for (let i = 0; i < evaluated.length; i++) {
+      const c = evaluated[i];
+      if (!c.matchedNow || c.completed) continue;
+      localCompletedCommissions.add(c.id);
+      const res = kinMemory?.recordCommission?.(c.id);
+      if (!res || res.isFresh !== false) {
+        newlyDone.push(c);
+      }
+    }
+    if (newlyDone.length) {
+      try { sound?.guqinPluck?.(player?.state?.x || 0, player?.state?.z || 0, 2); } catch (_) {}
+      refreshQuestSeals();
+      renderCommissionsBar();
+      const qs = typeof getQuestSystem === 'function' ? getQuestSystem() : getQuestSystem;
+      qs?.onFestivalCelebrated?.({ term: newlyDone[0].title, seal: newlyDone[0].seal, isFresh: true });
+    }
+    return newlyDone;
+  }
+
+  function renderCommissionsBar() {
+    if (!commissionsListEl || !doc?.createElement) return;
+    const list = getCommissions(snapshotMeta);
+    if (typeof commissionsListEl.replaceChildren === 'function') {
+      commissionsListEl.replaceChildren();
+    } else if (Array.isArray(commissionsListEl.children)) {
+      commissionsListEl.children.length = 0;
+    }
+    const matchedOpen = list.find(c => c.matchedNow && !c.completed);
+    let activeItem = list.find(c => c.id === selectedCommissionId) || matchedOpen || list.find(c => !c.completed) || list[0];
+    if (activeItem) selectedCommissionId = activeItem.id;
+
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      const btn = doc.createElement('button');
+      btn.type = 'button';
+      btn.className = 'scroll-comm-pill'
+        + (c.completed ? ' is-done' : (c.matchedNow ? ' is-matched' : ''))
+        + (activeItem && activeItem.id === c.id ? ' is-selected' : '');
+      if (btn.dataset) btn.dataset.commissionId = c.id;
+      btn.textContent = c.completed
+        ? `${c.title} · 已成`
+        : (c.matchedNow ? `${c.title} · 契合` : c.title);
+      btn.title = `${c.patron}：${c.hint}`;
+      btn.addEventListener?.('click', () => {
+        selectedCommissionId = c.id;
+        if (c.completed) {
+          customSeal = c.seal;
+          if (customSealInput) customSealInput.value = c.seal;
+          syncQuestSealPills();
+          if (snapshotCanvas) updatePreviewCanvas();
+          if (statusEl) statusEl.textContent = `已钤画题私印「${c.seal}」`;
+        } else if (c.matchedNow) {
+          const doneNow = completeMatchingCommissions(snapshotMeta);
+          if (doneNow.length) {
+            customSeal = doneNow[0].seal;
+            if (customSealInput) customSealInput.value = doneNow[0].seal;
+            syncQuestSealPills();
+            if (snapshotCanvas) updatePreviewCanvas();
+            if (statusEl) statusEl.textContent = `雅题已成「${doneNow[0].title}」· 获私印「${doneNow[0].seal}」`;
+          }
+        }
+        renderCommissionsBar();
+      });
+      commissionsListEl.appendChild?.(btn);
+    }
+
+    if (commissionsHintEl && activeItem) {
+      if (activeItem.completed) {
+        commissionsHintEl.textContent = `「${activeItem.title}」已收私印「${activeItem.seal}」（${activeItem.verse}）— 点选即钤此印。`;
+      } else if (activeItem.matchedNow) {
+        commissionsHintEl.textContent = `今景正合画题「${activeItem.title}」（${activeItem.patron}）— 收入画匣、下载或点此题即可获私印「${activeItem.seal}」。`;
+      } else {
+        commissionsHintEl.textContent = `${activeItem.patron}嘱题「${activeItem.title}」：${activeItem.hint}`;
+      }
+    }
+  }
 
   function getAvailableQuestSeals() {
     const qs = typeof getQuestSystem === 'function' ? getQuestSystem() : getQuestSystem;
@@ -1898,6 +2055,17 @@ export function createScrollStudio({
           title: String(item.title || seal)
         });
       }
+    }
+    const commSeals = getEarnedCommissionSeals(getCompletedCommissionIds());
+    for (let i = 0; i < commSeals.length; i++) {
+      const item = commSeals[i];
+      if (!item.seal || seen.has(item.seal)) continue;
+      seen.add(item.seal);
+      out.push({
+        questId: item.questId,
+        seal: item.seal,
+        title: item.title
+      });
     }
     const mapStats = map?.getStats?.();
     const wildsTotal = (wildsEggsCfg.sites || []).length;
@@ -2246,10 +2414,14 @@ export function createScrollStudio({
       orig.canvas.height = 0;
     }
     pruneOrphanedOriginals();
+    const newlyCompleted = completeMatchingCommissions(snapshotMeta);
     renderJournalGallery();
     if (statusEl) {
+      const commMsg = newlyCompleted.length
+        ? ` · 雅题「${newlyCompleted[0].title}」已成，获私印「${newlyCompleted[0].seal}」`
+        : '';
       statusEl.textContent = ok
-        ? ('已收入游记 · 画匣（原图 ' + orig.width + '×' + orig.height + '）')
+        ? ('已收入游记 · 画匣（原图 ' + orig.width + '×' + orig.height + '）' + commMsg)
         : '浏览器存储空间受限，画匣未能持久保存。';
     }
     return entry;
@@ -2590,9 +2762,13 @@ export function createScrollStudio({
       } else if (asset?.dataUrl) {
         downloaded = triggerDataUrlDownload(asset.dataUrl, fname);
       }
+      const newlyCompleted = downloaded ? completeMatchingCommissions(snapshotMeta) : [];
       if (statusEl) {
+        const commMsg = newlyCompleted.length
+          ? ` · 雅题「${newlyCompleted[0].title}」已成，获私印「${newlyCompleted[0].seal}」`
+          : '';
         statusEl.textContent = downloaded
-          ? ('已展卷珍藏原图（' + orig.width + '×' + orig.height + '）：' + fname)
+          ? ('已展卷珍藏原图（' + orig.width + '×' + orig.height + '）：' + fname + commMsg)
           : '未能生成画卷下载文件。';
       }
       return fname;
@@ -2874,6 +3050,7 @@ export function createScrollStudio({
     captureRawSnapshot();
     selectContextualQueue(snapshotMeta, { recordPick: true });
     refreshQuestSeals();
+    renderCommissionsBar();
     updatePreviewCanvas();
     syncQuestSealPills();
     if (statusEl) {
@@ -3128,6 +3305,23 @@ export function createScrollStudio({
       sceneCuesEl.id = 'scroll-scene-cues';
       sceneCuesEl.className = 'scroll-dialog__cues';
 
+      commissionsBox = doc.createElement('div');
+      commissionsBox.id = 'scroll-commissions-bar';
+      commissionsBox.className = 'scroll-dialog__commissions';
+      const commHead = doc.createElement('div');
+      commHead.className = 'scroll-commissions__head';
+      const commLabel = doc.createElement('span');
+      commLabel.className = 'scroll-commissions__label';
+      commLabel.textContent = '画题雅集';
+      commissionsListEl = doc.createElement('div');
+      commissionsListEl.className = 'scroll-commissions__head';
+      commHead.appendChild?.(commLabel);
+      commHead.appendChild?.(commissionsListEl);
+      commissionsHintEl = doc.createElement('p');
+      commissionsHintEl.className = 'scroll-commissions__hint';
+      commissionsBox.appendChild?.(commHead);
+      commissionsBox.appendChild?.(commissionsHintEl);
+
       const actions = doc.createElement('div');
       actions.className = 'scroll-dialog__actions';
 
@@ -3207,6 +3401,7 @@ export function createScrollStudio({
       dialogEl.appendChild?.(stage);
       dialogEl.appendChild?.(metaRow);
       dialogEl.appendChild?.(sceneCuesEl);
+      dialogEl.appendChild?.(commissionsBox);
       dialogEl.appendChild?.(customRow);
       dialogEl.appendChild?.(questSealsRow);
       dialogEl.appendChild?.(actions);
@@ -3408,6 +3603,8 @@ export function createScrollStudio({
     setCustomInscription,
     getCustomInscription,
     getAvailableQuestSeals,
+    getCommissions,
+    completeMatchingCommissions,
     captureScrollDataUrl,
     downloadSavedScroll,
     removeSavedScroll,

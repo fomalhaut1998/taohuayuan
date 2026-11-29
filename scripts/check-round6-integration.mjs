@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { assertWorldConfigContract } from './world-config-delta.mjs';
 import { assertStreamBehavior } from './stream-behavior-contract.mjs';
 import { readFile } from 'node:fs/promises';
 import { ROUND6_BLOCKS, stripRound6Main } from './round6-main-delta.mjs';
@@ -20,7 +21,7 @@ for(const core of ['createPlayer','createVillage','createSky','createSound','cre
 }
 await assertStreamBehavior('.visual-round6-baseline/src/world/stream.js');
 for(const path of ['src/data/world.json']) {
-  assert.equal(await text(path),await text('.visual-round6-baseline/'+path),'protected unchanged source '+path);
+  assertWorldConfigContract(await text(path),await text('.visual-round6-baseline/'+path),'protected unchanged source '+path);
 }
 assert.equal(typeof installSkyAppearance,'function');
 assert.equal(typeof isSkyAppearanceMaterial,'function');

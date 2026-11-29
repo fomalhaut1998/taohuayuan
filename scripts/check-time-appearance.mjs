@@ -126,9 +126,10 @@ const programKeys = surfaces.map(mesh => mesh.material.customProgramCacheKey());
 const opacity = stream.mesh.material.opacity;
 const warm = houseLight.mesh.material.emissive.clone();
 
-assert.equal(U.uTop.value.getHexString(), '68a9e2');
-assert.equal(U.uBottom.value.getHexString(), 'b6d9f0');
-assert.equal(scene.fog.color.getHexString(), 'bad8e7');
+// Behavioural contract: the dome and fog consume exactly the configured clear-day palette.
+assert.equal(U.uTop.value.getHexString(), new THREE.Color(world.sky.times.day.skyTop).getHexString());
+assert.equal(U.uBottom.value.getHexString(), new THREE.Color(world.sky.times.day.skyBottom).getHexString());
+assert.equal(scene.fog.color.getHexString(), new THREE.Color(world.sky.times.day.fogColor).getHexString());
 assert.equal(uniform.value, 0, 'day albedo shader is identity');
 for (const mesh of surfaces) assert(mesh.material.color.equals(bases.get(mesh.material)), 'day leaves all albedos unchanged');
 const sample = new THREE.Color('#6F923E');

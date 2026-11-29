@@ -848,8 +848,30 @@ export function createRigidBatchMesh(slotGeos, material, name) {
   mesh.castShadow = false;
   mesh.receiveShadow = true;
 
+  const lastTx = new Float64Array(slots.length * 9).fill(NaN);
+  let batchDirty = false;
+
   // Euler 'YXZ': R = Ry(ry) * Rx(rx) * Rz(rz)
   function writePart(slotIdx, tx, ty, tz, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
+    const tb = slotIdx * 9;
+    if (
+      Math.abs(lastTx[tb] - tx) < 1e-5 &&
+      Math.abs(lastTx[tb + 1] - ty) < 1e-5 &&
+      Math.abs(lastTx[tb + 2] - tz) < 1e-5 &&
+      Math.abs(lastTx[tb + 3] - rx) < 1e-5 &&
+      Math.abs(lastTx[tb + 4] - ry) < 1e-5 &&
+      Math.abs(lastTx[tb + 5] - rz) < 1e-5 &&
+      Math.abs(lastTx[tb + 6] - sx) < 1e-5 &&
+      Math.abs(lastTx[tb + 7] - sy) < 1e-5 &&
+      Math.abs(lastTx[tb + 8] - sz) < 1e-5
+    ) {
+      return;
+    }
+    lastTx[tb] = tx; lastTx[tb + 1] = ty; lastTx[tb + 2] = tz;
+    lastTx[tb + 3] = rx; lastTx[tb + 4] = ry; lastTx[tb + 5] = rz;
+    lastTx[tb + 6] = sx; lastTx[tb + 7] = sy; lastTx[tb + 8] = sz;
+    batchDirty = true;
+
     const sl = slots[slotIdx];
     const cx = Math.cos(rx), sxr = Math.sin(rx);
     const cy = Math.cos(ry), syr = Math.sin(ry);
@@ -882,6 +904,8 @@ export function createRigidBatchMesh(slotGeos, material, name) {
   }
 
   function commit() {
+    if (!batchDirty) return;
+    batchDirty = false;
     posAttr.needsUpdate = true;
     norAttr.needsUpdate = true;
   }

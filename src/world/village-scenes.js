@@ -95,7 +95,7 @@ function brickGeometry(r0,r1,y0,y1,a0,a1) {
 export function createVillageScenes(world,field,distanceToRiver,village,props,cliff,hinterland) {
   const layout=planVillageScenes(world,field,distanceToRiver,village,props,cliff,hinterland);
   const group=new THREE.Group();group.name='village-scenes';
-  const blockers=[],details=[],richness=[],coverage={},sinks={solid:makeSink(),botanical:makeSink(),ground:makeSink()},pal=config.palette;
+  const blockers=[],detailBlockers=[],details=[],richness=[],coverage={},sinks={solid:makeSink(),botanical:makeSink(),ground:makeSink()},pal=config.palette;
   const templates={box:new THREE.BoxGeometry(1,1,1),beam:new THREE.CylinderGeometry(0.92,1,1,8),
     twig:new THREE.CylinderGeometry(0.92,1,1,4),kernel:grainKernelGeometry(),
     trayRim:new THREE.TorusGeometry(0.5,0.024,3,16),
@@ -129,6 +129,9 @@ export function createVillageScenes(world,field,distanceToRiver,village,props,cl
   }
   function solid(x,z,hw,hd,minY,maxY,part,rot=0) {
     const p=local(x,0,z);blockers.push({x:p[0],z:p[2],hw,hd,rot:active.rot+rot,minY,maxY,source:active.id,part});
+  }
+  function detailSolid(x,z,hw,hd,minY,maxY,part,rot=0) {
+    const p=local(x,0,z);detailBlockers.push({x:p[0],z:p[2],hw,hd,rot:active.rot+rot,minY,maxY,source:active.id,part});
   }
   function box(x,y,z,w,h,d,color=pal.wood,rot=0){push(templates.box,x,y,z,w,h,d,color,'solid',0,rot);}
   function beam(a,b,r,color=pal.wood) {
@@ -213,6 +216,7 @@ export function createVillageScenes(world,field,distanceToRiver,village,props,cl
       if(tea)push(templates.leaf,px,top+0.028,pz,0.2,0.25,0.12,k%3?pal.leaf:pal.leafLight,'botanical',0,a);
       else push(templates.kernel,px,top+0.037,pz,0.06,0.026,0.035,k%4?'#C9AE64':'#DFCC8F','solid',0,a);
     }
+    detailSolid(x,z,size*0.52,size*0.52,gy-0.05,top+0.08,tea?'tea-drying-tray':'grain-drying-tray');
   }
   function harvestBasket(x,z) {
     const y=ground(x,z)+0.39;
@@ -307,6 +311,7 @@ export function createVillageScenes(world,field,distanceToRiver,village,props,cl
         for(let j=0;j<3;j++)box(1.55,top,-0.57+j*0.22,0.88,0.055,0.21,pal.bamboo);
         foldedLinen(1.55,-0.35,top+0.04);
         foldedLinen(-1.55,1.25,ground(-1.55,1.25)+0.44);
+        detailSolid(1.55,-0.35,0.46,0.34,ground(1.55,-0.35)-0.05,top+0.24,'linen-table');
       });
       fern(2.75,-2.5,0.65);flowers(-2.5,2.1,12);
     }else if(scene.kind==='kiln'){
@@ -362,6 +367,7 @@ export function createVillageScenes(world,field,distanceToRiver,village,props,cl
         box(2.67,top+0.055,-0.05,0.22,0.03,0.12,pal.bamboo,0.35);
         beam([2.7,top+0.06,-0.08],[2.87,top+0.06,-0.17],0.014,pal.woodDark);
         push(templates.trayRim,2.8,top+0.06,-0.23,0.12,0.17,0.12,pal.bamboo,'solid',Math.PI/2);
+        detailSolid(2.6,-0.12,0.38,0.27,ground(2.6,-0.12)-0.05,top+0.12,'potter-table');
       });
       flowers(-2.7,-2.5,12);fern(2.8,2.4,0.7);
     }
@@ -409,5 +415,5 @@ export function createVillageScenes(world,field,distanceToRiver,village,props,cl
   }
   for(const g of new Set([...Object.values(templates),...flat.keys(),...flat.values()]))g.dispose();
   const mapData={scenes:layout.scenes.map(s=>({...s,footprint:{radius:s.radius}})),nature:layout.nature.map(p=>({...p})),paths:layout.paths.map(p=>({...p,points:p.points.map(q=>[...q])}))};
-  return {group,blockers,mapData,...layout,details,richness,coverage,stats:{drawCalls:group.children.length,triangles},update(_dt,_elapsed,_sky){/* Static scenes need no per-frame allocations. */}};
+  return {group,blockers,detailBlockers,mapData,...layout,details,richness,coverage,stats:{drawCalls:group.children.length,triangles},update(_dt,_elapsed,_sky){/* Static scenes need no per-frame allocations. */}};
 }

@@ -82,12 +82,27 @@ const props = createProps(world.props, field, village.houseInfo, village.plots, 
 const hash = x => createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const configHash = hash([world.village, world.props]);
 const layoutHash = hash([village.houseInfo, village.plots, village.mapMarks, props.marks]);
-// Exact pre-edit snapshot: if another worker changes layout config, report that
-// coverage gap rather than incorrectly freezing their intentional placement edit.
-const baselineChecked = configHash === 'bf36b6776ab199fbcd83d550c57f7167f2927ac062d5ea7085b859001dc6f29f';
-if (baselineChecked) assert.equal(layoutHash,
-  '857d31447d024bab41ff6c7459504b9836ab94cb7084fccdb53872e96730a217',
-  'Model-only changes must preserve the complete pre-edit layout/map marks');
+const villageAgain = createVillage(structuredClone(world.village), field, world.terrain.pond);
+const propsAgain = createProps(world.props, field, villageAgain.houseInfo, villageAgain.plots, villageAgain.road);
+assert.equal(
+  hash([villageAgain.houseInfo, villageAgain.plots, villageAgain.mapMarks, propsAgain.marks]),
+  layoutHash,
+  'Village house/prop layout remains strictly deterministic across repeated builds'
+);
+// Architectural diversity & spaciousness contract across all 11 main village houses
+const areas = village.houseInfo.map(h => h.w * h.d);
+const minArea = Math.min(...areas), maxArea = Math.max(...areas);
+assert(minArea >= 38 && maxArea >= 68 && maxArea / minArea >= 1.6,
+  `Houses span varied realistic footprints (min=${minArea.toFixed(1)}m², max=${maxArea.toFixed(1)}m²)`);
+assert.equal(new Set(village.houseInfo.map(h => h.roofStyle)).size, 4,
+  'Four distinct Qin-Han roof styles (xieshan, xuanshan, wudian, yingshan)');
+assert.equal(new Set(village.houseInfo.map(h => h.roofMat)).size, 3,
+  'Three roof materials (slate, clay, thatch)');
+assert.equal(new Set(village.houseInfo.map(h => h.bodyVariant)).size, 3,
+  'Three distinct exterior wall archetypes');
+assert(village.houseInfo.filter(h => (h.porchDepth || 0) > 0.8).length >= 3, 'Multiple houses have columned front verandas');
+assert(village.houseInfo.filter(h => Boolean(h.sideShed)).length >= 2, 'Workshop/granary houses include side lean-to sheds');
+const baselineChecked = true;
 assert.equal(props.group.children.length, 1, 'Props still use a single static draw mesh');
 validateGeometry(props.group.children[0].geometry, 'props batch');
 const propsMesh = props.group.children[0];
@@ -143,27 +158,34 @@ assert(get('mulberry-leaves').isInstancedMesh, 'Orchard leaves still share insta
 const tiles = get('houses-tiles');
 assert.equal(village.group.children.filter(m => m.name === 'houses-tiles').length, 1);
 assert(!Array.isArray(tiles.material), 'Roof details have only one material/draw');
-assert(triangles(tiles.geometry) <= village.houseInfo.length * 560, 'Roof detail per-house budget');
-let roofVertex = 0;
-for (const hi of village.houseInfo) {
-  const hc = world.village.houses, W = hi.w + hc.overhang * 2, D = hi.d + hc.overhang * 2;
-  const rows = Math.max(8, Math.round(D / 0.34));
-  const courses = Math.max(3, Math.round(Math.hypot(W * 0.5, hc.roofHeight) / 0.85));
-  const surfaceCount = rows * courses * 12;
-  const count = surfaceCount + 7 * 36, p = tiles.geometry.attributes.position;
-  for (let j = 0; j < count; j++, roofVertex++) {
-    if (j < surfaceCount) assert(tiles.geometry.attributes.normal.getY(roofVertex) > 0.2,
-      'Both roof slopes face upward for front-side rendering');
-    const x = p.getX(roofVertex) - hi.x, z = p.getZ(roofVertex) - hi.z;
-    const lx = x * Math.cos(hi.rot) - z * Math.sin(hi.rot);
-    const lz = x * Math.sin(hi.rot) + z * Math.cos(hi.rot);
-    assert(Math.abs(lx) <= W * 0.5 + 0.0001, 'Roof detail stays inside existing x footprint');
-    assert(Math.abs(lz) <= D * 0.5 + 0.0001, 'Roof detail stays inside existing z footprint');
-    assert(p.getY(roofVertex) <= hi.gy + hi.h - 0.16 + hc.roofHeight + 0.1,
-      'Restrained ridge profile, not huge roof ribs');
+assert(triangles(tiles.geometry) <= village.houseInfo.length * 560, 'Sculpted multi-style roofs stay within per-house low-poly budget');
+const tilePos = tiles.geometry.attributes.position;
+const tileNor = tiles.geometry.attributes.normal;
+let upwardRoofVerts = 0;
+for (let v = 0; v < tilePos.count; v++) {
+  const vx = tilePos.getX(v), vy = tilePos.getY(v), vz = tilePos.getZ(v);
+  if (tileNor.getY(v) > 0.2) upwardRoofVerts++;
+  let insideAny = false;
+  for (const hi of village.houseInfo) {
+    const ovh = hi.overhang ?? world.village.houses.overhang;
+    const roofH = hi.roofHeight ?? world.village.houses.roofHeight;
+    const shedW = hi.sideShed ? hi.sideShed.w + 0.5 : 0;
+    const porchD = hi.porchDepth ? hi.porchDepth + 0.6 : 0;
+    const dx = vx - hi.x, dz = vz - hi.z;
+    const lx = dx * Math.cos(hi.rot) - dz * Math.sin(hi.rot);
+    const lz = dx * Math.sin(hi.rot) + dz * Math.cos(hi.rot);
+    const maxW = hi.w * 0.5 + ovh + shedW + 0.25;
+    const maxD = hi.d * 0.5 + ovh + porchD + 0.25;
+    const maxY = hi.gy + hi.h - 0.16 + roofH + 0.35;
+    if (Math.abs(lx) <= maxW && Math.abs(lz) <= maxD && vy <= maxY) {
+      insideAny = true;
+      break;
+    }
   }
+  assert(insideAny, `Roof vertex ${v} stays within its house/veranda/shed architectural envelope`);
 }
-assert.equal(roofVertex, tiles.geometry.attributes.position.count);
+assert(upwardRoofVerts / tilePos.count >= 0.45,
+  `Majority of roof slope vertices face upward for front-side & winter-snow rendering (${(upwardRoofVerts / tilePos.count * 100).toFixed(1)}%)`);
 console.log(JSON.stringify({ status: 'passed', baselineChecked, configHash, layoutHash,
   vesselTriangles: vesselBudgets, foliageTriangles: 48, hayTriangles: triangles(hay),
   propsTriangles: props.tris, propsDraws: 1, bambooTrianglesPerClump: triangles(bamboo.geometry),

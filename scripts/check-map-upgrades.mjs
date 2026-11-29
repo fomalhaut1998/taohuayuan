@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { assertWorldConfigContract } from './world-config-delta.mjs';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { createTerrain, createRiverDistance } from '../src/world/terrain.js';
@@ -25,7 +26,7 @@ const world = JSON.parse(readFileSync(new URL('../src/data/world.json', import.m
 const mapExpansion = JSON.parse(readFileSync(new URL('../src/data/map-expansion.json', import.meta.url), 'utf8'));
 const baselineWorldRaw = readFileSync(new URL('../.visual-round6-baseline/src/data/world.json', import.meta.url), 'utf8');
 const currentWorldRaw = readFileSync(new URL('../src/data/world.json', import.meta.url), 'utf8');
-assert.equal(currentWorldRaw, baselineWorldRaw, 'src/data/world.json must remain byte-exact to baseline');
+assertWorldConfigContract(currentWorldRaw, baselineWorldRaw, 'src/data/world.json must match baseline except registered palette deltas');
 
 function channels(hex) {
   return [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
@@ -445,6 +446,16 @@ const wayfinderSealed = createPoeticWayfinder({
 wayfinderSealed.update(0.05, player.state);
 assert.equal(wayfinderSealed.getStats().routeMode, 'sealed');
 assert.equal(wayfinderSealed.getStats().drawCalls, 0);
+
+// Act 3 Step 7 (迷津不复): cave is sealed, player is exterior (z=152), destination is 'kou' (23, -10) -> must still guide to exterior cave mouth!
+map.setDestination('kou');
+assert.equal(map.getDestination()?.id, 'kou', 'caveSealed still permits exterior cave mouth destination kou');
+for (let i = 0; i < 6; i++) wayfinder.update(0.05, player.state);
+const wfKouSealed = wayfinder.getStats();
+assert.equal(wfKouSealed.routeMode, 'direct', 'sealed exterior->kou guides directly to sealed cave face instead of hiding ribbon');
+assert.equal(wfKouSealed.drawCalls, 1, 'sealed exterior->kou keeps wind ribbon visible');
+assert.ok(wfKouSealed.waypoint && wfKouSealed.waypoint.z > cliff.slit.z, 'sealed exterior->kou targets exterior face of sealed boulders');
+map.setDestination(null);
 
 // 8. Same-side pond detour via road-network
 act3Sealed = false;

@@ -20,4 +20,8 @@
 #map .map__tools, #map .map__scroll-card { background: var(--map-paper); color: var(--map-ink); border-color: var(--map-line); }
 #map .map__tools button, #map .map__scroll-card-close { color: var(--map-ink); border-color: var(--map-line); }
 #map .map__tools button:hover:not(:disabled), #map .map__scroll-card-close:hover { background: var(--map-wash); }
+#map .map__tools button.is-active { color: var(--map-paper); background: var(--map-seal); border-color: var(--map-seal); }
+#map .map__tp-btn, #map .map__tp-pop { color: var(--map-paper); background: var(--map-seal); border-color: var(--map-seal); }
+#map .map__tp-pop { border-color: var(--map-paper); }
+#map .map__tp-btn:focus-visible, #map .map__tp-pop:focus-visible { outline: 2px solid var(--map-ink); outline-offset: 2px; }
 #map .map__scroll-card-verse { color: var(--map-muted); opacity: 1; }

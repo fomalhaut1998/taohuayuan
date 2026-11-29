@@ -596,7 +596,7 @@
             <span class="cover-oss-repo">fomalhaut1998/taohuayuan</span>
           </a>
           <span class="cover-oss-sep" aria-hidden="true"></span>
-          <a class="cover-oss-ver" id="cover-version-link" href="https://github.com/fomalhaut1998/taohuayuan/releases" target="_blank" rel="noopener noreferrer" title="查看版本发布记录"><span data-app-version>v1.0.1</span></a>
+          <a class="cover-oss-ver" id="cover-version-link" href="https://github.com/fomalhaut1998/taohuayuan/releases" target="_blank" rel="noopener noreferrer" title="查看版本发布记录"><span data-app-version>v1.1.0</span></a>
           <span class="cover-oss-dot" aria-hidden="true">·</span>
           <a class="cover-oss-lic" href="https://github.com/fomalhaut1998/taohuayuan/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" title="查看 MIT 开源许可">MIT</a>
         </div>
@@ -631,8 +631,9 @@
             <span class="cover-enter-label">轻舟入画</span>
             <span class="cover-enter-sep" aria-hidden="true"></span>
             <span class="cover-enter-sub">点击进入</span>
-            <span class="cover-enter-arrow" aria-hidden="true">→</span>
+            <span class="cover-enter-arrow" aria-hidden="true">·</span>
           </button>
+          <button id="cover-resume-btn" class="cover-resume-btn" type="button" hidden>续游旧迹</button>
           <span class="ink-tip">按 Enter / Space 亦可启程 · 开启山水声景</span>
         </div>
 
@@ -662,19 +663,21 @@
     <div class="ink-epilogue-scroll" hidden aria-live="polite">
       <div class="ink-epilogue-paper">
         <div class="ink-epilogue-body">
+          <span id="epilogue-season-tag" class="ink-epilogue-season" hidden>春深烟波 · 桃源终章</span>
           <div class="ink-epilogue-colophons">
             <p class="ink-epilogue-classic">南阳刘子骥，高尚士也，闻之，欣然规往。未果，寻病终。后遂无问津者。</p>
             <span class="ink-epilogue-seal" aria-hidden="true">无问<br />津者</span>
           </div>
           <p class="ink-epilogue-plain">山岚复锁，旧志尽湮。昔日渔人所逢之桃花深谷，终隐烟波，不复可得。</p>
+          <div id="epilogue-seals" class="ink-epilogue-seals" hidden aria-label="本游所获风物朱印"></div>
         </div>
         <div class="ink-epilogue-actions">
           <button id="epilogue-linger" class="ink-btn ink-btn--secondary" type="button">留步烟溪 · 漫游外津 <span>1</span></button>
           <button id="epilogue-replay" class="ink-btn ink-btn--primary" type="button">重开行迹 · 再访桃源 <span>2</span></button>
         </div>
         <div class="ink-epilogue-colophon">
-          <span>桃花源记 <span data-app-version>v1.0.1</span> · MIT 开源项目</span>
-          <a id="epilogue-repo-link" href="https://github.com/fomalhaut1998/taohuayuan" target="_blank" rel="noopener noreferrer">GitHub 仓库 ↗</a>
+          <span>桃花源记 <span data-app-version>v1.1.0</span> · MIT 开源项目</span>
+          <a id="epilogue-repo-link" href="https://github.com/fomalhaut1998/taohuayuan" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
         </div>
       </div>
     </div>
@@ -732,7 +735,7 @@
           <p class="map__poem" id="map-note-poem">缘溪行，忘路之远近</p>
           <p class="map__dist" id="map-dist"></p>
         </div>
-        <p class="map__hint">点地名即往 · 再点撤之<br />M / Esc 合图</p>
+        <p class="map__hint">左键选点 · 右键或「传」一键传送<br />M / Esc 合图</p>
       </aside>
     </div>
   </div>
@@ -751,13 +754,30 @@
       <section><h3>所闻 · 原文</h3><button id="subtitle-replay" type="button">重看开篇字幕</button><ul id="journal-classics"></ul></section>
     </div>
     <div id="journal-field" class="journal__sections" hidden><p class="journal__intro">看向近处景物或动物，按 G 识物并记下所见。不必收集齐全。</p><section><h3>植物</h3><ul id="journal-plants"></ul></section><section><h3>动物</h3><ul id="journal-animals"></ul></section><section><h3>地貌</h3><ul id="journal-landforms"></ul></section></div>
-    <footer><button id="journal-clear" type="button">清除游记与图鉴</button><span>同时清除行迹、相遇与图鉴，不影响其他设置</span></footer>
+    <footer class="journal__footer">
+      <div class="journal__footer-actions">
+        <button id="journal-export" type="button">导出行囊</button>
+        <button id="journal-import" type="button">导入行囊</button>
+        <input id="journal-import-file" type="file" accept="application/json,.json" hidden aria-label="选择行囊备份文件" />
+        <button id="journal-clear" type="button">清除游记与图鉴</button>
+      </div>
+      <div id="journal-clear-confirm" class="journal__confirm" hidden role="alertdialog" aria-label="确认清除游记与图鉴">
+        <span>将清去行迹、相遇与图鉴，不可复原。</span>
+        <button id="journal-clear-yes" class="journal__confirm-yes" type="button">确清</button>
+        <button id="journal-clear-no" type="button">作罢</button>
+      </div>
+      <span>导出含游记、舆图、简册与行装设置；清除仅清游记与图鉴</span>
+    </footer>
   </dialog>
 
 
   <div id="entry-welcome-guide" class="entry-welcome-guide" role="status" aria-live="polite" hidden>
     <span class="entry-welcome-dot" aria-hidden="true"></span>
-    <span id="entry-welcome-text">轻点画面环顾溪山 · W/S 撑篙泛舟 · E 舍船登岸 · K 换四时</span>
+    <span id="entry-welcome-text">轻点画面环顾溪山 · W/S 撑篙 · E 舍船登岸</span>
+  </div>
+  <div id="onboarding-toast" class="onboarding-toast" role="status" aria-live="polite" hidden>
+    <span class="entry-welcome-dot" aria-hidden="true"></span>
+    <span id="onboarding-toast-text"></span>
   </div>
   <div id="quiet-notice" class="quiet-notice" aria-live="polite"></div>
   <button id="quiet-exit" class="quiet-exit" type="button" hidden>离开静听</button>
@@ -767,7 +787,7 @@
       <div id="view" class="view view--third" aria-live="polite">
         <span class="view__k">视角</span><span id="view-name">第三人称</span><span class="view__key">V</span>
       </div>
-      <div id="fps" class="fps" aria-hidden="true"><b id="fps-num">--</b><span class="fps__u">fps</span></div>
+      <div id="fps" class="fps" aria-hidden="true" hidden><b id="fps-num">--</b><span class="fps__u">fps</span></div>
     </div>
     <div id="stats" hidden>
       <div><span class="k">帧率</span><span id="s-fps">--</span></div>
@@ -778,14 +798,14 @@
       <div><span class="k">tris</span><span id="s-tris">--</span></div>
       <canvas id="s-graph" width="224" height="54"></canvas>
     </div>
-    <div id="hint" aria-label="点击画面进入 · WASD 行走 · 空格 跳跃 · Shift 疾行 · 近观 E · 识物 G · V 视角 · P 御风 · L 入画 · T 天时 · R 天气 · K 物候 · O 丹青 · N 雅音 · M 舆图 · J 游记 · Q 简册 · C 静听 · ? 小笺 · H 隐界面 · F 帧率 · Esc 退出">
+    <div id="hint" aria-label="点击画面进入 · WASD 行走 · 空格 跳跃 · Shift 疾行 · 近观 E · 识物 G · V 视角 · P 御风 · L 入画 · T 天时 · R 天气 · K 物候 · O 丹青 · N 雅音 · M 舆图 · J 游记 · Q 简册 · C 静听 · ? 小笺 · , 行装 · H 隐界面 · F 帧率 · Esc 退出">
       <span class="hint__group">点击画面进入</span>
       <span class="hint__group">WASD 行走</span>
-      <span class="hint__group">空格 跳跃</span>
+      <span class="hint__group hint__group--detail">空格 跳跃</span>
       <span class="hint__group hint__group--detail">Shift 疾行</span>
       <span class="hint__group">近观 E</span>
-      <span class="hint__group">识物 G</span>
-      <span class="hint__group">V 视角</span>
+      <span class="hint__group hint__group--detail">识物 G</span>
+      <span class="hint__group hint__group--detail">V 视角</span>
       <span class="hint__group hint__group--detail">P 御风</span>
       <span class="hint__group hint__group--detail">L 入画</span>
       <span class="hint__group hint__group--detail">T 天时</span>
@@ -797,10 +817,11 @@
       <span class="hint__group hint__group--detail">J 游记</span>
       <span class="hint__group hint__group--detail">Q 简册</span>
       <span class="hint__group hint__group--detail">C 静听</span>
-      <span class="hint__group hint__group--detail">? 小笺</span>
+      <span class="hint__group">? 小笺</span>
+      <span class="hint__group hint__group--detail">, 行装</span>
       <span class="hint__group hint__group--detail">H 隐界面</span>
       <span class="hint__group hint__group--detail">F 帧率</span>
-      <span class="hint__group">Esc 退出</span>
+      <span class="hint__group hint__group--detail">Esc 退出</span>
     </div>
   </div>
   <!-- hud-footer end -->

@@ -4,7 +4,7 @@ const FALLBACK_REPO = 'https://github.com/fomalhaut1998/taohuayuan';
 
 function readProjectMeta() {
   const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
-  const version = String(pkg?.version || '1.0.1').trim();
+  const version = String(pkg?.version || '1.1.0').trim();
   const rawRepo = typeof pkg?.repository === 'string' ? pkg.repository : pkg?.repository?.url;
   const repoUrl = String(rawRepo || FALLBACK_REPO)
     .trim()
@@ -77,7 +77,11 @@ export default ({ command }) => ({
             normalized.endsWith('/src/world/qin-han-fauna-geometry.js')
           ) return 'shared-core';
           if (normalized.endsWith('/src/systems/mapdraw.js')) return 'mapdraw';
-          if (normalized.endsWith('/src/systems/scroll-studio.js') || normalized.endsWith('/src/systems/scroll-colophons.js')) return 'scroll-studio';
+          if (
+            normalized.endsWith('/src/systems/scroll-studio.js') ||
+            normalized.endsWith('/src/systems/scroll-colophons.js') ||
+            normalized.endsWith('/src/systems/scroll-commissions.js')
+          ) return 'scroll-studio';
           if (normalized.endsWith('/src/player/touch-controls.js')) return 'touch-controls';
           if (normalized.endsWith('/src/systems/sound.js') || normalized.endsWith('/src/systems/sample-audio.js')) return 'audio-engine';
           if (
@@ -94,6 +98,7 @@ export default ({ command }) => ({
           if (
             normalized.includes('/src/world/qin-han-') ||
             normalized.includes('/src/world/village') ||
+            normalized.endsWith('/src/world/house-interiors.js') ||
             normalized.endsWith('/src/world/ox-plowing.js') ||
             normalized.endsWith('/src/world/hospitality-feast.js') ||
             normalized.endsWith('/src/world/leisure-grove.js') ||
@@ -116,7 +121,8 @@ export default ({ command }) => ({
             normalized.endsWith('/src/world/reeds.js') ||
             normalized.endsWith('/src/world/stream.js') ||
             normalized.endsWith('/src/world/rock.js') ||
-            normalized.endsWith('/src/world/road-geometry.js')
+            normalized.endsWith('/src/world/road-geometry.js') ||
+            normalized.endsWith('/src/world/midground-enclosure.js')
           ) return 'core-world';
           if (
             normalized.endsWith('/src/systems/phenology-mist.js') ||
@@ -129,10 +135,18 @@ export default ({ command }) => ({
             normalized.endsWith('/src/systems/sky.js') ||
             normalized.endsWith('/src/systems/twilight-water.js') ||
             normalized.endsWith('/src/systems/rain-water.js') ||
-            normalized.endsWith('/src/systems/weather.js')
+            normalized.endsWith('/src/systems/weather.js') ||
+            normalized.endsWith('/src/systems/ink-fog.js') ||
+            normalized.endsWith('/src/systems/ink-edge.js')
           ) return 'atmosphere-fx';
           if (
             normalized.endsWith('/src/systems/river-skiff.js') ||
+            normalized.endsWith('/src/systems/settings.js') ||
+            normalized.endsWith('/src/systems/session-resume.js') ||
+            normalized.endsWith('/src/systems/onboarding-hints.js') ||
+            normalized.endsWith('/src/systems/kin-memory.js') ||
+            normalized.endsWith('/src/systems/solar-festivals.js') ||
+            normalized.endsWith('/src/systems/seasonal-activities.js') ||
             normalized.endsWith('/src/systems/poetic-interactions.js') ||
             normalized.endsWith('/src/systems/villager-dialogue.js') ||
             normalized.endsWith('/src/systems/fauna.js') ||

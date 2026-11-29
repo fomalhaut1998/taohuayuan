@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createCommunityActors } from '../systems/community-actors.js';
 import { livingStep, capsuleProfile, capsuleGap } from '../systems/living-behavior.js';
+import { PLAYER_ENTITY_RADIUS, personBodyRadius, animalCapsuleOf, isEntityActive, isPlayerOnFoot } from '../systems/entity-collision.js';
 import { habitatSurface, habitatSiteSafe } from './habitat-details.js';
 import { buildQinHanStatic } from './qin-han-props.js';
 import {
@@ -227,7 +228,8 @@ export function createQinHanHomestead(options = {}) {
   group.add(henBatch.mesh);
 
   const chickGeo = createFluffyChickGeometry();
-  const chickMesh = new THREE.InstancedMesh(chickGeo, poultryMat, 4);
+  const chickMat = poultryMat.clone();
+  const chickMesh = new THREE.InstancedMesh(chickGeo, chickMat, 4);
   chickMesh.name = 'qin-han-chicks';
   chickMesh.userData.dynamic = true;
   chickMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -822,18 +824,22 @@ export function createQinHanHomestead(options = {}) {
   const _bufCur = { x: 0, z: 0, yaw: 0 };
   const _bufPrev = { x: 0, z: 0, yaw: 0 };
   const buffaloObs = buffaloLive
-    ? { id: 'qh-buffalo', kind: 'buffalo', x: buffaloLive.x, z: buffaloLive.z, yaw: buffaloLive.yaw || 0, rear: -0.36, front: 0.54, radius: 0.45, mass: 12 }
+    ? { id: 'qh-buffalo', kind: 'buffalo', x: buffaloLive.x, y: buffaloLive.y || 0, z: buffaloLive.z, yaw: buffaloLive.yaw || 0, rear: -0.36, front: 0.54, radius: 0.45, mass: 12, mode: 'pond', owner: group }
     : null;
   const henObs = henHome
-    ? { id: 'qh-hen', kind: 'henBrood', x: henHome.sunX, z: henHome.sunZ, yaw: 0, rear: -0.36, front: 0.08, radius: 0.36, mass: 1.4 }
+    ? { id: 'qh-hen', kind: 'henBrood', x: henHome.sunX, y: surface(henHome.sunX, henHome.sunZ), z: henHome.sunZ, yaw: 0, rear: -0.36, front: 0.08, radius: 0.36, mass: 1.4, owner: group }
     : null;
   const dogObs = dogHome
-    ? { id: 'qh-dog', kind: 'dog', x: dogHome.sunX, z: dogHome.sunZ, yaw: dogHome.yaw || 0, rear: -0.14, front: 0.26, radius: 0.25, mass: 1.8 }
+    ? { id: 'qh-dog', kind: 'dog', x: dogHome.sunX, y: surface(dogHome.sunX, dogHome.sunZ), z: dogHome.sunZ, yaw: dogHome.yaw || 0, rear: -0.14, front: 0.30, radius: 0.25, mass: 1.8, mode: 'idle', owner: group }
+    : null;
+  const roosterObs = roosterHome
+    ? { id: 'qh-rooster', kind: 'rooster', x: roosterHome.x, y: roosterHome.y, z: roosterHome.z, yaw: roosterHome.rot || 0, rear: -0.08, front: 0.12, radius: 0.26, mass: 1.1, active: false, owner: group }
     : null;
   const animalObstacles = [];
   if (buffaloObs) animalObstacles.push(buffaloObs);
   if (henObs) animalObstacles.push(henObs);
   if (dogObs) animalObstacles.push(dogObs);
+  if (roosterObs) animalObstacles.push(roosterObs);
 
   function evalBuffaloPose(uVal, movingBack, modeVal, out) {
     let bx, bz, segYaw;
@@ -859,32 +865,44 @@ export function createQinHanHomestead(options = {}) {
     return out;
   }
 
-  function buffaloRouteBlocked(prevPose, nextPose) {
+  function buffaloRouteBlocked(prevPose, nextPose, playerState) {
+    if (isPlayerOnFoot(playerState) && Math.abs(playerState.x - nextPose.x) <= 3.2 && Math.abs(playerState.z - nextPose.z) <= 3.2) {
+      const bufY = buffaloLive ? buffaloLive.y : surface(nextPose.x, nextPose.z);
+      const yOk = !Number.isFinite(playerState.y) || !Number.isFinite(bufY) || (playerState.y < bufY + 1.42 && playerState.y + 1.72 > bufY + 0.08);
+      if (yOk) {
+        capsuleGap(nextPose.x, nextPose.z, nextPose.yaw, -0.36, 0.54, 0.45, playerState.x, playerState.z, 0, 0, 0, PLAYER_ENTITY_RADIUS, _qhGap);
+        const nextGap = _qhGap.gap;
+        if (nextGap < 0.12) {
+          capsuleGap(prevPose.x, prevPose.z, prevPose.yaw, -0.36, 0.54, 0.45, playerState.x, playerState.z, 0, 0, 0, PLAYER_ENTITY_RADIUS, _qhGap);
+          if (nextGap < _qhGap.gap - 1e-4) return true;
+        }
+      }
+    }
     if (!livingObstacles) return false;
     const animals = livingObstacles.animals;
     if (animals) {
       for (let i = 0; i < animals.length; i++) {
         const b = animals[i];
-        if (!b || b.kind === 'bird' || !Number.isFinite(b.x) || !Number.isFinite(b.z)) continue;
+        if (!isEntityActive(b, true) || b.kind === 'bird') continue;
         if (Math.abs(b.x - nextPose.x) > 3.4 || Math.abs(b.z - nextPose.z) > 3.4) continue;
-        const rB = b.capRadius !== undefined ? b.capRadius : capsuleProfile(b.kind, b.scale, _qhCap).radius;
-        const rearB = b.capRear !== undefined ? b.capRear : _qhCap.rear;
-        const frontB = b.capFront !== undefined ? b.capFront : _qhCap.front;
-        capsuleGap(nextPose.x, nextPose.z, nextPose.yaw, -0.36, 0.54, 0.45, b.x, b.z, b.yaw || 0, rearB, frontB, rB, _qhGap);
+        const cp = animalCapsuleOf(b, _qhCap);
+        capsuleGap(nextPose.x, nextPose.z, nextPose.yaw, -0.36, 0.54, 0.45, b.x, b.z, b.yaw || 0, cp.rear, cp.front, cp.radius, _qhGap);
         const nextGap = _qhGap.gap;
         if (nextGap < 0.08) {
-          capsuleGap(prevPose.x, prevPose.z, prevPose.yaw, -0.36, 0.54, 0.45, b.x, b.z, b.yaw || 0, rearB, frontB, rB, _qhGap);
+          capsuleGap(prevPose.x, prevPose.z, prevPose.yaw, -0.36, 0.54, 0.45, b.x, b.z, b.yaw || 0, cp.rear, cp.front, cp.radius, _qhGap);
           if (nextGap < _qhGap.gap - 1e-4) return true;
         }
       }
     }
-    const people = livingObstacles.people;
-    if (people) {
-      for (let i = 0; i < people.length; i++) {
-        const p = people[i];
-        if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.z)) continue;
+    for (let src = 0; src < 2; src++) {
+      const groupList = src === 0 ? livingObstacles.people : livingObstacles.extraActors;
+      if (!groupList) continue;
+      for (let i = 0; i < groupList.length; i++) {
+        const p = groupList[i];
+        if (!isEntityActive(p, false)) continue;
+        if (src === 1 && (p.kind === 'buffalo' || p.kind === 'ox' || p.kind === 'deer' || p.kind === 'goat')) continue;
         if (Math.abs(p.x - nextPose.x) > 3.0 || Math.abs(p.z - nextPose.z) > 3.0) continue;
-        const rP = (p.basket ? 0.34 : 0.30) * (p.s || 1);
+        const rP = personBodyRadius(p);
         capsuleGap(nextPose.x, nextPose.z, nextPose.yaw, -0.36, 0.54, 0.45, p.x, p.z, 0, 0, 0, rP, _qhGap);
         const nextGap = _qhGap.gap;
         if (nextGap < 0.10) {
@@ -1020,9 +1038,9 @@ export function createQinHanHomestead(options = {}) {
         ? 'night-rest'
         : (u > 0.22 ? 'dusk-return' : 'pond');
       evalBuffaloPose(u, movingBack, candMode, _bufCur);
-      if (step > 0 && Math.abs(u - prevU) > 1e-5 && livingObstacles) {
+      if (step > 0 && Math.abs(u - prevU) > 1e-5 && (livingObstacles || isPlayerOnFoot(playerState))) {
         evalBuffaloPose(prevU, movingBack, buffaloLive.mode, _bufPrev);
-        if (buffaloRouteBlocked(_bufPrev, _bufCur)) {
+        if (buffaloRouteBlocked(_bufPrev, _bufCur, playerState)) {
           u = prevU;
           candMode = u > 0.82 && wantMode === 'night-rest'
             ? 'night-rest'
@@ -1049,8 +1067,10 @@ export function createQinHanHomestead(options = {}) {
       buffaloLive.yaw = byaw;
       if (buffaloObs) {
         buffaloObs.x = bx;
+        buffaloObs.y = groundY;
         buffaloObs.z = bz;
         buffaloObs.yaw = byaw;
+        buffaloObs.mode = candMode;
       }
 
       const bc = Math.cos(byaw), bs = Math.sin(byaw);
@@ -1145,29 +1165,38 @@ export function createQinHanHomestead(options = {}) {
       const hz = lerp(henHome.sunZ, henHome.shelterZ, hru);
       const wanderX = hru < 0.3 ? Math.sin(simTime * 0.42) * 0.55 * (1 - hru) : 0;
       const wanderZ = hru < 0.3 ? Math.cos(simTime * 0.36) * 0.45 * (1 - hru) : 0;
-      if (step > 0 && livingObstacles && hru < 0.5) {
+      if (step > 0 && (livingObstacles || isPlayerOnFoot(playerState)) && hru < 0.5) {
         let pushX = 0, pushZ = 0;
         const baseHx = hx + wanderX + henAvoidX, baseHz = hz + wanderZ + henAvoidZ;
-        const animals = livingObstacles.animals;
-        if (animals) {
-          for (let i = 0; i < animals.length; i++) {
-            const b = animals[i];
-            if (!b || b.kind === 'bird' || !Number.isFinite(b.x) || !Number.isFinite(b.z)) continue;
-            if (Math.abs(b.x - baseHx) > 2.4 || Math.abs(b.z - baseHz) > 2.4) continue;
-            const rB = b.capRadius !== undefined ? b.capRadius : 0.35;
-            capsuleGap(baseHx, baseHz, 0, 0, 0, 0.42, b.x, b.z, b.yaw || 0, b.capRear || 0, b.capFront || 0, rB, _qhGap);
-            if (_qhGap.gap < 0.25) { pushX += _qhGap.nx * (0.25 - _qhGap.gap); pushZ += _qhGap.nz * (0.25 - _qhGap.gap); }
+        if (livingObstacles) {
+          for (let src = 0; src < 2; src++) {
+            const arr = src === 0 ? livingObstacles.animals : livingObstacles.extraAnimals;
+            if (!arr) continue;
+            for (let i = 0; i < arr.length; i++) {
+              const b = arr[i];
+              if (!isEntityActive(b, true) || b === henObs || b.kind === 'bird') continue;
+              if (Math.abs(b.x - baseHx) > 2.4 || Math.abs(b.z - baseHz) > 2.4) continue;
+              const cp = animalCapsuleOf(b, _qhCap);
+              capsuleGap(baseHx, baseHz, 0, 0, 0, 0.42, b.x, b.z, b.yaw || 0, cp.rear, cp.front, cp.radius, _qhGap);
+              if (_qhGap.gap < 0.25) { pushX += _qhGap.nx * (0.25 - _qhGap.gap); pushZ += _qhGap.nz * (0.25 - _qhGap.gap); }
+            }
+          }
+          for (let src = 0; src < 2; src++) {
+            const groupList = src === 0 ? livingObstacles.people : livingObstacles.extraActors;
+            if (!groupList) continue;
+            for (let i = 0; i < groupList.length; i++) {
+              const p = groupList[i];
+              if (!isEntityActive(p, false)) continue;
+              if (src === 1 && (p.kind === 'buffalo' || p.kind === 'ox' || p.kind === 'deer' || p.kind === 'goat')) continue;
+              if (Math.abs(p.x - baseHx) > 2.0 || Math.abs(p.z - baseHz) > 2.0) continue;
+              capsuleGap(baseHx, baseHz, 0, 0, 0, 0.40, p.x, p.z, 0, 0, 0, personBodyRadius(p), _qhGap);
+              if (_qhGap.gap < 0.22) { pushX += _qhGap.nx * (0.22 - _qhGap.gap); pushZ += _qhGap.nz * (0.22 - _qhGap.gap); }
+            }
           }
         }
-        const people = livingObstacles.people;
-        if (people) {
-          for (let i = 0; i < people.length; i++) {
-            const p = people[i];
-            if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.z)) continue;
-            if (Math.abs(p.x - baseHx) > 2.0 || Math.abs(p.z - baseHz) > 2.0) continue;
-            capsuleGap(baseHx, baseHz, 0, 0, 0, 0.40, p.x, p.z, 0, 0, 0, 0.32, _qhGap);
-            if (_qhGap.gap < 0.22) { pushX += _qhGap.nx * (0.22 - _qhGap.gap); pushZ += _qhGap.nz * (0.22 - _qhGap.gap); }
-          }
+        if (isPlayerOnFoot(playerState) && Math.abs(playerState.x - baseHx) <= 2.0 && Math.abs(playerState.z - baseHz) <= 2.0) {
+          capsuleGap(baseHx, baseHz, 0, 0, 0, 0.40, playerState.x, playerState.z, 0, 0, 0, PLAYER_ENTITY_RADIUS, _qhGap);
+          if (_qhGap.gap < 0.26) { pushX += _qhGap.nx * (0.26 - _qhGap.gap); pushZ += _qhGap.nz * (0.26 - _qhGap.gap); }
         }
         const pl = Math.hypot(pushX, pushZ);
         if (pl > 1e-5) {
@@ -1221,6 +1250,7 @@ export function createQinHanHomestead(options = {}) {
       );
       if (henObs) {
         henObs.x = curX;
+        henObs.y = curY;
         henObs.z = curZ;
         henObs.yaw = hyaw;
       }
@@ -1305,6 +1335,13 @@ export function createQinHanHomestead(options = {}) {
       roosterHome.curX = rx;
       roosterHome.curY = ry;
       roosterHome.curZ = rz;
+      if (roosterObs) {
+        roosterObs.x = rx;
+        roosterObs.y = ry;
+        roosterObs.z = rz;
+        roosterObs.yaw = ryaw;
+        roosterObs.active = roosterHome.mode === 'roost-walk';
+      }
 
       const canCrow = !w.isNight && !w.storm && (isDawn || (w.timeId === 'day' && w.rain < 0.12));
       if (step > 0) {
@@ -1445,8 +1482,10 @@ export function createQinHanHomestead(options = {}) {
         : (dogAlert ? yawTo(dx, dz, px, pz) : dogHome.yaw + 0.4);
       if (dogObs) {
         dogObs.x = dx;
+        dogObs.y = dy;
         dogObs.z = dz;
         dogObs.yaw = dyaw;
+        dogObs.mode = dogDeepSleep ? 'sleep' : 'idle';
       }
       const ds = Math.sin(dyaw), dc = Math.cos(dyaw);
 
@@ -1675,12 +1714,22 @@ export function createQinHanHomestead(options = {}) {
     return out;
   }
 
+  let hasAnimatedOnce = false;
+  let deferredStep = 0;
+
   function update(dt, elapsed, sky, playerState) {
     if (disposed) return;
     const step = livingStep(dt);
     if (step <= 0) return;
     simTime += step;
-    animate(step, sky, playerState);
+    if (hasAnimatedOnce && group.visible === false) {
+      deferredStep = Math.min(0.1, deferredStep + step);
+      return;
+    }
+    const effStep = Math.min(0.1, step + deferredStep);
+    deferredStep = 0;
+    hasAnimatedOnce = true;
+    animate(effStep, sky, playerState);
   }
 
   function getStats() {
@@ -1748,6 +1797,7 @@ export function createQinHanHomestead(options = {}) {
     roosterBatch.geo.dispose();
     for (const g of poultryGeos) g.dispose();
     poultryMat.dispose();
+    chickMat.dispose();
     group.removeFromParent();
   }
 

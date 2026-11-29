@@ -9,6 +9,7 @@ import {
   surfaceBand,
   fitRing
 } from '../character-parts.js';
+import { chainProgramCacheKey } from '../systems/shader-cache-key.js';
 
 const _c = new THREE.Color();
 const _hsl = { h: 0, s: 0, l: 0 };
@@ -833,14 +834,118 @@ function armGeometry(cfg) {
   return mergeColoredParts(p);
 }
 
+// 共享顶点关节弯曲与衣裾动态着色器：保持严格 5 批绘制（0 新增 draw call），
+// 在 GPU 顶点阶段为自机赋予真实膝盖屈伸、手肘弯曲、头颈随视转动与曲裾/垂带风摆。
+function createArticulatedAvatarMaterial(rigMode) {
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  const uniforms = {
+    uAvatarRigMode: { value: rigMode },
+    uAvatarFlex: { value: new THREE.Vector4(0, 0, 0, 0) },    // leg: (kneeBend, ankleFlex, wadeLift, 0); arm: (elbowBend, wristCurl, sideSign, 0); body: (hemSwing, sashPhase, sashAmp, breath)
+    uAvatarHeadRot: { value: new THREE.Vector3(0, 0, 0) }     // body: (headPitch, headYaw, headRoll)
+  };
+  const prevCompile = mat.onBeforeCompile;
+  const restoreKey = chainProgramCacheKey(mat, 'avatar-articulate-v1');
+  mat.onBeforeCompile = function (shader, renderer) {
+    prevCompile.call(this, shader, renderer);
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader =
+      'uniform float uAvatarRigMode;\n' +
+      'uniform vec4 uAvatarFlex;\n' +
+      'uniform vec3 uAvatarHeadRot;\n' +
+      'vec3 avatarRotX(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x, v.y * c - v.z * s, v.y * s + v.z * c); }\n' +
+      'vec3 avatarRotY(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c); }\n' +
+      'vec3 avatarRotZ(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x * c - v.y * s, v.x * s + v.y * c, v.z); }\n' +
+      shader.vertexShader
+        .replace(
+          '#include <beginnormal_vertex>',
+          '#include <beginnormal_vertex>\n' +
+          'if (uAvatarRigMode > 0.5 && uAvatarRigMode < 1.5) {\n' +
+          '  float wKneeN = smoothstep(-0.30, -0.45, position.y);\n' +
+          '  float wAnkleN = smoothstep(-0.70, -0.77, position.y);\n' +
+          '  if (wKneeN > 0.001) objectNormal = avatarRotX(objectNormal, uAvatarFlex.x * wKneeN);\n' +
+          '  if (wAnkleN > 0.001) objectNormal = avatarRotX(objectNormal, uAvatarFlex.y * wAnkleN);\n' +
+          '} else if (uAvatarRigMode > 1.5) {\n' +
+          '  float wElbowN = smoothstep(-0.18, -0.30, position.y);\n' +
+          '  if (wElbowN > 0.001) {\n' +
+          '    objectNormal = avatarRotX(objectNormal, -uAvatarFlex.x * wElbowN);\n' +
+          '    objectNormal = avatarRotZ(objectNormal, uAvatarFlex.y * wElbowN);\n' +
+          '  }\n' +
+          '} else {\n' +
+          '  float wHeadN = smoothstep(1.47, 1.54, position.y);\n' +
+          '  if (wHeadN > 0.001) {\n' +
+          '    objectNormal = avatarRotZ(avatarRotX(avatarRotY(objectNormal, uAvatarHeadRot.y * wHeadN), uAvatarHeadRot.x * wHeadN), uAvatarHeadRot.z * wHeadN);\n' +
+          '  }\n' +
+          '}\n'
+        )
+        .replace(
+          '#include <begin_vertex>',
+          '#include <begin_vertex>\n' +
+          'if (uAvatarRigMode > 0.5 && uAvatarRigMode < 1.5) {\n' +
+          '  float wKnee = smoothstep(-0.30, -0.45, transformed.y);\n' +
+          '  float wAnkle = smoothstep(-0.70, -0.77, transformed.y);\n' +
+          '  if (wAnkle > 0.001 && abs(uAvatarFlex.y) > 0.0005) {\n' +
+          '    vec3 aPiv = vec3(0.0, -0.755, 0.01);\n' +
+          '    transformed = aPiv + avatarRotX(transformed - aPiv, uAvatarFlex.y * wAnkle);\n' +
+          '  }\n' +
+          '  if (wKnee > 0.001 && abs(uAvatarFlex.x) > 0.0005) {\n' +
+          '    vec3 kPiv = vec3(0.0, -0.38, 0.015);\n' +
+          '    transformed = kPiv + avatarRotX(transformed - kPiv, uAvatarFlex.x * wKnee);\n' +
+          '  }\n' +
+          '} else if (uAvatarRigMode > 1.5) {\n' +
+          '  float wElbow = smoothstep(-0.18, -0.30, transformed.y);\n' +
+          '  if (wElbow > 0.001) {\n' +
+          '    vec3 ePiv = vec3(0.0, -0.24, -0.008);\n' +
+          '    vec3 relE = transformed - ePiv;\n' +
+          '    relE = avatarRotX(relE, -uAvatarFlex.x * wElbow);\n' +
+          '    relE = avatarRotZ(relE, uAvatarFlex.y * wElbow);\n' +
+          '    transformed = ePiv + relE;\n' +
+          '  }\n' +
+          '} else {\n' +
+          '  float wHead = smoothstep(1.47, 1.54, transformed.y);\n' +
+          '  if (wHead > 0.001) {\n' +
+          '    vec3 hPiv = vec3(0.0, 1.485, 0.0);\n' +
+          '    vec3 relH = transformed - hPiv;\n' +
+          '    relH = avatarRotZ(avatarRotX(avatarRotY(relH, uAvatarHeadRot.y * wHead), uAvatarHeadRot.x * wHead), uAvatarHeadRot.z * wHead);\n' +
+          '    transformed = hPiv + relH;\n' +
+          '  }\n' +
+          '  float wHem = 1.0 - smoothstep(0.75, 1.01, transformed.y);\n' +
+          '  if (wHem > 0.001) {\n' +
+          '    float isCreel = smoothstep(0.01, 0.05, transformed.x) * smoothstep(-0.125, -0.155, transformed.z);\n' +
+          '    float isGourd = (1.0 - smoothstep(-0.135, -0.110, transformed.x)) * smoothstep(-0.088, -0.115, transformed.z);\n' +
+          '    float clothMask = 1.0 - max(isCreel, isGourd);\n' +
+          '    float sideBias = clamp(transformed.x * 4.5, -1.0, 1.0);\n' +
+          '    float stridePush = uAvatarFlex.x * sideBias;\n' +
+          '    float frontBackSign = clamp(transformed.z * 10.0, -1.0, 1.0);\n' +
+          '    float radialOpen = abs(uAvatarFlex.x) * 0.026 * frontBackSign;\n' +
+          '    float backMask = smoothstep(-0.04, -0.14, transformed.z);\n' +
+          '    float sashMask = clothMask * (1.0 - smoothstep(0.068, 0.090, abs(transformed.x))) * smoothstep(-0.125, -0.145, transformed.z) * smoothstep(0.99, 0.85, transformed.y);\n' +
+          '    float wave = sin(uAvatarFlex.y - transformed.y * 13.0 + transformed.x * 6.0);\n' +
+          '    transformed.z += wHem * clothMask * (stridePush * 0.052 + radialOpen - backMask * uAvatarFlex.z * 0.020) + wHem * sashMask * wave * (0.009 + uAvatarFlex.z * 0.018);\n' +
+          '    transformed.x += wHem * clothMask * (sideBias * abs(uAvatarFlex.x) * 0.016) + wHem * sashMask * cos(uAvatarFlex.y * 0.85 - transformed.y * 9.0) * (0.004 + uAvatarFlex.z * 0.010);\n' +
+          '  }\n' +
+          '  float wChest = smoothstep(1.06, 1.24, transformed.y) * (1.0 - smoothstep(1.38, 1.47, transformed.y));\n' +
+          '  if (wChest > 0.001) {\n' +
+          '    transformed.z += sign(transformed.z) * wChest * uAvatarFlex.w * 0.0045;\n' +
+          '  }\n' +
+          '}\n'
+        );
+  };
+  mat.needsUpdate = true;
+  return { mat, uniforms, dispose() { mat.onBeforeCompile = prevCompile; restoreKey(); mat.dispose(); } };
+}
+
 export function createAvatar(cfg, walkSpeed) {
   const group = new THREE.Group();
   group.name = 'player-avatar';
-  const material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  const bodyMat = createArticulatedAvatarMaterial(0);
+  const legLMat = createArticulatedAvatarMaterial(1);
+  const legRMat = createArticulatedAvatarMaterial(1);
+  const armLMat = createArticulatedAvatarMaterial(2);
+  const armRMat = createArticulatedAvatarMaterial(2);
   const body = new THREE.Group();
   body.name = 'player-body';
   group.add(body);
-  const bodyMesh = new THREE.Mesh(bodyGeometry(cfg), material);
+  const bodyMesh = new THREE.Mesh(bodyGeometry(cfg), bodyMat.mat);
   bodyMesh.name = 'player-body-mesh';
   body.add(bodyMesh);
   const legL = new THREE.Group();
@@ -851,8 +956,8 @@ export function createAvatar(cfg, walkSpeed) {
   legR.position.set(0.1, 0.82, 0);
   group.add(legL, legR);
   const legGeo = legGeometry(cfg);
-  legL.add(new THREE.Mesh(legGeo, material));
-  legR.add(new THREE.Mesh(legGeo, material));
+  legL.add(new THREE.Mesh(legGeo, legLMat.mat));
+  legR.add(new THREE.Mesh(legGeo, legRMat.mat));
   const armL = new THREE.Group();
   armL.name = 'player-arm-l';
   armL.position.set(-0.198, 1.398, 0);
@@ -863,25 +968,34 @@ export function createAvatar(cfg, walkSpeed) {
   armR.rotation.z = 0.16;
   body.add(armL, armR);
   const armGeo = armGeometry(cfg);
-  armL.add(new THREE.Mesh(armGeo, material));
-  armR.add(new THREE.Mesh(armGeo, material));
-  const state = { yaw: null, gait: 0, speed: 0, sitAmount: 0, bowAmount: 0, airAmount: 0, landAmount: 0 };
+  armL.add(new THREE.Mesh(armGeo, armLMat.mat));
+  armR.add(new THREE.Mesh(armGeo, armRMat.mat));
+  const state = {
+    yaw: null, gait: 0, speed: 0, sitAmount: 0, bowAmount: 0, airAmount: 0, landAmount: 0,
+    motion: 0, sprint: 0, wade: 0, turnBank: 0, headYaw: 0, headPitch: 0, headRoll: 0,
+    kneeL: 0, kneeR: 0, elbowL: 0.24, elbowR: 0.24
+  };
   let animElapsed = null;
   const meshes = [bodyMesh, legL.children[0], legR.children[0], armL.children[0], armR.children[0]];
+  const materials = [bodyMat, legLMat, legRMat, armLMat, armRMat];
+
   function update(dt, elapsed, player) {
-    const step = Number.isFinite(dt) && dt > 0 ? dt : 0;
+    const step = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.1) : 0;
     if (animElapsed === null) animElapsed = Number.isFinite(elapsed) ? elapsed : 0;
     else animElapsed += step;
     group.position.set(player.x, player.y, player.z);
     const speed = Math.hypot(player.vx || 0, player.vz || 0);
     const sit = Math.max(0, Math.min(1, Number(player.sitAmount ?? state.sitAmount) || 0));
     const bow = Math.max(0, Math.min(1, Number(player.bowAmount ?? state.bowAmount) || 0));
+    const aboard = Boolean(player.aboardSkiff);
+    const wadingTarget = player.wading ? 1 : 0;
+    const isInit = state.yaw === null;
     const airTarget = (player.jumpPhase !== undefined && Number.isFinite(player.jumpPhase))
       ? Math.max(0, Math.min(1, player.jumpPhase))
       : (player.airborne ? 1 : 0);
     const air = step > 0
       ? state.airAmount + (airTarget - state.airAmount) * (1 - Math.exp(-16 * step))
-      : airTarget;
+      : (isInit ? airTarget : state.airAmount);
     const land = Math.max(0, Math.min(1, Number(player.landImpulse) || 0)) * (1 - sit);
     const vy = Number.isFinite(player.vy) ? player.vy : 0;
     const rise = clamp01((vy + 1.2) / 5.5);
@@ -889,55 +1003,197 @@ export function createAvatar(cfg, walkSpeed) {
     state.bowAmount = bow;
     state.airAmount = air;
     state.landAmount = land;
-    const rawMotion = Math.min(1, speed / Math.max(0.001, walkSpeed));
+
+    const baseWalk = Math.max(0.001, walkSpeed || 2.4);
+    const rawMotion = Math.min(1, speed / baseWalk);
+    const sprintTarget = clamp01((speed / baseWalk - 1.12) / 0.72) * (1 - sit) * (1 - bow);
     const groundFactor = 1 - air;
-    const motion = rawMotion * (1 - Math.max(sit, bow * 0.85)) * groundFactor;
-    state.speed = speed;
-    if (state.yaw === null) state.yaw = player.yaw + Math.PI;
+    const targetMotion = rawMotion * (1 - Math.max(sit, bow * 0.85)) * groundFactor;
+
     if (step > 0) {
+      const mRate = targetMotion > state.motion ? 16 : 10;
+      state.motion += (targetMotion - state.motion) * (1 - Math.exp(-mRate * step));
+      if (targetMotion === 0 && state.motion < 1e-5) state.motion = 0;
+      state.sprint += (sprintTarget - state.sprint) * (1 - Math.exp(-8 * step));
+      if (sprintTarget === 0 && state.sprint < 1e-5) state.sprint = 0;
+      state.wade += (wadingTarget - state.wade) * (1 - Math.exp(-7 * step));
+    } else if (state.yaw === null) {
+      state.motion = targetMotion;
+      state.sprint = sprintTarget;
+      state.wade = wadingTarget;
+    }
+
+    const motion = state.motion;
+    const sprint = state.sprint * groundFactor;
+    const wade = state.wade * groundFactor;
+    state.speed = speed;
+
+    const prevYaw = state.yaw;
+    if (state.yaw === null) state.yaw = player.yaw + Math.PI;
+    let yawVel = 0;
+    if (step > 0) {
+      const prevY = state.yaw;
       if (speed > 0.15 && sit < 0.5) {
-        state.yaw = angleLerp(state.yaw, Math.atan2(player.vx, player.vz), 1 - Math.exp(-cfg.turnSpeed * step));
-        if (air < 0.35) state.gait += step * (cfg.gaitBase + speed * cfg.gaitRate);
+        const turnRate = cfg.turnSpeed * (1 + 0.25 * sprint);
+        state.yaw = angleLerp(state.yaw, Math.atan2(player.vx, player.vz), 1 - Math.exp(-turnRate * step));
+        if (air < 0.35) {
+          // 步行清快、奔跑步频舒展有力（~3.5 步/秒），避免高速下出现卡通式急促倒腾
+          const walkCadence = cfg.gaitBase + Math.min(speed, baseWalk) * cfg.gaitRate;
+          const sprintExtra = Math.max(0, speed - baseWalk) * 0.78;
+          const paceMul = 1 - 0.16 * wade;
+          state.gait += step * (walkCadence + sprintExtra) * paceMul;
+        }
       } else {
         state.yaw = angleLerp(state.yaw, player.yaw + Math.PI, 1 - Math.exp(-cfg.turnSpeed * 0.55 * step));
       }
+      let dy = state.yaw - prevY;
+      while (dy > Math.PI) dy -= Math.PI * 2;
+      while (dy < -Math.PI) dy += Math.PI * 2;
+      yawVel = dy / step;
+      const bankTarget = Math.max(-0.14, Math.min(0.14, -yawVel * 0.045 * motion * (1 + 0.8 * sprint)));
+      state.turnBank += (bankTarget - state.turnBank) * (1 - Math.exp(-9 * step));
+      if (Math.abs(bankTarget) < 1e-5 && Math.abs(state.turnBank) < 1e-5) state.turnBank = 0;
+    } else if (prevYaw === null) {
+      state.turnBank = 0;
     }
+
     group.rotation.y = state.yaw;
-    const swing = Math.sin(state.gait) * cfg.legSwing * motion;
-    const jumpLegL = (-0.54 * rise - 0.24 * (1 - rise)) * (1 - sit);
-    const jumpLegR = (0.36 * rise - 0.18 * (1 - rise)) * (1 - sit);
-    const landLeg = -0.14 * land;
-    const rotL = (swing * (1 - sit) - 1.08 * sit) * groundFactor + jumpLegL * air + landLeg;
-    const rotR = (-swing * (1 - sit) - 1.08 * sit) * groundFactor + jumpLegR * air + landLeg;
-    const liftL = Math.max(0, -Math.cos(state.gait)) * 0.044 * motion * (1 - sit);
-    const liftR = Math.max(0, Math.cos(state.gait)) * 0.044 * motion * (1 - sit);
-    const jumpLiftL = (0.125 * rise + 0.085 * (1 - rise)) * air * (1 - sit);
-    const jumpLiftR = (0.068 * rise + 0.075 * (1 - rise)) * air * (1 - sit);
-    // 严格保证摆腿时鞋尖 (+0.155) 与鞋跟 (-0.080) 均不低于角色落脚面 y = 0
-    const clearL = (1 - sit) * groundFactor * Math.max(0, 0.822 - (0.8186 * Math.cos(rotL) - (rotL >= 0 ? 0.155 : -0.080) * Math.sin(rotL)));
-    const clearR = (1 - sit) * groundFactor * Math.max(0, 0.822 - (0.8186 * Math.cos(rotR) - (rotR >= 0 ? 0.155 : -0.080) * Math.sin(rotR)));
-    legL.position.set(-0.1, 0.82 - 0.30 * sit - 0.045 * land + clearL + liftL + jumpLiftL, 0.05 * sit + 0.045 * air);
-    legR.position.set(0.1, 0.82 - 0.30 * sit - 0.045 * land + clearR + liftR + jumpLiftR, 0.05 * sit - 0.025 * air * rise);
+
+    // 双谐波自然步态曲线：前迈提膝舒展、后蹬收势利落，摆幅克制在长衫下摆轮廓之内不穿模
+    const g = state.gait;
+    const strideWave = (Math.sin(g) + 0.11 * Math.sin(g * 2 - 0.40)) * 0.94;
+    const swingScale = cfg.legSwing * (0.72 + 0.24 * sprint - 0.08 * wade);
+    const swing = strideWave * swingScale * motion;
+    const runFwdBias = -0.045 * sprint * motion * (1 - sit);
+
+    // 零相位滞后人体工学屈膝曲线：蹬离后顺势折叠提跟、中摆达峰值、前迈触地前自然展开，支撑腿微屈缓冲
+    const swingKneeL = Math.pow(0.5 - 0.5 * Math.cos(g + 0.45), 1.35);
+    const swingKneeR = Math.pow(0.5 + 0.5 * Math.cos(g + 0.45), 1.35);
+    const stanceCushionL = (0.04 + 0.09 * sprint) * (0.5 + 0.5 * Math.cos(g));
+    const stanceCushionR = (0.04 + 0.09 * sprint) * (0.5 - 0.5 * Math.cos(g));
+    const walkKneeL = (swingKneeL * (0.56 + 0.52 * sprint + 0.34 * wade) + stanceCushionL) * motion;
+    const walkKneeR = (swingKneeR * (0.56 + 0.52 * sprint + 0.34 * wade) + stanceCushionR) * motion;
+    const landKnee = 0.40 * land;
+    const sitKnee = 0.94 * sit;
+    const jumpKneeL = (1.06 * rise + 0.50 * (1 - rise)) * air * (1 - sit);
+    const jumpKneeR = (0.46 * rise + 0.70 * (1 - rise)) * air * (1 - sit);
+    const aboardKnee = aboard ? 0.14 : 0;
+    const targetKneeL = Math.min(1.32, walkKneeL * (1 - sit) * groundFactor + sitKnee + jumpKneeL + landKnee + aboardKnee);
+    const targetKneeR = Math.min(1.32, walkKneeR * (1 - sit) * groundFactor + sitKnee + jumpKneeR + landKnee + aboardKnee);
+
+    if (step > 0 || isInit) {
+      state.kneeL = targetKneeL;
+      state.kneeR = targetKneeR;
+    }
+
+    const jumpLegL = (-0.56 * rise - 0.26 * (1 - rise)) * (1 - sit);
+    const jumpLegR = (0.34 * rise - 0.18 * (1 - rise)) * (1 - sit);
+    const landLeg = -0.16 * land;
+    const rotL = ((swing + runFwdBias) * (1 - sit) - 1.04 * sit) * groundFactor + jumpLegL * air + landLeg;
+    const rotR = ((-swing + runFwdBias) * (1 - sit) - 1.04 * sit) * groundFactor + jumpLegR * air + landLeg;
+
+    // 躯干起伏与骨盆垂直驱动同步：中支撑着地踏实，腾空跨步期轻扬
+    const breath = Math.sin(animElapsed * 1.65);
+    const doubleStepBob = (0.5 - 0.5 * Math.cos(g * 2)) * cfg.bob * (0.72 + 0.52 * sprint) * motion;
+    const pelvisLift = doubleStepBob * 0.48 * (1 - sit) * groundFactor;
+    const liftAmp = (0.018 + 0.018 * sprint + 0.036 * wade) * motion * (1 - sit);
+    const liftL = Math.max(0, -Math.cos(g)) * liftAmp;
+    const liftR = Math.max(0, Math.cos(g)) * liftAmp;
+    const jumpLiftL = (0.115 * rise + 0.075 * (1 - rise)) * air * (1 - sit);
+    const jumpLiftR = (0.062 * rise + 0.068 * (1 - rise)) * air * (1 - sit);
+
+    // 精确足底防入地补偿：仅当鞋尖 (+0.162) 或鞋跟 (-0.088) 在旋转后低于地面时做毫米级托举（上限 ~1.5cm），绝不将髋部误顶进衣身！
+    const depthL = 0.8186 * Math.cos(rotL) + Math.max(0.162 * Math.sin(rotL), -0.088 * Math.sin(rotL));
+    const depthR = 0.8186 * Math.cos(rotR) + Math.max(0.162 * Math.sin(rotR), -0.088 * Math.sin(rotR));
+    const clearL = (1 - sit) * groundFactor * Math.max(0, depthL - (0.819 + pelvisLift + liftL));
+    const clearR = (1 - sit) * groundFactor * Math.max(0, depthR - (0.819 + pelvisLift + liftR));
+    legL.position.set(-0.098, 0.82 - 0.21 * sit - 0.048 * land + pelvisLift + clearL + liftL + jumpLiftL, 0.05 * sit + 0.042 * air);
+    legR.position.set(0.098, 0.82 - 0.21 * sit - 0.048 * land + pelvisLift + clearR + liftR + jumpLiftR, 0.05 * sit - 0.024 * air * rise);
     legL.rotation.x = rotL;
     legR.rotation.x = rotR;
-    const armWalkL = (-swing * cfg.armSwing * (1 - sit) - 0.32 * sit) * groundFactor;
-    const armWalkR = (swing * cfg.armSwing * (1 - sit) - 0.32 * sit) * groundFactor;
-    const armJumpL = (0.28 * rise - 0.22 * (1 - rise)) * air;
-    const armJumpR = (-0.42 * rise - 0.18 * (1 - rise)) * air;
-    armL.rotation.x = (armWalkL + armJumpL) * (1 - bow) - 0.86 * bow - 0.10 * land;
-    armR.rotation.x = (armWalkR + armJumpR) * (1 - bow) - 0.88 * bow - 0.10 * land;
-    armL.rotation.z = (-0.16 - 0.24 * air - 0.06 * land) * (1 - bow) + 0.38 * bow;
-    armR.rotation.z = (0.16 + 0.24 * air + 0.06 * land) * (1 - bow) - 0.38 * bow;
-    const baseBodyY = Math.abs(Math.sin(state.gait)) * cfg.bob * motion + Math.sin(animElapsed * 1.6) * cfg.idleBreath * (1 - motion) * groundFactor;
-    body.position.y = baseBodyY - 0.30 * sit + 0.045 * air * rise - 0.072 * land;
-    body.rotation.x = cfg.lean * motion * (1 - sit) + 0.06 * sit + 0.24 * bow + (0.13 * rise + 0.04 * (1 - rise)) * air + 0.08 * land;
-    body.rotation.y = ((-swing * 0.10 * (1 - sit) * (1 - bow)) + 0.06 * air * rise) || 0;
-    body.rotation.z = (Math.cos(state.gait) * 0.016 * motion * (1 - sit)) || 0;
+
+    // 脚踝跟落跖蹬补偿：前迈脚尖自然回勾、后蹬脚掌顺势推地、屈膝腾空时鞋面自然微垂
+    const ankleL = (-Math.sin(g) * 0.14 * motion * (1 - sit) - state.kneeL * 0.18 * (1 - sit) - 0.08 * sit) * groundFactor - 0.22 * air;
+    const ankleR = (Math.sin(g) * 0.14 * motion * (1 - sit) - state.kneeR * 0.18 * (1 - sit) - 0.08 * sit) * groundFactor - 0.22 * air;
+    legLMat.uniforms.uAvatarFlex.value.set(state.kneeL, ankleL, wade, 0);
+    legRMat.uniforms.uAvatarFlex.value.set(state.kneeR, ankleR, wade, 0);
+
+    // 手臂自然滞后于腿部摆动 (~0.18 rad)，前摆自然屈肘、奔跑前后大力摆臂并微外展避开后腰鱼篓
+    const armWave = (Math.sin(g - 0.18) + 0.08 * Math.sin(g * 2 - 0.55)) * 0.94;
+    const armScale = cfg.legSwing * cfg.armSwing * (0.95 + 0.58 * sprint + 0.14 * wade);
+    const armSwingVal = armWave * armScale * motion;
+    const idleSway = Math.sin(animElapsed * 0.72) * (1 - motion) * (1 - sit) * (1 - bow) * groundFactor;
+
+    const armWalkL = (-armSwingVal * (1 - sit) - 0.02 * sprint * motion * (1 - sit) - 0.32 * sit - 0.035 * breath * (1 - motion)) * groundFactor;
+    const armWalkR = (armSwingVal * (1 - sit) - 0.02 * sprint * motion * (1 - sit) - 0.32 * sit + 0.035 * breath * (1 - motion)) * groundFactor;
+    const armJumpL = (0.28 * rise - 0.24 * (1 - rise)) * air;
+    const armJumpR = (-0.42 * rise - 0.20 * (1 - rise)) * air;
+    armL.rotation.x = (armWalkL + armJumpL) * (1 - bow) - 0.86 * bow - 0.14 * land;
+    armR.rotation.x = (armWalkR + armJumpR) * (1 - bow) - 0.88 * bow - 0.14 * land;
+    const armSpread = (0.075 * sprint + 0.16 * wade) * motion * (1 - sit);
+    armL.rotation.z = (-0.16 - 0.022 * Math.max(0, breath) * (1 - motion) - 0.24 * air - 0.08 * land - armSpread) * (1 - bow) + 0.38 * bow;
+    armR.rotation.z = (0.16 + 0.022 * Math.max(0, breath) * (1 - motion) + 0.24 * air + 0.08 * land + armSpread) * (1 - bow) - 0.38 * bow;
+
+    // 零滞后真实手肘屈曲：静立柔和微曲，行走前摆自然弯肘，奔跑呈有力屈臂跑姿，揖礼拢袖胸前
+    const fwdL = Math.max(0, -armWave);
+    const fwdR = Math.max(0, armWave);
+    const targetElbowL = aboard
+      ? 0.36
+      : clamp01(0.22 + (0.14 + 0.42 * fwdL + 0.54 * sprint * (0.62 + 0.38 * fwdL)) * motion * (1 - sit) + 0.30 * sit + 0.65 * bow + 0.36 * air + 0.22 * land) * 1.16;
+    const targetElbowR = aboard
+      ? 0.36
+      : clamp01(0.22 + (0.14 + 0.42 * fwdR + 0.54 * sprint * (0.62 + 0.38 * fwdR)) * motion * (1 - sit) + 0.30 * sit + 0.68 * bow + 0.40 * air + 0.22 * land) * 1.16;
+    if (step > 0 || isInit) {
+      state.elbowL = targetElbowL;
+      state.elbowR = targetElbowR;
+    }
+    const curlL = 0.06 + 0.42 * bow + (0.14 * fwdL + 0.06) * sprint * motion;
+    const curlR = -(0.06 + 0.42 * bow + (0.14 * fwdR + 0.06) * sprint * motion);
+    armLMat.uniforms.uAvatarFlex.value.set(state.elbowL, curlL, -1, 0);
+    armRMat.uniforms.uAvatarFlex.value.set(state.elbowR, curlR, 1, 0);
+
+    // 躯干绕髋部 (y = 0.84) 前倾，严格消除前倾时衣身向前漂移、双腿从后摆穿出的错位！
+    const baseBodyY = doubleStepBob + breath * cfg.idleBreath * (1 - motion) * groundFactor;
+    const bodyPitch = (cfg.lean + 0.095 * sprint + 0.035 * wade) * motion * (1 - sit) + 0.06 * sit + 0.24 * bow + (0.13 * rise + 0.04 * (1 - rise)) * air + 0.10 * land + Math.max(0, breath) * 0.008 * (1 - motion) * groundFactor;
+    const hipPivotY = 0.84;
+    body.position.x = (-Math.sin(g) * 0.014 * motion * (1 - sit) + idleSway * 0.008) * groundFactor;
+    body.position.y = baseBodyY - 0.21 * sit + 0.048 * air * rise - 0.072 * land + hipPivotY * (1 - Math.cos(bodyPitch));
+    body.position.z = -hipPivotY * Math.sin(bodyPitch);
+    body.rotation.x = bodyPitch;
+    // 静立时严格保持 body.rotation.y === 0，行走/奔跑时随步态与骨盆自然反向扭转
+    body.rotation.y = motion > 0 || air > 0.001
+      ? ((-swing * (0.14 + 0.06 * sprint) * (1 - sit) * (1 - bow)) + 0.05 * air * rise) || 0
+      : 0;
+    body.rotation.z = (Math.cos(g) * (0.024 + 0.012 * sprint) * motion * (1 - sit) + state.turnBank + idleSway * 0.014) || 0;
+
+    // 头颈随转弯预判、静立悠然顾盼、行进微稳视线与拱手垂首
+    const idleLookYaw = Math.sin(animElapsed * 0.52) * 0.16 * (1 - motion) * (1 - bow) * groundFactor * (aboard ? 0.35 : 1);
+    const idleLookPitch = (Math.sin(animElapsed * 0.37 + 1.2) * 0.045 + breath * 0.012) * (1 - motion) * (1 - bow) * groundFactor;
+    const turnLeadYaw = Math.max(-0.34, Math.min(0.34, yawVel * 0.10)) * (1 - bow);
+    const counterYaw = -body.rotation.y * 0.55;
+    const targetHeadYaw = turnLeadYaw + counterYaw + idleLookYaw;
+    const targetHeadPitch = -body.rotation.x * 0.32 + 0.16 * bow + idleLookPitch + (0.08 * (1 - rise) - 0.05 * rise) * air;
+    const targetHeadRoll = -body.rotation.z * 0.45 + Math.sin(animElapsed * 0.44 + 0.6) * 0.022 * (1 - motion) * (1 - bow) * groundFactor;
+    if (step > 0) {
+      const hLerp = 1 - Math.exp(-9 * step);
+      state.headYaw += (targetHeadYaw - state.headYaw) * hLerp;
+      state.headPitch += (targetHeadPitch - state.headPitch) * hLerp;
+      state.headRoll += (targetHeadRoll - state.headRoll) * hLerp;
+    } else if (isInit) {
+      state.headYaw = targetHeadYaw;
+      state.headPitch = targetHeadPitch;
+      state.headRoll = targetHeadRoll;
+    }
+    bodyMat.uniforms.uAvatarHeadRot.value.set(state.headPitch, state.headYaw, state.headRoll);
+    const hemSwing = strideWave * motion * (1 + 0.45 * sprint) * (1 - sit);
+    const sashPhase = animElapsed * (2.6 + 5.2 * motion + 4.5 * sprint);
+    const sashAmp = clamp01(0.18 + 0.48 * motion + 0.45 * sprint + 0.35 * air);
+    bodyMat.uniforms.uAvatarFlex.value.set(hemSwing, sashPhase, sashAmp, breath);
   }
   function setVisible(v) { group.visible = v; }
   function dispose() {
     group.traverse(o => { if (o.isMesh) o.geometry.dispose(); });
-    material.dispose();
+    for (let i = 0; i < materials.length; i++) materials[i].dispose();
   }
   return { group, update, setVisible, dispose, state, count: meshes.length };
 }

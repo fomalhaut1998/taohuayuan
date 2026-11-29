@@ -7,14 +7,19 @@ function cellKey(gx, gz) {
   return (gx + CELL_OFFSET) * CELL_STRIDE + (gz + CELL_OFFSET);
 }
 
-function isDynamicOrLarge(b) {
-  if (!b || !Number.isFinite(b.x) || !Number.isFinite(b.z)) return true;
-  if (!(b.hw > 0 && b.hd > 0)) return true;
-  if (Math.abs(b.x) > 1000 || Math.abs(b.z) > 1000) return true;
-  if (b.hw + b.hd > 20) return true;
-  if (b.source === 'plowing-ox' || b.source === 'act3-cave-seal') return true;
-  if (b.dynamic === true || '_baseHw' in b) return true;
-  return false;
+function resolveStaticBounds(b) {
+  if (!b) return null;
+  if (b.dynamic === true || b.source === 'plowing-ox' || b.source === 'act3-cave-seal') return null;
+  const hasBase = '_baseHw' in b;
+  const x = hasBase && Number.isFinite(b._baseX) ? b._baseX : b.x;
+  const z = hasBase && Number.isFinite(b._baseZ) ? b._baseZ : b.z;
+  const hw = hasBase && Number.isFinite(b._baseHw) ? b._baseHw : b.hw;
+  const hd = hasBase && Number.isFinite(b._baseHd) ? b._baseHd : b.hd;
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+  if (!(hw > 0 && hd > 0)) return null;
+  if (Math.abs(x) > 1000 || Math.abs(z) > 1000) return null;
+  if (hw + hd > 20) return null;
+  return { x, z, hw, hd };
 }
 
 export function createBlockerGrid(list, cellSize = 8, maxPad = 2.5) {
@@ -25,19 +30,20 @@ export function createBlockerGrid(list, cellSize = 8, maxPad = 2.5) {
 
   for (let i = 0; i < builtLength; i++) {
     const b = list[i];
-    if (isDynamicOrLarge(b)) {
+    const sb = resolveStaticBounds(b);
+    if (!sb) {
       dynamicIndices.push(i);
       continue;
     }
     const rot = b.rot || 0;
     const ca = Math.abs(Math.cos(rot));
     const sa = Math.abs(Math.sin(rot));
-    const extX = ca * b.hw + sa * b.hd + padBound;
-    const extZ = sa * b.hw + ca * b.hd + padBound;
-    const cx0 = Math.floor((b.x - extX) / cellSize);
-    const cx1 = Math.floor((b.x + extX) / cellSize);
-    const cz0 = Math.floor((b.z - extZ) / cellSize);
-    const cz1 = Math.floor((b.z + extZ) / cellSize);
+    const extX = ca * sb.hw + sa * sb.hd + padBound;
+    const extZ = sa * sb.hw + ca * sb.hd + padBound;
+    const cx0 = Math.floor((sb.x - extX) / cellSize);
+    const cx1 = Math.floor((sb.x + extX) / cellSize);
+    const cz0 = Math.floor((sb.z - extZ) / cellSize);
+    const cz1 = Math.floor((sb.z + extZ) / cellSize);
     for (let gx = cx0; gx <= cx1; gx++) {
       for (let gz = cz0; gz <= cz1; gz++) {
         const key = cellKey(gx, gz);

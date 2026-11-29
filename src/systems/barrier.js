@@ -3,8 +3,8 @@
 import { createBlockerGrid } from './spatial-grid.js';
 
 export function isJumpableBlocker(b) {
-  if (!b || !Number.isFinite(b.maxY)) return false;
-  if (b.source === 'act3-cave-seal' || b.source === 'plowing-ox' || b.source === 'cave-passage-wall') return false;
+  if (!b || b.disabled || !Number.isFinite(b.maxY)) return false;
+  if (b.source === 'act3-cave-seal' || b.source === 'plowing-ox' || b.source === 'cave-passage-wall' || b.source === 'house-door' || b.source === 'house-wall') return false;
   if (Number.isFinite(b.minY) && (b.maxY - b.minY) > 1.55) return false;
   return true;
 }
@@ -22,6 +22,7 @@ export function createBarrier(list) {
   }
 
   function pushBox(b, state, radius) {
+    if (!b || b.disabled || !(b.hw > 0 && b.hd > 0)) return false;
     if (canClearBlocker(b, state)) return false;
 
     const dx = state.x - b.x;
@@ -38,15 +39,47 @@ export function createBarrier(list) {
     const pz = b.hd + radius - Math.abs(lz);
     if (px <= 0 || pz <= 0) return false;
 
-    if (px < pz) lx += lx >= 0 ? px : -px;
-    else lz += lz >= 0 ? pz : -pz;
+    const isCaveWall = b.source === 'cave-passage-wall' && b.inwardX;
+    let resolveX = px < pz;
+    let onCaveCorridor = false;
+    if (isCaveWall) {
+      onCaveCorridor = lx * b.inwardX > -b.hw * 0.55;
+      const atOpenEnd = (b.isOuterEnd && lz > b.hd - 0.08) || (b.isInnerEnd && lz < -b.hd + 0.08);
+      if (onCaveCorridor && !atOpenEnd) {
+        resolveX = true;
+      }
+    }
+
+    let nx = 0;
+    let nz = 0;
+    if (resolveX) {
+      const sign = (isCaveWall && onCaveCorridor) ? b.inwardX : (lx >= 0 ? 1 : -1);
+      lx = sign * (b.hw + radius);
+      nx = sign * ca;
+      nz = -sign * sa;
+    } else {
+      const sign = lz >= 0 ? 1 : -1;
+      lz = sign * (b.hd + radius);
+      nx = sign * sa;
+      nz = sign * ca;
+    }
 
     state.x = b.x + lx * ca + lz * sa;
     state.z = b.z + (-lx * sa + lz * ca);
-    // 起跳上升擦碰低障时保留较多前冲动量，便于贴篱起跳顺滑越过
-    const damp = (state.airborne && (state.vy || 0) > 0 && isJumpableBlocker(b)) ? 0.68 : 0.3;
-    state.vx *= damp;
-    state.vz *= damp;
+    // 起跳上升擦碰低障时保留较多前冲动量；贴壁行走仅消去法向穿墙分量并保留切向滑行，消除洞道擦墙卡顿
+    if (state.airborne && (state.vy || 0) > 0 && isJumpableBlocker(b)) {
+      state.vx *= 0.68;
+      state.vz *= 0.68;
+    } else {
+      const vn = state.vx * nx + state.vz * nz;
+      if (vn < 0) {
+        state.vx -= vn * nx;
+        state.vz -= vn * nz;
+      }
+      const slideDamp = isCaveWall ? 0.96 : 0.82;
+      state.vx *= slideDamp;
+      state.vz *= slideDamp;
+    }
     return true;
   }
 

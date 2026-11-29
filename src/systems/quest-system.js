@@ -1,6 +1,7 @@
 // 桃源简册（Q 键）：主线行记与乡邻支线托付（水墨轻引风 · 落英/夜萤寻津联动 · 零热路径分配）
 import questsConfig from '../data/quests.json' with { type: 'json' };
 import { isModalBusy as sharedIsModalBusy } from './modal-state.js';
+import { getEarnedCommissionSeals } from './scroll-commissions.js';
 
 const SERIF = '"Songti SC", "STSong", "SimSun", "Noto Serif SC", serif';
 const STYLE_ID = 'quest-system-styles';
@@ -148,21 +149,24 @@ body.is-night .qtrack__clue {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: rgba(78, 67, 52, .24);
-  border: 1px solid rgba(78, 67, 52, .35);
+  background: transparent;
+  border: 1.5px solid rgba(78, 67, 52, .45);
 }
 .qtrack__dot.is-done {
   background: #a43a2e;
   border-color: #8f2d22;
+  border-radius: 1px;
+  transform: rotate(45deg) scale(0.92);
 }
 .qtrack__dot.is-cur {
   background: #4a7c6f;
   border-color: #365d53;
+  box-shadow: 0 0 0 2px rgba(74, 124, 111, .28);
   transform: scale(1.18);
 }
 body.is-night .qtrack__dot {
-  background: rgba(231, 223, 206, .18);
-  border-color: rgba(231, 223, 206, .34);
+  background: transparent;
+  border-color: rgba(231, 223, 206, .42);
 }
 body.is-night .qtrack__dot.is-done {
   background: #df8272;
@@ -171,6 +175,7 @@ body.is-night .qtrack__dot.is-done {
 body.is-night .qtrack__dot.is-cur {
   background: #84c0b0;
   border-color: #84c0b0;
+  box-shadow: 0 0 0 2px rgba(132, 192, 176, .3);
 }
 .qtrack__actions {
   display: inline-flex;
@@ -206,7 +211,7 @@ body.is-night .qtrack__btn.is-active {
 #quest-toast {
   position: fixed;
   left: 50%;
-  top: 14vh;
+  top: max(62px, 7.5vh);
   transform: translate(-50%, -6px);
   z-index: 30;
   max-width: min(460px, 86vw);
@@ -222,7 +227,7 @@ body.is-night .qtrack__btn.is-active {
   opacity: 0;
   pointer-events: none;
   user-select: none;
-  transition: opacity .45s ease, transform .45s ease;
+  transition: opacity .45s ease, transform .45s ease, top .25s ease;
 }
 #quest-toast.show {
   opacity: .98;
@@ -557,6 +562,20 @@ body.is-night #quest-toast {
   font-size: 12.5px;
   color: #6b5e4d;
 }
+.quest__reset-confirm {
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: rgba(250, 243, 229, .92);
+  border: 1px solid rgba(164, 58, 46, .42);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  color: #3d2c24;
+}
+.quest__reset-confirm[hidden] { display: none; }
 
 body.map-open #quest-open,
 body.ui-hidden #quest-open,
@@ -595,7 +614,17 @@ body:has(#veil.ink-epilogue) #quest-tracker {
 }
 @media (max-width: 600px) {
   #quest-open { top: 12px; left: 210px; padding: 6px 9px; font-size: 12px; letter-spacing: .1em; }
-  #quest-tracker { top: 48px; left: 12px; max-width: min(226px, calc(100vw - 24px)); padding: 7px 9px; }
+  #quest-tracker { top: calc(max(8px, env(safe-area-inset-top, 0px)) + 42px); left: 10px; max-width: min(210px, calc(100vw - 20px)); padding: 5px 7px 6px; }
+  .qtrack__kind { padding: 0 4px; font-size: 9px; letter-spacing: .06em; }
+  .qtrack__title { font-size: 11px; letter-spacing: .06em; }
+  .qtrack__collapse { padding: 1px 5px; font-size: 9.5px; letter-spacing: .04em; }
+  .qtrack__body { margin-top: 4px; }
+  .qtrack__step { font-size: 10px; letter-spacing: .05em; margin-bottom: 2px; }
+  .qtrack__clue { font-size: 10.5px; line-height: 1.42; letter-spacing: .02em; }
+  .qtrack__foot { margin-top: 5px; gap: 6px; }
+  .qtrack__dot { width: 5px; height: 5px; }
+  .qtrack__btn { padding: 1px 5px; font-size: 9.5px; letter-spacing: .04em; }
+  #quest-toast { padding: 4px 11px 5px; font-size: 11px; letter-spacing: .08em; }
   #quest-dialog {
     width: calc(100vw - 18px);
     max-height: 88dvh;
@@ -604,21 +633,21 @@ body:has(#veil.ink-epilogue) #quest-tracker {
     overscroll-behavior: contain;
   }
   .quest__head h2 { font-size: 20px; }
-  .quest__cards, .quest__seals-grid { grid-template-columns: 1fr; }
+  .quest__cards, .quest__seals-grid, .quest__festival-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 480px) {
-  #quest-open { top: 12px; left: 192px; padding: 6px 8px; font-size: 11.5px; letter-spacing: .08em; }
+  #quest-open { top: 12px; left: 192px; padding: 6px 8px; font-size: 11px; letter-spacing: .06em; }
   #quest-tracker {
     top: calc(max(8px, env(safe-area-inset-top, 0px)) + 98px);
-    left: 10px;
-    width: min(268px, calc(100vw - 20px));
+    left: 8px;
+    width: min(214px, calc(100vw - 20px));
     max-width: calc(100vw - 20px);
     z-index: 9;
   }
   #quest-tracker.is-collapsed {
     top: calc(max(8px, env(safe-area-inset-top, 0px)) + 42px);
     width: auto;
-    max-width: calc(100vw - 186px);
+    max-width: calc(100vw - 160px);
   }
 }
 @media (max-height: 540px) {
@@ -627,6 +656,34 @@ body:has(#veil.ink-epilogue) #quest-tracker {
 }
 .quest__seal-actions {
   margin-top: 8px;
+}
+.quest__festival-section {
+  margin-top: 18px;
+}
+.quest__festival-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.quest__festival-card .quest__badge {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.quest__festival-card {
+  padding: 12px 14px;
+  background: rgba(250, 244, 232, .68);
+  border: 1px solid rgba(154, 138, 114, .36);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+.quest__festival-card.is-active {
+  border-color: rgba(164, 58, 46, .52);
+  background: rgba(255, 250, 240, .9);
+}
+.quest__festival-card.is-done {
+  border-color: rgba(74, 124, 111, .42);
 }
 `;
 
@@ -669,17 +726,22 @@ export function createQuestSystem(options = {}) {
     qinHanCompletion = null,
     waterworks = null,
     leisureGrove = null,
+    valleyBorderlands = null,
+    deepHollows = null,
     oxPlowing = null,
     poeticInteractions = null,
     situationalRest = null,
     villagerDialogue = null,
     mysteries = null,
+    openingCurtain = null,
     quiet = null,
     sound = null,
     getPhenology = null,
     getGodFlight = null,
     getScrollStudio = null,
     getTravelerGuide = null,
+    getSolarFestivals = null,
+    getSessionResume = null,
     doc = globalThis.document,
     win = globalThis.window,
     storage = globalThis.localStorage,
@@ -697,6 +759,9 @@ export function createQuestSystem(options = {}) {
   let lastTrackerSig = '';
 
   const pavilionReg = leisureGrove?.layout?.regions?.find?.(r => r?.kind === 'pavilion') || null;
+  const socialReg = leisureGrove?.layout?.regions?.find?.(r => r && (r.kind === 'social' || r.kind === 'social-tree')) || null;
+  const herbalistSite = valleyBorderlands?.layout?.teaStove || null;
+  const scholarSite = deepHollows?.layout?.soundAnchors?.coldSpring || null;
   // Pre-cached dynamic world anchors (zero per-frame lookup/alloc)
   const anchors = {
     hospitalityFeast: hospitalityFeast?.layout?.site
@@ -720,6 +785,16 @@ export function createQuestSystem(options = {}) {
     pavilion: pavilionReg && Number.isFinite(pavilionReg.x) && Number.isFinite(pavilionReg.z)
       ? { x: pavilionReg.x, z: pavilionReg.z }
       : { x: 58, z: -130 },
+    social: socialReg && Number.isFinite(socialReg.x) && Number.isFinite(socialReg.z)
+      ? { x: socialReg.x, z: socialReg.z }
+      : { x: 31, z: -120 },
+    herbalist: herbalistSite && Number.isFinite(herbalistSite.x) && Number.isFinite(herbalistSite.z)
+      ? { x: herbalistSite.x - 1.05, z: herbalistSite.z + 0.92 }
+      : { x: -15.25, z: -221.28 },
+    springScholar: scholarSite && Number.isFinite(scholarSite.x) && Number.isFinite(scholarSite.z)
+      ? { x: scholarSite.x + 4.7, z: scholarSite.z - 0.2 }
+      : { x: 60, z: -296 },
+    outskirtGreeter: { x: 18.8, z: -46.6 },
     eggs: Object.create(null)
   };
   for (const s of easterEggs?.sites || []) {
@@ -728,10 +803,28 @@ export function createQuestSystem(options = {}) {
     }
   }
 
-  // Zero-alloc cached journal sets & main-step flags
+  // Zero-alloc cached journal sets, reset baselines & main-step flags
+  const MAIN_CLASSIC_IDS = [
+    'peach-grove', 'cave-glimmer', 'valley-open', 'village-gate',
+    'fields', 'house', 'feast-invite', 'feast-history',
+    'act3-farewell', 'act3-mark-trail', 'act3-prefect-return',
+    'act3-lost-way', 'act3-no-seeker'
+  ];
   const knownClassics = new Set();
   const knownVisited = new Set();
+  const ignoredClassics = new Set();
+  const ignoredVisited = new Set();
+  const suppressedProxSides = new Set();
+  let pentatonicBaseline = 0;
+  let suppressSpatialJump = false;
+  let lastAct3WaySig = '';
   const mainDoneFlags = new Uint8Array(MAIN_QUEST.steps.length);
+
+  function currentGuqinCount() {
+    if (Number.isFinite(poeticInteractions?.guqinCount)) return poeticInteractions.guqinCount;
+    return Number(poeticInteractions?.pentatonicCount) || 0;
+  }
+
   function syncJournalCaches() {
     knownClassics.clear();
     knownVisited.clear();
@@ -797,6 +890,22 @@ export function createQuestSystem(options = {}) {
         trackerCollapsed = raw.trackerCollapsed;
         state.trackerCollapsed = raw.trackerCollapsed;
       }
+      ignoredClassics.clear();
+      if (Array.isArray(raw.ignoredClassics)) {
+        for (const cid of raw.ignoredClassics) {
+          if (typeof cid === 'string' && cid) ignoredClassics.add(cid);
+        }
+      }
+      ignoredVisited.clear();
+      if (Array.isArray(raw.ignoredVisited)) {
+        for (const pid of raw.ignoredVisited) {
+          if (typeof pid === 'string' && pid) ignoredVisited.add(pid);
+        }
+      }
+      suppressSpatialJump = Boolean(raw.suppressSpatialJump);
+      if (ignoredClassics.size > 0) {
+        dialogue?.unfire?.(ignoredClassics, player?.state);
+      }
       if (raw.sides && typeof raw.sides === 'object') {
         for (const q of SIDE_QUESTS) {
           const saved = raw.sides[q.id];
@@ -837,6 +946,9 @@ export function createQuestSystem(options = {}) {
         mainCompleted: state.mainCompleted,
         trackedId: state.trackedId,
         trackerCollapsed,
+        ignoredClassics: Array.from(ignoredClassics),
+        ignoredVisited: Array.from(ignoredVisited),
+        suppressSpatialJump,
         sides: sidesOut
       }));
     } catch (_) {
@@ -868,6 +980,9 @@ export function createQuestSystem(options = {}) {
   let panelSideEl = null;
   let panelSealEl = null;
   let resetBtn = null;
+  let resetConfirmEl = null;
+  let resetYesBtn = null;
+  let resetNoBtn = null;
 
   let createdStyle = false;
   let createdOpenBtn = false;
@@ -971,6 +1086,41 @@ export function createQuestSystem(options = {}) {
     return { poiId, x, z, name, poem };
   }
 
+  function resolveGiverTarget(q) {
+    if (!q) return null;
+    const role = q.giverRole || '';
+    const poem = `回访${q.giverName || '乡邻'}捎去回音`;
+    if (role === 'outskirt_greeter') {
+      return { poiId: null, x: anchors.outskirtGreeter.x, z: anchors.outskirtGreeter.z, name: q.giverName || '村口施茶老丈', poem };
+    }
+    if (role === 'weaver') {
+      return { poiId: null, x: anchors.weaving.x, z: anchors.weaving.z, name: q.giverName || '织染村妇', poem };
+    }
+    if (role === 'carpenter') {
+      return { poiId: null, x: anchors.carpentry.x, z: anchors.carpentry.z, name: q.giverName || '老木匠', poem };
+    }
+    if (role === 'shrine_elder') {
+      return { poiId: null, x: anchors.social.x, z: anchors.social.z, name: q.giverName || '社树长老', poem };
+    }
+    if (role === 'spring_scholar') {
+      return { poiId: null, x: anchors.springScholar.x, z: anchors.springScholar.z, name: q.giverName || '北涧书生', poem };
+    }
+    if (role === 'liubo_player') {
+      return { poiId: 'tinglin', x: anchors.pavilion.x, z: anchors.pavilion.z, name: q.giverName || '亭中博弈者', poem };
+    }
+    if (role === 'plowman') {
+      return { poiId: null, x: anchors.oxPlowing.x, z: anchors.oxPlowing.z, name: q.giverName || '扶犁农人', poem };
+    }
+    if (role === 'fou_singer') {
+      return { poiId: null, x: anchors.hearth.x, z: anchors.hearth.z, name: q.giverName || '击缶村人', poem };
+    }
+    if (role === 'herbalist') {
+      return { poiId: null, x: anchors.herbalist.x, z: anchors.herbalist.z, name: q.giverName || '采药老丈', poem };
+    }
+    const last = q.steps[q.steps.length - 1];
+    return resolveWayfinderTarget(last?.wayfinder);
+  }
+
   function currentWayfinderForQuest(questId) {
     if (questId === MAIN_QUEST.id) {
       const idx = Math.min(state.mainStep, MAIN_QUEST.steps.length - 1);
@@ -982,6 +1132,9 @@ export function createQuestSystem(options = {}) {
     for (const s of q.steps) {
       if (!rec.doneSteps.has(s.id)) return resolveWayfinderTarget(s.wayfinder);
     }
+    if (rec?.status === 'completed' && !rec.talkedComplete && q.dialogue?.turnIn) {
+      return resolveGiverTarget(q);
+    }
     const last = q.steps[q.steps.length - 1];
     return resolveWayfinderTarget(last?.wayfinder);
   }
@@ -992,11 +1145,18 @@ export function createQuestSystem(options = {}) {
     if (!curDest) return false;
     const target = currentWayfinderForQuest(questId);
     if (!target) return false;
-    return curDest.id === ('quest:' + questId) || (target.poiId && curDest.id === target.poiId);
+    if (curDest.id === ('quest:' + questId)) return true;
+    if (target.poiId && curDest.id === target.poiId) return true;
+    const valleyUnveiled = typeof map.valleyUnveiled === 'boolean'
+      ? map.valleyUnveiled
+      : ((player?.state?.z ?? 200) < -26);
+    if (!valleyUnveiled && target.z < -26 && curDest.id === 'kou') return true;
+    return false;
   }
 
   function clearWayfinder() {
     state.wayfinderQuestId = null;
+    lastAct3WaySig = '';
     if (map) {
       const curDest = map.getDestination?.();
       if (curDest) {
@@ -1173,19 +1333,36 @@ export function createQuestSystem(options = {}) {
   }
 
   function hasClassicOrVisited(id, isPoi) {
-    return isPoi ? knownVisited.has(id) : Boolean(dialogue?.hasFired?.(id) || knownClassics.has(id));
+    if (isPoi) {
+      if (ignoredVisited.has(id)) return false;
+      return knownVisited.has(id);
+    }
+    if (ignoredClassics.has(id)) {
+      if (dialogue?.hasFired?.(id)) {
+        ignoredClassics.delete(id);
+        saveStorage();
+        return true;
+      }
+      return false;
+    }
+    return Boolean(dialogue?.hasFired?.(id) || knownClassics.has(id));
   }
 
   function syncMainQuest(silent = false) {
     const st = player?.state;
     const pz = st?.z;
     const act3Stage = act3Finale?.stage || 'idle';
-    const inValley = Number.isFinite(pz) && pz < -30;
+    if (suppressSpatialJump && Number.isFinite(pz) && pz > 0) {
+      suppressSpatialJump = false;
+      saveStorage();
+    }
+    const allowSpatial = !suppressSpatialJump;
+    const inValley = allowSpatial && Number.isFinite(pz) && pz < -30;
     const postValley = inValley || act3Stage !== 'idle' || hasClassicOrVisited('valley-open', false) || hasClassicOrVisited('village-gate', false) || hasClassicOrVisited('feast-invite', false) || hasClassicOrVisited('feast-history', false);
 
     mainDoneFlags[0] = (hasClassicOrVisited('peach-grove', false) || hasClassicOrVisited('taolin', true) || postValley) ? 1 : 0;
     mainDoneFlags[1] = (hasClassicOrVisited('cave-glimmer', false) || hasClassicOrVisited('kou', true) || postValley) ? 1 : 0;
-    mainDoneFlags[2] = (hasClassicOrVisited('valley-open', false) || (Number.isFinite(pz) && pz < -34) || act3Stage !== 'idle' || hasClassicOrVisited('village-gate', false)) ? 1 : 0;
+    mainDoneFlags[2] = (hasClassicOrVisited('valley-open', false) || (allowSpatial && Number.isFinite(pz) && pz < -34) || act3Stage !== 'idle' || hasClassicOrVisited('village-gate', false)) ? 1 : 0;
     mainDoneFlags[3] = (hasClassicOrVisited('village-gate', false) || hasClassicOrVisited('fields', false) || hasClassicOrVisited('house', false) || hasClassicOrVisited('cun', true) || hasClassicOrVisited('tian', true) || hasClassicOrVisited('chi', true) || act3Stage !== 'idle') ? 1 : 0;
     mainDoneFlags[4] = (hasClassicOrVisited('feast-history', false) || (act3Stage !== 'idle' && act3Stage !== 'marking')) ? 1 : 0;
     mainDoneFlags[5] = (act3Stage === 'transitioning' || act3Stage === 'returning' || act3Stage === 'lost' || act3Stage === 'epilogue' || act3Stage === 'linger' || hasClassicOrVisited('act3-prefect-return', false)) ? 1 : 0;
@@ -1209,6 +1386,8 @@ export function createQuestSystem(options = {}) {
       const prevStep = state.mainStep;
       state.mainStep = nextStep;
       state.mainCompleted = nextCompleted;
+      lastAct3WaySig = '';
+      if (nextStep > 0 && suppressSpatialJump) suppressSpatialJump = false;
       saveStorage();
       if (!silent && nextStep > prevStep) {
         if (nextCompleted) {
@@ -1226,6 +1405,23 @@ export function createQuestSystem(options = {}) {
     }
   }
 
+  function completeMainFeastStep(triggerClassic = false) {
+    if (triggerClassic) {
+      dialogue?.trigger?.('feast-history');
+    }
+    if (state.mainStep <= 4) {
+      ignoredClassics.delete('feast-history');
+      suppressSpatialJump = false;
+      state.mainStep = Math.max(state.mainStep, 5);
+      lastAct3WaySig = '';
+      saveStorage();
+      syncWayfinderIfTracking(MAIN_QUEST.id);
+      playQuestNote('step');
+      showToast('本传新章 · 辞去志之');
+      refreshAllUi();
+    }
+  }
+
   // ---- World Event Hooks ----
   function notifyTalk(target) {
     if (disposed || !target) return;
@@ -1233,14 +1429,7 @@ export function createQuestSystem(options = {}) {
     if (!role) return;
 
     if (role === 'feast_host' || role === 'feast_elder' || role === 'feast_guest') {
-      if (state.mainStep <= 4) {
-        state.mainStep = Math.max(state.mainStep, 5);
-        saveStorage();
-        syncWayfinderIfTracking(MAIN_QUEST.id);
-        playQuestNote('step');
-        showToast('本传新章 · 辞去志之');
-        refreshAllUi();
-      }
+      completeMainFeastStep(false);
     }
     if (role === 'mountain_tea_host' || role === 'tea_picker') {
       markSideStep('side-tea-message', 'visit-pine-tea');
@@ -1282,11 +1471,12 @@ export function createQuestSystem(options = {}) {
     }
   }
 
-  function notifyInteraction(target) {
+  function notifyInteraction(target, res = null) {
     if (disposed || !target) return;
-    const id = target.id || target.siteId || target.ref?.id || '';
+    const id = target.id || target.siteId || target.seatId || target.ref?.id || res?.id || '';
     if (!id) return;
-    if (id === 'qin-bamboo-slips') markSideStep('side-qin-records', 'lore-bamboo-slips');
+    if (id === 'feast-seat') completeMainFeastStep(true);
+    else if (id === 'qin-bamboo-slips') markSideStep('side-qin-records', 'lore-bamboo-slips');
     else if (id === 'borderland-qin-stele') markSideStep('side-qin-records', 'lore-qin-stele');
     else if (id === 'ancient-qin-altar') markSideStep('side-qin-records', 'lore-ancient-altar');
     else if (id === 'cloud-guqin-stone') markSideStep('side-guqin-deer', 'lore-play-guqin');
@@ -1303,8 +1493,14 @@ export function createQuestSystem(options = {}) {
 
   function notifyJournalEvent(kind, value) {
     if (disposed) return;
-    if (kind === 'places' && typeof value === 'string') knownVisited.add(value);
-    if (kind === 'classics' && typeof value === 'string') knownClassics.add(value);
+    if (kind === 'places' && typeof value === 'string') {
+      knownVisited.add(value);
+      ignoredVisited.delete(value);
+    }
+    if (kind === 'classics' && typeof value === 'string') {
+      knownClassics.add(value);
+      ignoredClassics.delete(value);
+    }
     if (kind === 'guide' && (value === 'waterwheel' || value === 'water-mortar')) {
       markSideStep('side-waterwheel-craft', 'inspect-waterworks');
     }
@@ -1367,14 +1563,16 @@ export function createQuestSystem(options = {}) {
           return { kind: 'step', tag: '简册所访', questId: q.id, title: q.title };
         }
       } else if (q.id === 'side-night-fou') {
-        if (!done('season-night-hearth') && sky?.timeId === 'night' && (role === 'fou_singer' || role === 'night_feaster')) {
+        const rain = Number(sky?.rainIntensity ?? 0) || 0;
+        const snow = Number(sky?.snowIntensity ?? 0) || 0;
+        if (!done('season-night-hearth') && sky?.timeId === 'night' && rain < 0.2 && snow < 0.2 && (role === 'fou_singer' || role === 'night_feaster')) {
           return { kind: 'step', tag: '简册所访', questId: q.id, title: q.title };
         }
       } else if (q.id === 'side-four-seasons-tea') {
         if (!done('season-winter-tea') && phId === 'winter' && role === 'outskirt_greeter') {
           return { kind: 'step', tag: '简册所访', questId: q.id, title: q.title };
         }
-        if (!done('season-summer-liubo') && phId === 'summer' && role === 'liubo_player') {
+        if (!done('season-summer-liubo') && phId === 'summer' && (role === 'liubo_player' || role === 'liubo_watcher')) {
           return { kind: 'step', tag: '简册所访', questId: q.id, title: q.title };
         }
       }
@@ -1436,8 +1634,7 @@ export function createQuestSystem(options = {}) {
           });
         }
       } else if (rec.status === 'completed' && !rec.talkedComplete && q.dialogue?.turnIn) {
-        const lastStep = q.steps[q.steps.length - 1];
-        const t = resolveWayfinderTarget(lastStep?.wayfinder);
+        const t = resolveGiverTarget(q);
         if (t && Number.isFinite(t.x) && Number.isFinite(t.z)) {
           out.push({
             id: 'quest:' + q.id,
@@ -1536,6 +1733,14 @@ export function createQuestSystem(options = {}) {
   }
 
   // ---- Periodic Low-Rate Spatial/Seasonal Evaluation (Zero Alloc) ----
+  function checkProxZone(key, inZone, onTrigger) {
+    if (suppressedProxSides.has(key)) {
+      if (!inZone) suppressedProxSides.delete(key);
+      return;
+    }
+    if (inZone) onTrigger();
+  }
+
   function pollWorldConditions() {
     syncMainQuest(false);
 
@@ -1548,38 +1753,88 @@ export function createQuestSystem(options = {}) {
     const snow = Number(sky?.snowIntensity ?? 0) || 0;
     const timeId = sky?.timeId || 'day';
     const seatId = situationalRest?.currentSeatId || null;
+    const talkOpen = Boolean(doc?.body?.classList?.contains?.('talk-open'));
+    const paused = !(Number(st?.speed) > 0.8);
+    const curtainOpen = typeof openingCurtain?.isOpen === 'function'
+      ? openingCurtain.isOpen()
+      : (openingCurtain?.isOpen !== false);
+
+    // 0a. Self-heal Act 3 Step 7 (迷津不复) if stage was reset to idle after reload or valley teleport
+    if (
+      curtainOpen &&
+      !state.mainCompleted &&
+      state.mainStep === 6 &&
+      act3Finale?.stage === 'idle' &&
+      typeof act3Finale?.restoreState === 'function' &&
+      hasPos &&
+      pz >= 6
+    ) {
+      act3Finale.restoreState({
+        stage: 'returning',
+        placedIds: ['mark-cave', 'mark-bend'],
+        reposition: false,
+        silent: false
+      });
+      syncWayfinderIfTracking(MAIN_QUEST.id);
+    }
+
+    // 0b. Keep Act 3 Step 6 (辞去志之) dynamic wayfinder synced across marking / marker-placed / ferry stages
+    if (!state.mainCompleted && state.mainStep === 5 && state.wayfinderQuestId === MAIN_QUEST.id) {
+      const waySig = `${act3Finale?.stage || 'idle'}|${act3Finale?.placedCount ?? 0}`;
+      if (waySig !== lastAct3WaySig) {
+        lastAct3WaySig = waySig;
+        syncWayfinderIfTracking(MAIN_QUEST.id);
+      }
+    }
+
+    // 0c. Seated rest fallbacks (also covers fallback KeyE path)
+    if (seatId === 'feast-seat' && state.mainStep <= 4) {
+      completeMainFeastStep(true);
+    } else if (seatId === 'mountain-tea-seat') {
+      markSideStep('side-tea-message', 'visit-pine-tea');
+    }
 
     if (hasPos) {
       // 1. East canal waterwheel inspection (proximity or quiet spot)
       const ww = anchors.waterworks;
-      if (Math.hypot(px - ww.x, pz - ww.z) <= 11 || (quiet?.active && quiet?.spot?.name === '筒车流水')) {
-        markSideStep('side-waterwheel-craft', 'inspect-waterworks');
-      }
-      // 2. Guqin pentatonic plucking
-      if ((poeticInteractions?.pentatonicCount || 0) > 0) {
+      const nearWw = Math.hypot(px - ww.x, pz - ww.z) <= 11 || (quiet?.active && quiet?.spot?.name === '筒车流水');
+      checkProxZone('waterworks', nearWw, () => markSideStep('side-waterwheel-craft', 'inspect-waterworks'));
+
+      // 2. Guqin pentatonic plucking (excludes threshing-floor fou drumming & honors reset baseline)
+      if (currentGuqinCount() > pentatonicBaseline) {
         markSideStep('side-guqin-deer', 'lore-play-guqin');
       }
-      // 3. Spring plowing appreciation
+
+      // 3. Spring plowing appreciation (require pause or quiet spot, avoid interrupting NPC offer talk)
       const ox = anchors.oxPlowing;
-      if (phId === 'spring' && rain < 0.45 && (Math.hypot(px - ox.x, pz - ox.z) <= 12 || (quiet?.active && quiet?.spot?.name === '春畴牛耕'))) {
-        markSideStep('side-spring-plow', 'season-watch-plow');
-      }
+      const oxDist = Math.hypot(px - ox.x, pz - ox.z);
+      const oxRadius = state.sides['side-spring-plow']?.status === 'active' ? 12 : 8.5;
+      const inOxZone = phId === 'spring' && rain < 0.45 && (oxDist <= oxRadius || (quiet?.active && quiet?.spot?.name === '春畴牛耕'));
+      checkProxZone('oxPlowing', inOxZone, () => {
+        if (!talkOpen && (paused || quiet?.active)) {
+          markSideStep('side-spring-plow', 'season-watch-plow');
+        }
+      });
+
       // 4. Clear night fou song at threshing hearth
       const hth = anchors.hearth;
-      if (timeId === 'night' && rain < 0.2 && snow < 0.2) {
-        if (Math.hypot(px - hth.x, pz - hth.z) <= 10 || (quiet?.active && quiet?.spot?.name === '夜阑缶歌')) {
+      const hthDist = Math.hypot(px - hth.x, pz - hth.z);
+      const hthRadius = state.sides['side-night-fou']?.status === 'active' ? 10 : 6.5;
+      const inHthZone = timeId === 'night' && rain < 0.2 && snow < 0.2 && (hthDist <= hthRadius || (quiet?.active && quiet?.spot?.name === '夜阑缶歌'));
+      checkProxZone('hearth', inHthZone, () => {
+        if (!talkOpen && (paused || quiet?.active)) {
           markSideStep('side-night-fou', 'season-night-hearth');
         }
-      }
-      // 5. Summer Liubo pavilion
+      });
+
+      // 5. Summer Liubo pavilion (exact pavilion-seat only, never cloud-pavilion-seat)
       const pav = anchors.pavilion;
-      if (phId === 'summer' && (Math.hypot(px - pav.x, pz - pav.z) <= 12 || (seatId && seatId.includes('pavilion')))) {
-        markSideStep('side-four-seasons-tea', 'season-summer-liubo');
-      }
+      const inSummerPav = phId === 'summer' && (Math.hypot(px - pav.x, pz - pav.z) <= 12 || seatId === 'pavilion-seat');
+      checkProxZone('summerPav', inSummerPav, () => markSideStep('side-four-seasons-tea', 'season-summer-liubo'));
+
       // 6. Autumn Cloud Pavilion
-      if (phId === 'autumn' && (Math.hypot(px - 124.5, pz + 170) <= 14 || seatId === 'cloud-pavilion-seat')) {
-        markSideStep('side-four-seasons-tea', 'season-autumn-cloud');
-      }
+      const inAutumnCloud = phId === 'autumn' && (Math.hypot(px - 124.5, pz + 170) <= 14 || seatId === 'cloud-pavilion-seat');
+      checkProxZone('autumnCloud', inAutumnCloud, () => markSideStep('side-four-seasons-tea', 'season-autumn-cloud'));
     }
   }
 
@@ -1587,13 +1842,24 @@ export function createQuestSystem(options = {}) {
   function activeQuestDescriptor() {
     if (state.trackedId === MAIN_QUEST.id || !QUEST_BY_ID.has(state.trackedId)) {
       if (state.mainCompleted) {
+        const fest = getSolarFestivals?.()?.getActiveFestival?.() || null;
+        const phId = currentPhenologyId();
+        const idleClue = fest
+          ? `${fest.title}正逢其时：${fest.clue}`
+          : phId === 'summer'
+            ? '夏昼漫长，可赴竹荫浸瓜桶汲泉湃瓜、六博亭听荷，或候夏至荷灯。'
+            : phId === 'autumn'
+              ? '秋粟盈畴，可往晒场挥枷打谷、东皋观云，或候秋分古社报谷。'
+              : phId === 'winter'
+                ? '冬雪初降，可往暖牛栏添草饲牛、村口掬暖茗，或候冬至围炉温醪。'
+                : '春深落英，可往桑架添桑喂蚕、后山掘春笋赠乡邻，或翻阅简册支线。';
         return {
           id: MAIN_QUEST.id,
           kindLabel: '主线',
           isSide: false,
           title: MAIN_QUEST.title,
-          stepTitle: '三幕既毕 · 桃源闲居',
-          clue: '三幕本传皆已圆融，可于四时晨昏漫游桃源，或翻阅简册支线。',
+          stepTitle: fest ? `桃源闲居 · ${fest.title}` : '三幕既毕 · 桃源闲居',
+          clue: idleClue,
           total: MAIN_QUEST.steps.length,
           doneCount: MAIN_QUEST.steps.length,
           curIdx: -1
@@ -1638,11 +1904,26 @@ export function createQuestSystem(options = {}) {
     };
   }
 
+  function syncTrackerBottomVar() {
+    if (disposed || !doc?.body?.style?.setProperty) return;
+    if (!trackerEl || trackerEl.hidden) {
+      doc.body.style.setProperty('--hud-quest-bottom', '74px');
+      return;
+    }
+    const r = typeof trackerEl.getBoundingClientRect === 'function' ? trackerEl.getBoundingClientRect() : null;
+    const vh = win?.innerHeight || 720;
+    if (r && Number.isFinite(r.bottom) && r.height > 0 && r.bottom < vh * 0.65) {
+      doc.body.style.setProperty('--hud-quest-bottom', `${Math.ceil(r.bottom + 14)}px`);
+    } else {
+      doc.body.style.setProperty('--hud-quest-bottom', trackerCollapsed ? '106px' : '218px');
+    }
+  }
+
   function renderTracker() {
     if (!trackerEl) return;
     const desc = activeQuestDescriptor();
     const wayOn = isWayfinderActiveFor(desc.id);
-    const sig = `${desc.id}|${desc.doneCount}|${desc.curIdx}|${trackerCollapsed}|${wayOn}`;
+    const sig = `${desc.id}|${desc.doneCount}|${desc.curIdx}|${trackerCollapsed}|${wayOn}|${desc.stepTitle}|${desc.clue}`;
     if (sig === lastTrackerSig) return;
     lastTrackerSig = sig;
 
@@ -1670,6 +1951,7 @@ export function createQuestSystem(options = {}) {
       trackerWayBtn.classList?.toggle?.('is-active', wayOn);
       trackerWayBtn.hidden = desc.curIdx < 0;
     }
+    syncTrackerBottomVar();
   }
 
   function renderMainPanel() {
@@ -1871,7 +2153,111 @@ export function createQuestSystem(options = {}) {
         });
       }
     }
+    const festSeals = getSolarFestivals?.()?.getCelebratedSeals?.();
+    if (Array.isArray(festSeals)) {
+      for (let i = 0; i < festSeals.length; i++) earned.push(festSeals[i]);
+    }
+    const commDone = villagerDialogue?.getKinMemory?.()?.getCompletedCommissions?.();
+    if (Array.isArray(commDone) && commDone.length) {
+      const commSeals = getEarnedCommissionSeals(commDone);
+      for (let i = 0; i < commSeals.length; i++) earned.push(commSeals[i]);
+    }
     return earned;
+  }
+
+  function renderFestivalShelf() {
+    const sf = getSolarFestivals?.();
+    if (!sf || !panelSealEl || !doc?.createElement) return;
+    const allFests = sf.getAllFestivals?.() || [];
+    if (!allFests.length) return;
+
+    const sec = doc.createElement('div');
+    sec.className = 'quest__festival-section';
+    const heading = doc.createElement('h3');
+    heading.className = 'quest__group-title';
+    heading.textContent = '四时节令 · 岁序风俗';
+    const grid = doc.createElement('div');
+    grid.className = 'quest__festival-grid';
+
+    for (const f of allFests) {
+      const card = doc.createElement('article');
+      card.className = 'quest__festival-card' + (f.active ? ' is-active' : '') + (f.celebrated ? ' is-done' : '');
+      const top = doc.createElement('div');
+      const head = doc.createElement('div');
+      head.className = 'quest__card-head';
+      const tWrap = doc.createElement('div');
+      const h4 = doc.createElement('h4');
+      h4.className = 'quest__card-title';
+      h4.textContent = f.title;
+      const sub = doc.createElement('div');
+      sub.className = 'quest__card-giver';
+      sub.textContent = `${f.shortDate} · 印「${f.seal}」`;
+      tWrap.append(h4, sub);
+
+      const badge = doc.createElement('span');
+      badge.className = f.celebrated ? 'quest__seal-inline' : ('quest__badge' + (f.active ? ' is-cur' : ''));
+      badge.textContent = f.celebrated ? (f.natural ? '岁序自至' : '已赴节') : (f.active ? '正逢其节' : '待逢节令');
+      head.append(tWrap, badge);
+
+      const desc = doc.createElement('p');
+      desc.className = 'quest__card-desc';
+      desc.textContent = f.clue;
+      top.append(head, desc);
+
+      const acts = doc.createElement('div');
+      acts.className = 'quest__btn-row';
+      if (!f.active) {
+        const goBtn = doc.createElement('button');
+        goBtn.type = 'button';
+        goBtn.className = 'quest__btn';
+        goBtn.textContent = '赴此节令';
+        goBtn.addEventListener('click', () => {
+          sf.jumpToFestival?.(f.term);
+          refreshAllUi();
+          close();
+        });
+        acts.appendChild(goBtn);
+      } else if (f.anchor && map?.setCustomDest) {
+        const wayBtn = doc.createElement('button');
+        wayBtn.type = 'button';
+        wayBtn.className = 'quest__btn is-way';
+        wayBtn.textContent = '风丝寻席';
+        wayBtn.addEventListener('click', () => {
+          const valleySplitZ = -26;
+          const valleyUnveiled = typeof map.valleyUnveiled === 'boolean'
+            ? map.valleyUnveiled
+            : ((player?.state?.z ?? 200) < valleySplitZ);
+          const caveSealed = Boolean(act3Finale?.caveSealed || map.caveSealed);
+          if (caveSealed && f.anchor.z < valleySplitZ) {
+            const ferry = act3Finale?.departFerryPos || { x: 13, z: 160 };
+            map.setCustomDest(ferry.x, ferry.z, {
+              id: 'festival:' + f.id,
+              name: '武陵孤舟 · 系舟入梦',
+              poem: '山岚封口，可于孤舟系舟一梦重返桃源',
+              allowBeforeUnveil: true
+            });
+            showToast('山岚封口 · 已引风丝往武陵孤舟「系舟入梦」');
+          } else if (!valleyUnveiled && f.anchor.z < valleySplitZ && typeof map.setDestination === 'function') {
+            map.setDestination('kou');
+            showToast('尚未入谷 · 风丝先引往「山有小口」');
+          } else {
+            map.setCustomDest(f.anchor.x, f.anchor.z, {
+              id: 'festival:' + f.id,
+              name: f.spotName,
+              poem: f.verse || f.colophon,
+              allowBeforeUnveil: false
+            });
+            showToast(`风丝寻津 · ${f.spotName}`);
+          }
+          close();
+        });
+        acts.appendChild(wayBtn);
+      }
+      card.append(top, acts);
+      grid.appendChild(card);
+    }
+    sec.append(heading, grid);
+    panelSealEl.appendChild(sec);
   }
 
   function renderSealPanel() {
@@ -1883,8 +2269,9 @@ export function createQuestSystem(options = {}) {
     if (!earned.length) {
       const empty = doc.createElement('div');
       empty.className = 'quest__empty';
-      empty.textContent = '尚无结卷朱印。漫步山水间，与村人叙话或寻访古琴、残碑、四时雅集，印记自成于卷。';
+      empty.textContent = '尚无结卷朱印。漫步山水间，与村人叙话或寻访古琴、残碑、四时雅集与节令，印记自成于卷。';
       panelSealEl.appendChild(empty);
+      renderFestivalShelf();
       return;
     }
 
@@ -1929,6 +2316,7 @@ export function createQuestSystem(options = {}) {
       grid.appendChild(card);
     }
     panelSealEl.appendChild(grid);
+    renderFestivalShelf();
   }
 
   function selectTab(tabId) {
@@ -1975,8 +2363,14 @@ export function createQuestSystem(options = {}) {
     return true;
   }
 
+  function hideResetConfirm() {
+    if (resetConfirmEl) resetConfirmEl.hidden = true;
+  }
+
   function onDialogClosed() {
+    hideResetConfirm();
     doc?.body?.classList?.remove?.('quest-open');
+    syncTrackerBottomVar();
     player?.clearInput?.();
     const skipRestore = suppressCloseRestore || Boolean(doc?.body?.classList?.contains?.('scroll-studio-open'));
     suppressCloseRestore = false;
@@ -2022,16 +2416,49 @@ export function createQuestSystem(options = {}) {
   }
 
   function reset({ silent = false } = {}) {
+    hideResetConfirm();
+    syncJournalCaches();
+
+    // Snapshot historical journal & dialogue milestones as reset baseline so old journal entries
+    // never snap the re-opened quest scroll back to its previous chapter (Option A: preserves journal & scrolls)
+    ignoredClassics.clear();
+    for (const cid of knownClassics) ignoredClassics.add(cid);
+    for (let i = 0; i < MAIN_CLASSIC_IDS.length; i++) {
+      const cid = MAIN_CLASSIC_IDS[i];
+      if (dialogue?.hasFired?.(cid)) ignoredClassics.add(cid);
+    }
+    ignoredVisited.clear();
+    for (const pid of knownVisited) ignoredVisited.add(pid);
+
+    dialogue?.reset?.(player?.state);
+    act3Finale?.reset?.({ respawn: false, resetDialogue: false });
+
     state.mainStep = 0;
     state.mainCompleted = false;
     state.trackedId = MAIN_QUEST.id;
+    lastAct3WaySig = '';
+    pentatonicBaseline = currentGuqinCount();
+    const st = player?.state;
+    const px = st?.x;
+    const pz = st?.z;
+    suppressSpatialJump = Boolean(Number.isFinite(pz) && pz < 0);
+
+    // Suppress any proximity side quest zone the player is already standing inside until they leave it
+    suppressedProxSides.clear();
+    if (Number.isFinite(px) && Number.isFinite(pz)) {
+      if (Math.hypot(px - anchors.waterworks.x, pz - anchors.waterworks.z) <= 11) suppressedProxSides.add('waterworks');
+      if (Math.hypot(px - anchors.oxPlowing.x, pz - anchors.oxPlowing.z) <= 12) suppressedProxSides.add('oxPlowing');
+      if (Math.hypot(px - anchors.hearth.x, pz - anchors.hearth.z) <= 10) suppressedProxSides.add('hearth');
+      if (Math.hypot(px - anchors.pavilion.x, pz - anchors.pavilion.z) <= 12) suppressedProxSides.add('summerPav');
+      if (Math.hypot(px - 124.5, pz + 170) <= 14) suppressedProxSides.add('autumnCloud');
+    }
+
     for (const q of SIDE_QUESTS) {
       state.sides[q.id] = makeEmptySideRecord();
     }
-    syncJournalCaches();
     clearWayfinder();
     saveStorage();
-    syncMainQuest(true);
+    getSessionResume?.()?.saveNow?.(false);
     refreshAllUi();
     if (!silent) showToast('桃源简册已重修');
   }
@@ -2183,12 +2610,34 @@ export function createQuestSystem(options = {}) {
       const footTip = doc.createElement('span');
       footTip.textContent = '不设时限，随兴行止 · Q / Esc 合卷';
       resetBtn = doc.createElement('button');
+      resetBtn.id = 'quest-reset';
       resetBtn.type = 'button';
       resetBtn.className = 'quest__btn';
       resetBtn.textContent = '重修简册';
       footer.append(footTip, resetBtn);
 
-      dialogEl.append(header, tabs, panelMainEl, panelSideEl, panelSealEl, footer);
+      resetConfirmEl = doc.createElement('div');
+      resetConfirmEl.id = 'quest-reset-confirm';
+      resetConfirmEl.className = 'quest__reset-confirm';
+      resetConfirmEl.hidden = true;
+      const confirmMsg = doc.createElement('span');
+      confirmMsg.textContent = '确定重修桃源简册？主线与支线进度将从头记起（不影响游记与画匣）。';
+      const confirmBtns = doc.createElement('div');
+      confirmBtns.className = 'quest__btn-row';
+      resetYesBtn = doc.createElement('button');
+      resetYesBtn.id = 'quest-reset-yes';
+      resetYesBtn.type = 'button';
+      resetYesBtn.className = 'quest__btn is-primary';
+      resetYesBtn.textContent = '确认重修';
+      resetNoBtn = doc.createElement('button');
+      resetNoBtn.id = 'quest-reset-no';
+      resetNoBtn.type = 'button';
+      resetNoBtn.className = 'quest__btn';
+      resetNoBtn.textContent = '暂不重修';
+      confirmBtns.append(resetYesBtn, resetNoBtn);
+      resetConfirmEl.append(confirmMsg, confirmBtns);
+
+      dialogEl.append(header, tabs, panelMainEl, panelSideEl, panelSealEl, footer, resetConfirmEl);
       doc.body.appendChild(dialogEl);
       createdDialog = true;
     }
@@ -2218,9 +2667,31 @@ export function createQuestSystem(options = {}) {
     });
     bind(trackerPanelBtn, 'click', () => open(false));
     bind(resetBtn, 'click', () => {
-      if (win?.confirm && !win.confirm('确定重修桃源简册？主线追踪与支线托付进度将重新记起（不影响游记与画匣）。')) return;
+      if (resetConfirmEl) {
+        resetConfirmEl.hidden = false;
+        resetNoBtn?.focus?.();
+        return;
+      }
       reset();
     });
+    bind(resetYesBtn, 'click', () => {
+      reset();
+      resetBtn?.focus?.();
+    });
+    bind(resetNoBtn, 'click', () => {
+      hideResetConfirm();
+      resetBtn?.focus?.();
+    });
+    if (win?.addEventListener) {
+      win.addEventListener('resize', syncTrackerBottomVar);
+      cleanups.push(() => win.removeEventListener('resize', syncTrackerBottomVar));
+    }
+    const ResizeObs = win?.ResizeObserver || globalThis.ResizeObserver;
+    if (trackerEl && typeof ResizeObs === 'function') {
+      const ro = new ResizeObs(() => syncTrackerBottomVar());
+      ro.observe(trackerEl);
+      cleanups.push(() => ro.disconnect());
+    }
   }
 
   // ---- Global Key Handler (capture phase, respecting god-flight Q descent) ----
@@ -2249,13 +2720,32 @@ export function createQuestSystem(options = {}) {
     cleanups.push(() => win.removeEventListener('keydown', onKeyDown, true));
   }
 
+  function getCompletedSideIds() {
+    const out = [];
+    for (const q of SIDE_QUESTS) {
+      if (state.sides[q.id]?.status === 'completed') out.push(q.id);
+    }
+    return out;
+  }
+
+  function onFestivalCelebrated(info) {
+    if (disposed) return;
+    if (info?.isFresh && info?.seal) {
+      playSealPluck();
+      showToast(`四时节令 · ${info.term}既赴 · 得印「${info.seal}」`);
+    }
+    refreshAllUi();
+  }
+
   // ---- Wire Existing Runtime Bridges ----
   if (villagerDialogue?.setQuestBridge) {
     villagerDialogue.setQuestBridge({
       getDialogueOffer,
       onDialogueSelect,
       onTalk: notifyTalk,
-      getPromptHint
+      getPromptHint,
+      getCompletedQuests: getCompletedSideIds,
+      hasAttendedFeast: () => Boolean(state.mainCompleted || state.mainStep >= 5)
     });
     cleanups.push(() => villagerDialogue.setQuestBridge(null));
   }
@@ -2356,6 +2846,7 @@ export function createQuestSystem(options = {}) {
       if (dialogEl) dialogEl.open = false;
     }
     doc?.body?.classList?.remove?.('quest-open');
+    doc?.body?.style?.removeProperty?.('--hud-quest-bottom');
 
     for (let i = cleanups.length - 1; i >= 0; i--) {
       try { cleanups[i](); } catch {}
@@ -2391,6 +2882,7 @@ export function createQuestSystem(options = {}) {
     getPromptHint,
     getMapMarkers,
     onDialogueSelect,
+    onFestivalCelebrated,
     getEarnedSeals,
     update,
     reset,

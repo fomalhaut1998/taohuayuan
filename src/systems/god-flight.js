@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { isModalBusy, isControlTarget } from './modal-state.js';
+import { createPointerLookFilter } from '../player/pointer-look-filter.js';
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -38,6 +39,9 @@ export function createGodFlight({
   let touchVert = 0;
   let touchBoost = false;
   let disposed = false;
+  let wasLocked = Boolean(doc && doc.pointerLockElement === canvas);
+  const lookFilter = createPointerLookFilter();
+  const lookMeta = { sensitivity: world?.player?.lookSensitivity ?? 0.0022, viewportW: 1280, viewportH: 720 };
   const keys = Object.create(null);
 
   function clearTouchInput() {
@@ -77,6 +81,14 @@ export function createGodFlight({
   let altEl = null;
   let lastAltText = '';
   let flyBtn = null;
+  let flyLabelEl = null;
+  function setFlyBtnLabel(isActive) {
+    if (!flyBtn) return;
+    const word = isActive ? '步行' : '飞览';
+    if (flyLabelEl) flyLabelEl.textContent = word;
+    else flyBtn.textContent = word + ' P';
+  }
+
   if (viewEl && doc?.createElement) {
     altEl = doc.createElement('span');
     altEl.id = 'view-alt';
@@ -90,7 +102,18 @@ export function createGodFlight({
     flyBtn.className = 'view__fly';
     flyBtn.type = 'button';
     flyBtn.title = '切换自由飞行上帝视角 (P / B)';
-    flyBtn.textContent = '飞览 P';
+    if (typeof flyBtn.appendChild === 'function') {
+      flyLabelEl = doc.createElement('span');
+      flyLabelEl.className = 'view__fly-label';
+      flyLabelEl.textContent = '飞览';
+      const flyKeyEl = doc.createElement('span');
+      flyKeyEl.className = 'view__fly-key';
+      flyKeyEl.textContent = ' P';
+      flyBtn.appendChild(flyLabelEl);
+      flyBtn.appendChild(flyKeyEl);
+    } else {
+      flyBtn.textContent = '飞览 P';
+    }
     flyBtn.addEventListener('click', e => {
       e.stopPropagation();
       toggle();
@@ -133,7 +156,7 @@ export function createGodFlight({
     if (flyBtn) {
       flyBtn.setAttribute?.('aria-pressed', String(active));
       flyBtn.classList?.toggle?.('is-active', active);
-      flyBtn.textContent = active ? '步行 P' : '飞览 P';
+      setFlyBtnLabel(active);
     }
     viewEl?.classList?.toggle?.('view--flight', active);
     if (viewNameEl) {
@@ -192,6 +215,9 @@ export function createGodFlight({
   function enter(pose = null) {
     if (disposed || active) return false;
     active = true;
+    dragging = false;
+    wasLocked = Boolean(doc && doc.pointerLockElement === canvas);
+    lookFilter.reset();
     if (player?.state) {
       player.state.godFlight = true;
       if (Number.isFinite(player.state.yaw)) player.state.targetYaw = player.state.yaw;
@@ -223,6 +249,7 @@ export function createGodFlight({
     active = false;
     if (player?.state) player.state.godFlight = false;
     dragging = false;
+    lookFilter.reset();
     for (const k of Object.keys(keys)) keys[k] = false;
     clearTouchInput();
     player?.clearInput?.();
@@ -256,34 +283,80 @@ export function createGodFlight({
 
   function onBlur() {
     dragging = false;
+    lookFilter.reset();
     clearTouchInput();
     for (const k of Object.keys(keys)) keys[k] = false;
   }
 
+  function onPointerLockChange() {
+    const locked = Boolean(doc && doc.pointerLockElement === canvas);
+    dragging = false;
+    if (locked && !wasLocked) {
+      lookFilter.onLockAcquired();
+    } else if (!locked && wasLocked) {
+      lookFilter.reset();
+    }
+    wasLocked = locked;
+  }
+
   function onMouseDown(e) {
     if (!active || e.target !== canvas || e.button !== 0) return;
+    if (doc && doc.pointerLockElement === canvas) return;
+    if (doc?.hidden || modalBlocked()) return;
+    if (!Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) return;
     dragging = true;
     lastDragX = e.clientX;
     lastDragY = e.clientY;
+    lookFilter.reset();
   }
 
   function onMouseUp() {
+    if (!dragging) return;
     dragging = false;
+    lookFilter.reset();
   }
 
   function onMouseMove(e) {
     if (!active) return;
-    const sens = world?.player?.lookSensitivity ?? 0.0022;
+    if (doc?.hidden || modalBlocked()) {
+      dragging = false;
+      lookFilter.reset();
+      return;
+    }
+    const lookCfg = player?.getLookConfig?.();
+    const sensScale = Number.isFinite(lookCfg?.sensitivityScale) ? lookCfg.sensitivityScale : 1;
+    const ySign = lookCfg?.invertY ? -1 : 1;
+    const baseSens = (world?.player?.lookSensitivity ?? 0.0022) * sensScale;
+    const vw = win?.innerWidth > 0 ? win.innerWidth : 1280;
+    const vh = win?.innerHeight > 0 ? win.innerHeight : 720;
     if (doc && doc.pointerLockElement === canvas) {
-      yaw -= e.movementX * sens;
-      pitch = clamp(pitch - e.movementY * sens, -1.52, 1.52);
+      dragging = false;
+      lookMeta.sensitivity = baseSens;
+      lookMeta.viewportW = vw;
+      lookMeta.viewportH = vh;
+      const filtered = lookFilter.filter(e.movementX, e.movementY, lookMeta);
+      if (!filtered) return;
+      yaw -= filtered.dx * baseSens;
+      pitch = clamp(pitch - filtered.dy * baseSens * ySign, -1.52, 1.52);
     } else if (dragging) {
-      const dx = e.clientX - lastDragX;
-      const dy = e.clientY - lastDragY;
+      if (typeof e.buttons === 'number' && (e.buttons & 1) === 0) {
+        dragging = false;
+        lookFilter.reset();
+        return;
+      }
+      if (!Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) return;
+      const rawDx = e.clientX - lastDragX;
+      const rawDy = e.clientY - lastDragY;
       lastDragX = e.clientX;
       lastDragY = e.clientY;
-      yaw -= dx * sens * 1.4;
-      pitch = clamp(pitch - dy * sens * 1.4, -1.52, 1.52);
+      const dragSens = baseSens * 1.4;
+      lookMeta.sensitivity = dragSens;
+      lookMeta.viewportW = vw;
+      lookMeta.viewportH = vh;
+      const filtered = lookFilter.filter(rawDx, rawDy, lookMeta);
+      if (!filtered) return;
+      yaw -= filtered.dx * dragSens;
+      pitch = clamp(pitch - filtered.dy * dragSens * ySign, -1.52, 1.52);
     }
   }
 
@@ -292,6 +365,7 @@ export function createGodFlight({
     speed = clamp(speed * (e.deltaY < 0 ? 1.15 : 0.87), 8, 95);
   }
 
+  doc?.addEventListener?.('pointerlockchange', onPointerLockChange);
   win?.addEventListener?.('keydown', onKeyDown);
   win?.addEventListener?.('keyup', onKeyUp);
   win?.addEventListener?.('blur', onBlur);
@@ -354,6 +428,7 @@ export function createGodFlight({
     }
     altEl?.remove?.();
     flyBtn?.remove?.();
+    doc?.removeEventListener?.('pointerlockchange', onPointerLockChange);
     win?.removeEventListener?.('keydown', onKeyDown);
     win?.removeEventListener?.('keyup', onKeyUp);
     win?.removeEventListener?.('blur', onBlur);

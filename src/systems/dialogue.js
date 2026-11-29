@@ -67,6 +67,15 @@ export function createDialogue(script, onTrigger, initialFired = []) {
     hasFired: function (id) { return !!fired[id]; },
     firedCount: function () { return Object.keys(fired).length; },
     total: points.length,
+    unfire: function (ids, pos) {
+      if (!ids) return;
+      for (const id of ids) {
+        if (typeof id === 'string' && id) delete fired[id];
+      }
+      if (pos) points.forEach(function (p) {
+        if (!fired[p.id] && (pos.x - p.x) ** 2 + (pos.z - p.z) ** 2 < p.radius ** 2) waitForExit.add(p.id);
+      });
+    },
     reset: function (pos) {
       for (const k in fired) delete fired[k];
       waitForExit.clear();

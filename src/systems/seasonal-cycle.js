@@ -466,12 +466,19 @@ export function createSeasonalCycle(options = {}) {
   }
 
   // 2A. SPRING: 春蚕青桑箔 (Bamboo silkworm rack + 3 mulberry-leaf trays + basket near mulberry grove)
+  const vignetteAnchors = {
+    spring: null,
+    summer: null,
+    autumn: null,
+    winter: null
+  };
   const springMesh = (() => {
     const b = createMiniBaker();
     const mul = village?.mulberry?.[0] || [42, -124, 1.3];
     const sx = mul[0] + 2.65;
     const sz = mul[1] + 1.85;
     const sy = sampleY(sx, sz);
+    vignetteAnchors.spring = { x: sx, y: sy, z: sz };
     const m = new THREE.Matrix4();
 
     // 4 bamboo frame uprights
@@ -517,6 +524,7 @@ export function createSeasonalCycle(options = {}) {
     const bx = bamReg ? bamReg.x + 3.4 : (village?.bamboo?.[0]?.[0] ?? 56) + 2.8;
     const bz = bamReg ? bamReg.z + 2.6 : (village?.bamboo?.[0]?.[1] ?? -142) + 2.4;
     const by = sampleY(bx, bz);
+    vignetteAnchors.summer = { x: bx + 0.52, y: by, z: bz - 0.18 };
     const m = new THREE.Matrix4();
 
     // Woven rush mat with cloth border (凉席镶边)
@@ -562,6 +570,7 @@ export function createSeasonalCycle(options = {}) {
     const tx = thresh ? thresh.x + (thresh.r || 6.2) + 1.45 : 46;
     const tz = thresh ? thresh.z - 1.2 : -132;
     const ty = sampleY(tx, tz);
+    vignetteAnchors.autumn = { x: tx + 0.45, y: ty, z: tz - 0.25 };
     const m = new THREE.Matrix4();
 
     const stacks = [
@@ -709,6 +718,7 @@ export function createSeasonalCycle(options = {}) {
     const tx = ax - rx * 1.18 + fx * 0.58;
     const tz = az - rz * 1.18 + fz * 0.58;
     const ty = sampleY(tx, tz);
+    vignetteAnchors.winter = { x: tx, y: ty, z: tz };
     const toTr = (lx, ly, lz) => [tx + rx * lx + fx * lz, ty + ly, tz + rz * lx + fz * lz];
     const qYaw = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0));
     // 4 splayed timber legs
@@ -745,8 +755,10 @@ export function createSeasonalCycle(options = {}) {
     for (let hi = 0; hi < Math.min(6, houses.length); hi++) {
       const h = houses[hi];
       const cr = Math.cos(h.rot), sr = Math.sin(h.rot);
-      const frontDist = h.d * 0.5 + overhang * 0.88;
-      const eaveY = h.gy + h.h - 0.03;
+      const ovh = h.overhang ?? overhang;
+      const porchD = h.porchDepth || 0;
+      const frontDist = h.d * 0.5 + (porchD > 0 ? porchD + 0.30 : ovh * 0.88);
+      const eaveY = h.gy + h.h - (porchD > 0 ? 0.52 : 0.03);
       const count = 9;
       for (let k = 0; k < count; k++) {
         const lx = ((k / (count - 1)) - 0.5) * (h.w * 0.92);
@@ -957,15 +969,15 @@ export function createSeasonalCycle(options = {}) {
     for (let i = 0; i < winHouseCount; i++) {
       const h = houses[i];
       const side = i % 2 === 0 ? -1 : 1;
-      const localX = side * h.w * 0.29;
+      const localX = side * h.w * (h.winCenterFrac ?? 0.29);
       const front = h.d * 0.5 + 0.074;
       dummyW.position.set(
         h.x + Math.cos(h.rot) * localX + Math.sin(h.rot) * front,
-        h.gy + h.h * 0.56,
+        (h.gy - 0.15) + h.h * (h.winMidYFrac ?? 0.565),
         h.z - Math.sin(h.rot) * localX + Math.cos(h.rot) * front
       );
       dummyW.rotation.set(0, h.rot, 0);
-      dummyW.scale.set(0.66, 0.71, 1);
+      dummyW.scale.set(Math.max(0.66, h.w * (h.winWFrac ?? 0.17) * 0.85), Math.max(0.71, h.h * (h.winHFrac ?? 0.26) * 0.85), 1);
       dummyW.updateMatrix();
       windowSilMesh.setMatrixAt(i, dummyW.matrix);
     }
@@ -1252,6 +1264,12 @@ export function createSeasonalCycle(options = {}) {
     triggerPostRain,
     stampFootprint,
     getPostRainBoost,
+    getVignetteAnchors: () => ({
+      spring: vignetteAnchors.spring ? { ...vignetteAnchors.spring } : null,
+      summer: vignetteAnchors.summer ? { ...vignetteAnchors.summer } : null,
+      autumn: vignetteAnchors.autumn ? { ...vignetteAnchors.autumn } : null,
+      winter: vignetteAnchors.winter ? { ...vignetteAnchors.winter } : null
+    }),
     update,
     getStats,
     dispose

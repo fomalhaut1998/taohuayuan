@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import * as THREE from 'three';
 import { makeHead, makePeopleParts } from '../src/character-parts.js';
 import { createPeople } from '../src/world/people.js';
+import { createAvatar } from '../src/player/avatar.js';
+import { createCommunityActors } from '../src/systems/community-actors.js';
 
 const world = JSON.parse(fs.readFileSync(new URL('../src/data/world.json', import.meta.url), 'utf8'));
 const cfg = world.people;
@@ -87,11 +89,14 @@ check('role silhouettes', () => {
   });
   assert(new Set(scales.map(v => v.toFixed(3))).size===3, 'body width-to-height should distinguish adult, elder and child');
 });
-let maxFootGap=0, maxSoleLift=0, maxTurn=0;
+let maxFootGap=0, maxSoleLift=0, maxTurn=0, maxKneeFlex=0, maxTorsoTwist=0, maxTorsoRoll=0;
 for(let frame=1;frame<=180;frame++) {
   const oldYaw=p.yaw;
   people.update(1/60, frame/60);
   maxTurn=Math.max(maxTurn,Math.abs(Math.atan2(Math.sin(p.yaw-oldYaw),Math.cos(p.yaw-oldYaw))));
+  maxKneeFlex=Math.max(maxKneeFlex,p.curKneeL||0,p.curKneeR||0);
+  maxTorsoTwist=Math.max(maxTorsoTwist,Math.abs(p.curTorsoTwist||0));
+  maxTorsoRoll=Math.max(maxTorsoRoll,Math.abs(p.curTorsoRoll||0));
   let stance=Infinity;
   for(let side=0;side<2;side++) {
     const legEnd = new THREE.Vector3(0,-1,0).applyMatrix4(matrix(side?'leg-r':'leg-l',index));
@@ -140,8 +145,11 @@ check('seated soles',()=>{
   }
 });
 check('stopped gait settles', () => {
+  const armBeforeGreet = p.curArmR;
   people.greet(index,p.x+2,p.z+1,10);
-  for(let frame=1;frame<=120;frame++)people.update(1/60,3.1+frame/60);
+  people.update(1/60,3.1+1/60);
+  assert(Math.abs(p.curArmR - armBeforeGreet) < 0.25, 'greet arm transition must damp smoothly without single-frame snap');
+  for(let frame=2;frame<=120;frame++)people.update(1/60,3.1+frame/60);
   const gait=p.gait,at=p.at;
   const before=matrix('shoe',index*2).elements.slice();
   for(let frame=121;frame<=180;frame++)people.update(1/60,3.1+frame/60);
@@ -150,6 +158,95 @@ check('stopped gait settles', () => {
   assert(p.motion<1e-6,'idle must damp the walking blend');
   const after=matrix('shoe',index*2).elements;
   assert(Math.max(...after.map((v,i)=>Math.abs(v-before[i])))<0.001,'idle shoes must settle rather than cycle');
+});
+check('villager articulation and limb flex buffers', () => {
+  assert(maxKneeFlex > 0.05, 'walking villager must flex swing knee: ' + maxKneeFlex);
+  assert(maxTorsoTwist > 0.02, 'walking villager must counter-twist torso: ' + maxTorsoTwist);
+  assert(maxTorsoRoll > 0.008, 'walking villager must shift lateral weight: ' + maxTorsoRoll);
+  for (const name of ['torso', 'trim', 'arm-l', 'arm-r', 'cuff', 'leg-l', 'leg-r']) {
+    const attr = mesh(name).geometry.attributes.aLimbFlex;
+    assert(attr && attr.isInstancedBufferAttribute, name + ' must carry instanced aLimbFlex attribute');
+    assert(Array.from(attr.array).every(Number.isFinite), name + ' aLimbFlex must stay finite');
+  }
+});
+check('avatar articulated joints and transitions', () => {
+  const av = createAvatar(world.player.avatar, world.player.walkSpeed);
+  assert.equal(av.count, 5, 'avatar must stay strictly 5 draw calls');
+  const base = { x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, vy: 0, sitAmount: 0, bowAmount: 0, jumpPhase: 0, landImpulse: 0 };
+  av.update(1/60, 1, base);
+  const body = av.group.getObjectByName('player-body');
+  assert(Math.abs(body.rotation.y) < 1e-4, 'idle avatar torso twist must stay zero');
+  let walkMaxKnee = 0, walkMaxElbow = 0;
+  for (let i = 1; i <= 40; i++) {
+    av.update(1/60, 1 + i/60, { ...base, vz: world.player.walkSpeed });
+    walkMaxKnee = Math.max(walkMaxKnee, av.state.kneeL, av.state.kneeR);
+    walkMaxElbow = Math.max(walkMaxElbow, av.state.elbowL, av.state.elbowR);
+  }
+  assert(walkMaxKnee > 0.35, 'walking avatar must flex knees: ' + walkMaxKnee);
+  assert(walkMaxElbow > 0.40, 'walking avatar must flex elbows: ' + walkMaxElbow);
+  let sprintMaxKnee = 0, sprintMaxElbow = 0, sprintMaxLegY = 0, maxBodyHipDriftZ = 0;
+  const legLNode = av.group.getObjectByName('player-leg-l');
+  const legRNode = av.group.getObjectByName('player-leg-r');
+  for (let i = 1; i <= 45; i++) {
+    av.update(1/60, 2 + i/60, { ...base, vz: world.player.runSpeed });
+    av.group.updateMatrixWorld(true);
+    sprintMaxKnee = Math.max(sprintMaxKnee, av.state.kneeL, av.state.kneeR);
+    sprintMaxElbow = Math.max(sprintMaxElbow, av.state.elbowL, av.state.elbowR);
+    sprintMaxLegY = Math.max(sprintMaxLegY, legLNode.position.y, legRNode.position.y);
+    const hipW = new THREE.Vector3(0, 0.84, 0).applyMatrix4(body.matrixWorld);
+    maxBodyHipDriftZ = Math.max(maxBodyHipDriftZ, Math.abs(hipW.z));
+  }
+  assert(av.state.sprint > 0.7, 'running speed must ramp sprint blend: ' + av.state.sprint);
+  assert(sprintMaxKnee > walkMaxKnee + 0.15, 'sprint must increase knee lift over walk');
+  assert(sprintMaxElbow > walkMaxElbow + 0.12, 'sprint must increase elbow drive over walk');
+  assert(sprintMaxLegY < 0.875, 'sprint hips must never hoist into robe hem: ' + sprintMaxLegY);
+  assert(maxBodyHipDriftZ < 0.015, 'forward lean must pivot at hips without detaching torso from legs: ' + maxBodyHipDriftZ);
+  for (let i = 1; i <= 35; i++) av.update(1/60, 3 + i/60, { ...base, sitAmount: 1 });
+  assert(av.state.kneeL > 0.85 && av.state.kneeR > 0.85, 'seated avatar must bend both knees');
+  for (let i = 1; i <= 25; i++) av.update(1/60, 4 + i/60, { ...base, vz: world.player.walkSpeed, vy: 3.6, airborne: true, jumpPhase: 1 });
+  assert(av.state.kneeL > av.state.kneeR + 0.15, 'rising jump must tuck lead knee asymmetrically');
+  const frozen = { g: av.state.gait, m: av.state.motion, k: av.state.kneeL, e: av.state.elbowL, h: av.state.headYaw };
+  av.update(0, 999, { ...base, vz: world.player.runSpeed });
+  assert.equal(av.state.gait, frozen.g, 'dt=0 must freeze gait');
+  assert.equal(av.state.motion, frozen.m, 'dt=0 must freeze motion');
+  assert.equal(av.state.kneeL, frozen.k, 'dt=0 must freeze knee flex');
+  assert.equal(av.state.elbowL, frozen.e, 'dt=0 must freeze elbow flex');
+  assert.equal(av.state.headYaw, frozen.h, 'dt=0 must freeze head yaw');
+  av.dispose();
+});
+check('community actor leg posture and IK alignment', () => {
+  const cg = new THREE.Group();
+  const rig = createCommunityActors(cg, 1);
+  const roundMesh = cg.getObjectByName('community-life-round');
+  const shoeMesh = cg.getObjectByName('community-life-shoe');
+  const m = new THREE.Matrix4();
+  const posOf = (mesh, idx) => { mesh.getMatrixAt(idx, m); return new THREE.Vector3().setFromMatrixPosition(m); };
+  const samplePose = (pose) => {
+    rig.begin();
+    rig.actor(0, 0, 0, 0, 1);
+    rig.human({ index: 1, female: true }, { left: [-0.22, 0.92, 0.20], right: [0.20, 0.96, 0.24], ...pose });
+    rig.finish();
+    return {
+      kneeL: posOf(roundMesh, 0),
+      kneeR: posOf(roundMesh, 1),
+      shoeL: posOf(shoeMesh, 0),
+      shoeR: posOf(shoeMesh, 1)
+    };
+  };
+  const stand = samplePose({ crouch: 0, lean: 0.04, walk: 0 });
+  assert(Math.abs(stand.kneeL.z) < 0.035 && Math.abs(stand.kneeR.z) < 0.035, 'standing community actor knees must stay straight, not bent forward: ' + stand.kneeL.z.toFixed(3));
+  assert(Math.abs(stand.shoeL.z) < 0.015 && Math.abs(stand.shoeR.z) < 0.015, 'standing shoes must stay centered under hips: ' + stand.shoeL.z.toFixed(3));
+  const soft = samplePose({ crouch: 0.05, lean: 0.06, walk: 0 });
+  assert(Math.abs(soft.kneeL.z) < 0.055 && Math.abs(soft.kneeR.z) < 0.055, 'small crouch must remain subtle without deep squat: ' + soft.kneeL.z.toFixed(3));
+  const walk = samplePose({ crouch: 0, lean: 0.06, walk: 0.85 });
+  assert(walk.shoeR.z > 0.14 && walk.shoeL.z < -0.14, 'walking stride must separate front and rear feet');
+  const frontMidZ = walk.shoeR.z * 0.5;
+  assert(walk.kneeR.z - frontMidZ < 0.065, 'front stride leg must extend cleanly toward heel strike: ' + (walk.kneeR.z - frontMidZ).toFixed(3));
+  const rearMidZ = walk.shoeL.z * 0.5;
+  assert(walk.kneeL.z - rearMidZ > 0.035 && walk.kneeL.z - rearMidZ < 0.16, 'rear push-off leg must flex naturally: ' + (walk.kneeL.z - rearMidZ).toFixed(3));
+  const sit = samplePose({ crouch: 0.64, lean: 0.08, walk: 0 });
+  assert(sit.kneeL.z > 0.24 && sit.shoeL.z > 0.15, 'seated actor must bend knees and advance feet naturally');
+  rig.dispose();
 });
 for(const object of people.group.children) {
   check(object.name+' material',()=>assert(object.isInstancedMesh && object.material.isMeshLambertMaterial));

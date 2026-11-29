@@ -113,7 +113,11 @@ export const CATALOGUE = Object.freeze({
   'wilds-hermit-wine-cellar': entry('life', '松坡埋坛窖', '松阴斜坡压着青石盖板，朱漆木桩旁半埋几只土陶封酒瓮，微启便漾出陈酿桃香。', 'wine-cellar'),
   'wilds-firefly-lantern-shrine': entry('life', '幽林萤石龛', '苔藓小石龛只供几枚圆润溪石与青铜悬钟，暮色将合时常有青黄流萤绕檐盘旋。', 'spirit-niche'),
   'wilds-ancient-kiln-cache': entry('life', '古窑青瓷秘匣', '废窑残砖旁半敞着一只素麻垫底石匣，里头珍藏一盏荷瓣青瓷茶瓯，釉色如晴岚远山。', 'celadon-cache'),
-  'wilds-bamboo-wind-chimes': entry('life', '碧涧竹风铃廊', '两丛翠竹搭架立在涧石旁，横竿垂下五节长短青竹筒，山风吹过则五音依次相和。', 'wind-chimes')
+  'wilds-bamboo-wind-chimes': entry('life', '碧涧竹风铃廊', '两丛翠竹搭架立在涧石旁，横竿垂下五节长短青竹筒，山风吹过则五音依次相和。', 'wind-chimes'),
+  'indoor-hearth': entry('life', '土灶火塘', '屋内掘地围石为塘，松枝炭火常年不熄，三脚木架上悬着灰陶瓦釜温茶煮粟。', 'indoor-hearth'),
+  'bamboo-slips-desk': entry('life', '简牍书案', '低矮木案上摊开韦编竹简与青石砚台，透过直棂木窗可见阡陌良田，乃山中记岁诵诗之处。', 'slips'),
+  'apothecary-cabinet': entry('life', '百草药柜', '山阴药庐北墙立着杉木百草柜，分层贮藏晒干的紫苏、艾叶、甘菊与菖蒲，满室药香清苦。', 'apothecary-cabinet'),
+  'lacquer-ear-cup': entry('life', '秦汉漆耳杯', '胎轻漆润，外黑内朱，双耳如羽翼，陈列在村家低矮食案上，正是设酒款客的汉晋古器。', 'ear-cup')
 });
 export function catalogueEntry(id) {
   return Object.prototype.hasOwnProperty.call(CATALOGUE, id) ? CATALOGUE[id] : null;

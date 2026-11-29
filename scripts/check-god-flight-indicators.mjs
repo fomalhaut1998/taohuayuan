@@ -117,7 +117,7 @@ const moveEv = new Event('mousemove');
 Object.assign(moveEv, { movementX: 120, movementY: -60 });
 dom.doc.dispatchEvent(moveEv);
 assert.equal(player.state.targetYaw, yawBefore, 'ground player yaw does not spin in flight');
-assert.equal(player.state.view, 'third', 'defaults to third-person view before KeyV');
+assert.equal(player.state.view, 'third', 'defaults to third-person view per Brief §5 before KeyV');
 dom.key('KeyV');
 assert.equal(player.state.view, 'third', 'KeyV does not toggle player view in flight');
 dom.doc.pointerLockElement = null;

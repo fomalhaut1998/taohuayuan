@@ -6,6 +6,10 @@ import phenologySeasons from '../data/phenology-seasons.json' with { type: 'json
 // 天时与天气合成的一套天光：天空穹顶、日月星、雾，以及所有不受光材质的明度。
 // 四档天时、四种天气来自 world.json；晨昏视觉默认值单独留在 twilight。
 
+// 穹顶宣纸纹理的对比度（只服务天穹着色器的局部常量）
+const PAPER_FIBER = 0.034;
+const PAPER_MOTTLE = 0.024;
+
 const DOME_VERT = `
 varying vec3 vDir;
 void main() {
@@ -242,6 +246,12 @@ void main() {
     }
   }
 
+  // 宣纸纤维：极低对比的横向纤维与絮斑，天穹不再是数码平涂；线性投影无经线接缝
+  float paperFiber = cnoise(vec2(d.x * 74.0 + d.z * 29.0, d.y * 210.0 + d.z * 47.0)) * 0.58 +
+    cnoise(vec2(d.x * 23.0 - d.z * 61.0 + d.y * 17.0, d.y * 66.0 + d.x * 9.0)) * 0.42;
+  float paperMottle = cnoise(d.xz * 3.1 + vec2(d.y * 2.3, 7.7));
+  col *= 1.0 + (paperFiber - 0.5) * ${PAPER_FIBER.toFixed(4)} + (paperMottle - 0.5) * ${PAPER_MOTTLE.toFixed(4)};
+
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
 }
@@ -344,14 +354,41 @@ function moonPhaseTexture(size, phase) {
   return tex;
 }
 
-const NUM = ['fogNear', 'fogFar', 'sunI', 'hemiI', 'fillI', 'glowI', 'sunOp', 'moonOp', 'starOp', 'unlit', 'tintMix', 'hillBlend', 'cloudCover', 'cloudOpacity', 'cloudSoft', 'cloudShade', 'cloudSpeed', 'cloudLow', 'legacyNight', 'dawn', 'dusk', 'twilightGate'];
+const TIME_TRANSITION_SEC = 2.0;
+const PHEN_TRANSITION_SEC = 1.3;
+const PHEN_IDS = ['spring', 'summer', 'autumn', 'winter'];
+const NUM = ['fogNear', 'fogFar', 'sunI', 'hemiI', 'fillI', 'glowI', 'sunOp', 'moonOp', 'starOp', 'unlit', 'tintMix', 'hillBlend', 'cloudCover', 'cloudOpacity', 'cloudSoft', 'cloudShade', 'cloudSpeed', 'cloudLow', 'day', 'legacyNight', 'dawn', 'dusk', 'twilightGate', 'skyMixScale'];
 const COL = ['skyTop', 'skyBottom', 'fog', 'sun', 'hemiSky', 'hemiGround', 'fill', 'glow', 'tint', 'smokeC', 'cloud'];
+
+function easeInOut(t) {
+  const x = t <= 0 ? 0 : t >= 1 ? 1 : t;
+  return x * x * (3 - 2 * x);
+}
+
+function slerpDirection(out, a, b, alpha) {
+  if (alpha <= 0) { out.copy(a); return out; }
+  if (alpha >= 1) { out.copy(b); return out; }
+  const dot = Math.max(-1, Math.min(1, a.dot(b)));
+  if (dot > 0.9995 || dot < -0.9995) {
+    out.copy(a).lerp(b, alpha);
+    if (out.lengthSq() < 1e-8) out.copy(b);
+    else out.normalize();
+    return out;
+  }
+  const theta = Math.acos(dot);
+  const sinTheta = Math.sin(theta);
+  const wa = Math.sin((1 - alpha) * theta) / sinTheta;
+  const wb = Math.sin(alpha * theta) / sinTheta;
+  out.set(a.x * wa + b.x * wb, a.y * wa + b.y * wb, a.z * wa + b.z * wb).normalize();
+  return out;
+}
 
 function blankState() {
   const s = {
     dir: new THREE.Vector3(0.44, 0.72, 0.39)
   };
   for (let i = 0; i < NUM.length; i++) s[NUM[i]] = 0;
+  s.skyMixScale = 1;
   for (let i = 0; i < COL.length; i++) s[COL[i]] = new THREE.Color();
   return s;
 }
@@ -396,6 +433,11 @@ export function createSky(cfg, scene, renderer, camera, opts) {
 
   const cur = blankState();
   const tgt = blankState();
+  const timeFrom = blankState();
+  const timeTo = blankState();
+  const timeBase = blankState();
+  let timeProgress = 1;
+  let timeDuration = TIME_TRANSITION_SEC;
   const wscalar = { rain: 0, snow: 0, mist: 0, wind: 0 };
   // Stable public payload: no per-frame vectors, colours, or object allocations.
   const twilight = { amount: 0, dawn: 0, dusk: 0, direction: cur.dir, color: cur.sun, clock: 0 };
@@ -407,7 +449,7 @@ export function createSky(cfg, scene, renderer, camera, opts) {
   const tintC = new THREE.Color();
   const cloudC = new THREE.Color();
   const tmp = new THREE.Color();
-  const weatherState = { rain: 0, snow: 0, mist: 0, wind: 0, windX: 0, windZ: 0, pixelRatio: 1, rainColor, snowColor, mistColor };
+  const weatherState = { rain: 0, snow: 0, mist: 0, wind: 0, windX: 0, windZ: 0, pixelRatio: 1, viewportHeight: 900, night: 0, rainColor, snowColor, mistColor, fogColor: cur.fog };
 
   // ---- 天空穹顶：一整片渐变，不写深度，利用 Early-Z 跳过被地形/建筑遮挡的像素 ----
   const domeMat = new THREE.ShaderMaterial({
@@ -573,22 +615,40 @@ export function createSky(cfg, scene, renderer, camera, opts) {
   const registered = new Set();
   const appearanceRestorers = [];
   const desaturation = { value: 0 };
+  let skyStateDirty = true;
+  let cachedViewportHeight = renderer.domElement?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 900) || 900;
+  function onSkyResize() {
+    cachedViewportHeight = renderer.domElement?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 900) || 900;
+  }
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('resize', onSkyResize);
+  }
   // Borrowed live view for frame consumers. The container is read-only; Colors
   // are sky-owned LINEAR values: copy/read them, never mutate or dispose them.
   // Keep getAppearance() below as the independent serializable debug snapshot.
   const appearanceState = Object.freeze({
     get timeId() { return order[timeIndex]; },
     get weatherId() { return currentWeatherId; },
+    get phenologyId() { return phenologyId; },
+    get day() { return cur.day; },
+    get dawn() { return cur.dawn; },
+    get dusk() { return cur.dusk; },
     get night() { return cur.legacyNight; },
     get desaturation() { return desaturation.value; },
     get unlitScale() { return cur.unlit; },
-    skyTop: cur.skyTop, skyBottom: cur.skyBottom, fogColor: cur.fog
+    skyTop: cur.skyTop, skyBottom: cur.skyBottom, fogColor: cur.fog,
+    sunDir: cur.dir
   });
   const nightStarOpacity = times.night ? times.night.starOpacity : 0.9;
   const unlitLight = new THREE.Color();
   const legacyUnlit = new THREE.Color();
   const _phenTmp = new THREE.Color();
   let phenologyId = (!qSeason && qWeather === 'snow') ? 'winter' : 'spring';
+  const phenWeight = { spring: 0, summer: 0, autumn: 0, winter: 0 };
+  const phenFromWeight = { spring: 0, summer: 0, autumn: 0, winter: 0 };
+  phenWeight[phenologyId] = 1;
+  phenFromWeight[phenologyId] = 1;
+  let phenProgress = 1;
   function applyMaterials() {
     desaturation.value = skyDesaturation(cur.starOp, nightStarOpacity);
     // 相乘而非加一层夜色：暗花瓣/草根保持暗，白色实例乘子不再抬亮整片顶点色。
@@ -622,7 +682,7 @@ export function createSky(cfg, scene, renderer, camera, opts) {
         hit = true;
       }
     }
-    if (hit) applyMaterials();
+    if (hit) { skyStateDirty = true; applyMaterials(); }
     return hit;
   }
   function registerMaterials(root) {
@@ -645,46 +705,87 @@ export function createSky(cfg, scene, renderer, camera, opts) {
         }
       }
     });
+    skyStateDirty = true;
     applyMaterials();
   }
 
-  function computeTarget() {
-    const timeId = order[timeIndex];
+  function fillTimePreset(dst, timeId) {
     const t = times[timeId];
-    tgt.legacyNight = timeId === 'night' ? 1 : 0;
-    tgt.dawn = timeId === 'dawn' ? 1 : 0;
-    tgt.dusk = timeId === 'dusk' ? 1 : 0;
-    tgt.skyTop.set(t.skyTop);
-    tgt.skyBottom.set(t.skyBottom);
-    tgt.fog.set(t.fogColor);
-    tgt.fogNear = t.fogNear;
-    tgt.fogFar = t.fogFar;
-    tgt.sun.set(t.sunColor);
-    tgt.sunI = t.sunIntensity;
-    tgt.dir.set(t.sunDir[0], t.sunDir[1], t.sunDir[2]).normalize();
-    tgt.hemiSky.set(t.hemiSky);
-    tgt.hemiGround.set(t.hemiGround);
-    tgt.hemiI = t.hemiIntensity;
-    tgt.fill.set(t.fillColor);
-    tgt.fillI = t.fillIntensity;
-    tgt.glow.set(t.glowColor);
-    tgt.glowI = t.glowAmount;
-    tgt.sunOp = t.sunOpacity;
-    tgt.moonOp = t.moonOpacity;
-    tgt.starOp = t.starOpacity;
-    tgt.unlit = t.unlitScale;
-    tgt.tint.set(t.unlitTint);
-    tgt.tintMix = t.unlitMix;
-    tgt.hillBlend = t.hillBlend;
-    tgt.smokeC.set(t.smokeColor);
-    tgt.cloud.set(t.cloudColor || cloudDefaults.color || '#FFFFFF');
-    tgt.cloudCover = t.cloudCover ?? (cloudDefaults.cover ?? 0.42);
-    tgt.cloudOpacity = t.cloudOpacity ?? 0.85;
-    tgt.cloudSoft = t.cloudSoft ?? (cloudDefaults.soft ?? 0.16);
-    tgt.cloudShade = t.cloudShade ?? (cloudDefaults.shade ?? 0.3);
-    tgt.cloudSpeed = t.cloudSpeed ?? 1;
-    tgt.cloudLow = t.cloudLow ?? 0;
-    applyTwilightPalette(tgt, timeId);
+    dst.day = timeId === 'day' ? 1 : 0;
+    dst.legacyNight = timeId === 'night' ? 1 : 0;
+    dst.dawn = timeId === 'dawn' ? 1 : 0;
+    dst.dusk = timeId === 'dusk' ? 1 : 0;
+    dst.skyMixScale = t.skyMixScale;
+    dst.skyTop.set(t.skyTop);
+    dst.skyBottom.set(t.skyBottom);
+    dst.fog.set(t.fogColor);
+    dst.fogNear = t.fogNear;
+    dst.fogFar = t.fogFar;
+    dst.sun.set(t.sunColor);
+    dst.sunI = t.sunIntensity;
+    dst.dir.set(t.sunDir[0], t.sunDir[1], t.sunDir[2]).normalize();
+    dst.hemiSky.set(t.hemiSky);
+    dst.hemiGround.set(t.hemiGround);
+    dst.hemiI = t.hemiIntensity;
+    dst.fill.set(t.fillColor);
+    dst.fillI = t.fillIntensity;
+    dst.glow.set(t.glowColor);
+    dst.glowI = t.glowAmount;
+    dst.sunOp = t.sunOpacity;
+    dst.moonOp = t.moonOpacity;
+    dst.starOp = t.starOpacity;
+    dst.unlit = t.unlitScale;
+    dst.tint.set(t.unlitTint);
+    dst.tintMix = t.unlitMix;
+    dst.hillBlend = t.hillBlend;
+    dst.smokeC.set(t.smokeColor);
+    dst.cloud.set(t.cloudColor || cloudDefaults.color || '#FFFFFF');
+    dst.cloudCover = t.cloudCover ?? (cloudDefaults.cover ?? 0.42);
+    dst.cloudOpacity = t.cloudOpacity ?? 0.85;
+    dst.cloudSoft = t.cloudSoft ?? (cloudDefaults.soft ?? 0.16);
+    dst.cloudShade = t.cloudShade ?? (cloudDefaults.shade ?? 0.3);
+    dst.cloudSpeed = t.cloudSpeed ?? 1;
+    dst.cloudLow = t.cloudLow ?? 0;
+    applyTwilightPalette(dst, timeId);
+  }
+
+  function lerpState(out, a, b, alpha) {
+    if (alpha <= 0) { copyState(out, a); return; }
+    if (alpha >= 1) { copyState(out, b); return; }
+    for (let i = 0; i < NUM.length; i++) {
+      const n = NUM[i];
+      out[n] = a[n] + (b[n] - a[n]) * alpha;
+    }
+    for (let i = 0; i < COL.length; i++) {
+      const n = COL[i];
+      out[n].copy(a[n]).lerp(b[n], alpha);
+    }
+    slerpDirection(out.dir, a.dir, b.dir, alpha);
+  }
+
+  function beginTimeTransition(nextIdx, durationSec = TIME_TRANSITION_SEC) {
+    if (nextIdx < 0 || nextIdx >= order.length) return;
+    if (nextIdx === timeIndex) return;
+    timeIndex = nextIdx;
+    copyState(timeFrom, timeBase);
+    fillTimePreset(timeTo, order[timeIndex]);
+    timeDuration = Number.isFinite(durationSec) && durationSec > 0.05 ? durationSec : TIME_TRANSITION_SEC;
+    timeProgress = 0;
+    skyStateDirty = true;
+  }
+
+  function beginPhenologyTransition(nextId) {
+    for (let i = 0; i < PHEN_IDS.length; i++) {
+      const k = PHEN_IDS[i];
+      phenFromWeight[k] = phenWeight[k];
+    }
+    phenologyId = nextId;
+    phenProgress = 0;
+    skyStateDirty = true;
+  }
+
+  function computeTarget() {
+    copyState(tgt, timeBase);
 
     // 天气只做修饰：雾的远近、光的强弱、天空与雾里掺的天色
     let fogNearM = 0;
@@ -735,7 +836,7 @@ export function createSky(cfg, scene, renderer, camera, opts) {
     lightM *= inv;
     skyMix *= inv;
     // 夜里天色本来就沉，阴雨的灰要掺得少些，否则雨夜会亮成黄昏
-    skyMix *= t.skyMixScale;
+    skyMix *= tgt.skyMixScale;
     unlitM *= inv;
     hillM *= inv;
     tintC.r *= inv;
@@ -769,20 +870,32 @@ export function createSky(cfg, scene, renderer, camera, opts) {
     tgt.cloudLow = Math.max(0, Math.min(1, tgt.cloudLow + cLow * inv));
     tgt.twilightGate = twilightWeatherGate(tgt.cloudCover, tgt.cloudLow, extinction * inv);
 
-    const phenCfg = phenologyId !== 'spring' ? phenologySeasons.sky?.[phenologyId] : null;
-    if (phenCfg) {
-      const dayWeight = (1 - tgt.legacyNight * 0.85) * (1 - Math.max(tgt.dawn, tgt.dusk) * 0.45);
-      const groundWeight = 1 - tgt.legacyNight * 0.75;
-      if (phenCfg.skyTopMix) tgt.skyTop.lerp(_phenTmp.set(phenCfg.skyTopTint), phenCfg.skyTopMix * dayWeight);
-      if (phenCfg.skyBottomMix) tgt.skyBottom.lerp(_phenTmp.set(phenCfg.skyBottomTint), phenCfg.skyBottomMix * dayWeight);
-      if (phenCfg.fogMix) tgt.fog.lerp(_phenTmp.set(phenCfg.fogTint), phenCfg.fogMix * dayWeight);
-      if (Number.isFinite(phenCfg.fogNearMul)) tgt.fogNear *= phenCfg.fogNearMul;
-      if (Number.isFinite(phenCfg.fogFarMul)) tgt.fogFar *= phenCfg.fogFarMul;
-      if (phenCfg.sunMix) tgt.sun.lerp(_phenTmp.set(phenCfg.sunTint), phenCfg.sunMix * groundWeight);
-      if (phenCfg.hemiGroundMix) tgt.hemiGround.lerp(_phenTmp.set(phenCfg.hemiGroundTint), phenCfg.hemiGroundMix * groundWeight);
+    const dayWeight = (1 - tgt.legacyNight * 0.85) * (1 - Math.max(tgt.dawn, tgt.dusk) * 0.45);
+    const groundWeight = 1 - tgt.legacyNight * 0.75;
+    let pFogNearMul = 1;
+    let pFogFarMul = 1;
+    let pCloudDelta = 0;
+    for (let i = 1; i < PHEN_IDS.length; i++) {
+      const pid = PHEN_IDS[i];
+      const pw = phenWeight[pid];
+      if (pw < 1e-6) continue;
+      const phenCfg = phenologySeasons.sky?.[pid];
+      if (!phenCfg) continue;
+      if (phenCfg.skyTopMix) tgt.skyTop.lerp(_phenTmp.set(phenCfg.skyTopTint), phenCfg.skyTopMix * dayWeight * pw);
+      if (phenCfg.skyBottomMix) tgt.skyBottom.lerp(_phenTmp.set(phenCfg.skyBottomTint), phenCfg.skyBottomMix * dayWeight * pw);
+      if (phenCfg.fogMix) tgt.fog.lerp(_phenTmp.set(phenCfg.fogTint), phenCfg.fogMix * dayWeight * pw);
+      if (Number.isFinite(phenCfg.fogNearMul)) pFogNearMul += (phenCfg.fogNearMul - 1) * pw;
+      if (Number.isFinite(phenCfg.fogFarMul)) pFogFarMul += (phenCfg.fogFarMul - 1) * pw;
+      if (phenCfg.sunMix) tgt.sun.lerp(_phenTmp.set(phenCfg.sunTint), phenCfg.sunMix * groundWeight * pw);
+      if (phenCfg.hemiGroundMix) tgt.hemiGround.lerp(_phenTmp.set(phenCfg.hemiGroundTint), phenCfg.hemiGroundMix * groundWeight * pw);
       if (Number.isFinite(phenCfg.cloudCoverDelta)) {
-        tgt.cloudCover = Math.max(0.05, Math.min(1, tgt.cloudCover + phenCfg.cloudCoverDelta * dayWeight));
+        pCloudDelta += phenCfg.cloudCoverDelta * dayWeight * pw;
       }
+    }
+    tgt.fogNear *= pFogNearMul;
+    tgt.fogFar *= pFogFarMul;
+    if (pCloudDelta !== 0) {
+      tgt.cloudCover = Math.max(0.05, Math.min(1, tgt.cloudCover + pCloudDelta));
     }
   }
 
@@ -808,20 +921,6 @@ export function createSky(cfg, scene, renderer, camera, opts) {
     wscalar.snow = snow * inv;
     wscalar.mist = mist * inv;
     wscalar.wind = wind * inv;
-  }
-
-  function approach(dt) {
-    if (!Number.isFinite(dt) || dt <= 0) return;
-    const k = 1 - Math.exp(-dt / Math.max(cfg.smoothing, 0.001));
-    for (let i = 0; i < NUM.length; i++) {
-      const n = NUM[i];
-      cur[n] += (tgt[n] - cur[n]) * k;
-    }
-    for (let i = 0; i < COL.length; i++) {
-      const n = COL[i];
-      cur[n].lerp(tgt[n], k);
-    }
-    cur.dir.lerp(tgt.dir, k).normalize();
   }
 
   function copyState(dst, src) {
@@ -878,10 +977,14 @@ export function createSky(cfg, scene, renderer, camera, opts) {
 
     const twilightPhase = Math.min(1, cur.dawn + cur.dusk);
     sunMat.opacity = cur.sunOp * (1 - twilightPhase + twilightPhase * cur.twilightGate);
-    // The original day texture is untouched. The twilight core is behind terrain,
-    // but after the dome/cloud pass; no sky/cloud layer can paint over the disc.
-    sunMat.map = twilightPhase > .001 ? twilightSunTexture : daySunTexture;
-    const sunSize = cfg.sun.size * (1 + 1.65 * twilightPhase);
+    // The original day texture is untouched. Match visual core radius across the
+    // day->twilight handoff (0.16 vs 0.085) so the disc never pops in size.
+    const useTwilightSun = twilightPhase > 0.45;
+    sunMat.map = useTwilightSun ? twilightSunTexture : daySunTexture;
+    const sunScale = useTwilightSun
+      ? (2.22 + ((twilightPhase - 0.45) / 0.55) * 0.43)
+      : (1.0 + (twilightPhase / 0.45) * 0.18);
+    const sunSize = cfg.sun.size * sunScale;
     sunSprite.scale.set(sunSize, sunSize, 1);
     moonMat.opacity = cur.moonOp;
     sunMat.color.copy(cur.sun);
@@ -954,7 +1057,8 @@ export function createSky(cfg, scene, renderer, camera, opts) {
   }
 
   function cycleTime(dir) {
-    timeIndex = (timeIndex + (dir || 1) + order.length) % order.length;
+    const nextIdx = (timeIndex + (dir || 1) + order.length) % order.length;
+    beginTimeTransition(nextIdx, TIME_TRANSITION_SEC);
     const t = times[order[timeIndex]];
     updateHud();
     announce(t.name, t.hint);
@@ -969,6 +1073,7 @@ export function createSky(cfg, scene, renderer, camera, opts) {
     let idx = list.indexOf(currentWeatherId);
     if (idx < 0) idx = 0;
     currentWeatherId = list[(idx + (dir || 1) + list.length) % list.length];
+    skyStateDirty = true;
     const w = weathers[currentWeatherId];
     updateHud();
     announce(w.name, w.hint);
@@ -1037,25 +1142,28 @@ export function createSky(cfg, scene, renderer, camera, opts) {
     get rainIntensity() { return wscalar.rain; },
     get snowIntensity() { return wscalar.snow; },
     getActiveWeatherOrder: function () { return activeWeatherCycle().slice(); },
-    setTime: function (id) {
+    setTime: function (id, opts) {
       const i = order.indexOf(id);
       if (i >= 0) {
-        timeIndex = i;
+        const dur = (opts && Number.isFinite(opts.duration) && opts.duration > 0.05) ? opts.duration : TIME_TRANSITION_SEC;
+        beginTimeTransition(i, dur);
         updateHud();
       }
     },
     setWeather: function (id) {
       if (weathers[id]) {
         currentWeatherId = id;
+        skyStateDirty = true;
         updateHud();
       }
     },
     setPhenology: function (id) {
       if (id === 'spring' || id === 'summer' || id === 'autumn' || id === 'winter') {
         const prev = phenologyId;
-        phenologyId = id;
+        if (prev !== id) beginPhenologyTransition(id);
         if (prev === 'winter' && id !== 'winter' && currentWeatherId === 'snow') {
           currentWeatherId = 'clear';
+          skyStateDirty = true;
         }
         updateHud();
       }
@@ -1084,6 +1192,9 @@ export function createSky(cfg, scene, renderer, camera, opts) {
     // 拆场时把天光交还干净：监听、定时器、几何与程序纹理一起收掉
     dispose: function () {
       window.removeEventListener('keydown', onKeyDown);
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('resize', onSkyResize);
+      }
       hudTimeRow?.removeEventListener?.('click', onTimeRowClick);
       hudWeatherRow?.removeEventListener?.('click', onWeatherRowClick);
       clearTimeout(toastTimer);
@@ -1125,22 +1236,51 @@ export function createSky(cfg, scene, renderer, camera, opts) {
       };
     },
     update: function (dt, cam) {
-      clock += dt;
-      computeTarget();
-      computeScalars();
-      approach(dt);
-      cloudClock += dt * cur.cloudSpeed * 0.06;
-      const ncTid = order[timeIndex];
-      const ncBase = ncTid === 'day' ? 1 : (ncTid === 'dawn' || ncTid === 'dusk') ? 0.12 : 0;
-      const ncTarget = ncBase * (1 - wscalar.rain * 0.8) * (1 - wscalar.snow * 0.8) * (1 - wscalar.mist * 0.5);
-      noonCloudAmt += (ncTarget - noonCloudAmt) * Math.min(1, Math.max(0, dt) * 1.5);
-      apply();
+      const advancing = Number.isFinite(dt) && dt > 0;
+      let stateChanged = skyStateDirty;
+      if (advancing) {
+        clock += dt;
+        if (timeProgress < 1) {
+          timeProgress = Math.min(1, timeProgress + dt / Math.max(0.05, timeDuration));
+          lerpState(timeBase, timeFrom, timeTo, easeInOut(timeProgress));
+          stateChanged = true;
+        }
+        if (phenProgress < 1) {
+          phenProgress = Math.min(1, phenProgress + dt / PHEN_TRANSITION_SEC);
+          const ps = easeInOut(phenProgress);
+          for (let i = 0; i < PHEN_IDS.length; i++) {
+            const k = PHEN_IDS[i];
+            const goal = k === phenologyId ? 1 : 0;
+            phenWeight[k] = phenFromWeight[k] + (goal - phenFromWeight[k]) * ps;
+          }
+          stateChanged = true;
+        }
+        if (stateChanged) {
+          computeTarget();
+          computeScalars();
+          copyState(cur, tgt);
+        }
+        cloudClock += dt * cur.cloudSpeed * 0.06;
+        const ncBase = cur.day + (cur.dawn + cur.dusk) * 0.12;
+        const ncTarget = ncBase * (1 - wscalar.rain * 0.8) * (1 - wscalar.snow * 0.8) * (1 - wscalar.mist * 0.5);
+        noonCloudAmt += (ncTarget - noonCloudAmt) * Math.min(1, dt * 1.5);
+      } else if (stateChanged) {
+        computeScalars();
+      }
+      if (stateChanged) {
+        apply();
+        skyStateDirty = false;
+        rainColor.copy(cur.fog).lerp(white, 0.62);
+        snowColor.copy(cur.fog).lerp(white, 0.90 - cur.legacyNight * 0.48);
+        mistColor.copy(cur.fog).lerp(white, 0.42);
+      } else {
+        twilight.clock = clock;
+        domeMat.uniforms.uCloudTime.value = cloudClock;
+        domeMat.uniforms.uNoonCloud.value.x = noonCloudAmt;
+      }
       place(cam);
       starMat.uniforms.uTime.value = clock;
 
-      rainColor.copy(cur.fog).lerp(white, 0.62);
-      snowColor.copy(cur.fog).lerp(white, 0.78 - cur.legacyNight * 0.42);
-      mistColor.copy(cur.fog).lerp(white, 0.42);
       if (weatherFx) {
         weatherState.rain = wscalar.rain;
         weatherState.snow = wscalar.snow;
@@ -1149,6 +1289,8 @@ export function createSky(cfg, scene, renderer, camera, opts) {
         weatherState.windX = cfg.wind.dir[0] * wscalar.wind;
         weatherState.windZ = cfg.wind.dir[1] * wscalar.wind;
         weatherState.pixelRatio = renderer.getPixelRatio ? renderer.getPixelRatio() : 1;
+        weatherState.viewportHeight = cachedViewportHeight;
+        weatherState.night = cur.legacyNight;
         weatherFx.update(dt, cam, weatherState);
       }
 
@@ -1156,7 +1298,7 @@ export function createSky(cfg, scene, renderer, camera, opts) {
       sky.windZ = cfg.wind.dir[1] * wscalar.wind * cfg.wind.speed;
       sky.wind = 0.55 + wscalar.wind * cfg.wind.swayGain;
 
-      if (autoOn) {
+      if (autoOn && advancing) {
         autoClock += dt;
         if (autoClock >= cfg.auto.seconds) {
           autoClock = 0;
@@ -1164,25 +1306,39 @@ export function createSky(cfg, scene, renderer, camera, opts) {
         }
       }
 
-      pushAmbience();
-      updateHud();
-
-      const night = cur.starOp > 0.45;
-      if (night !== lastNight) {
-        lastNight = night;
-        document.body.classList.toggle('is-night', night);
+      if (stateChanged) {
+        pushAmbience();
+        updateHud();
+        const night = cur.starOp > 0.45;
+        if (night !== lastNight) {
+          lastNight = night;
+          document.body.classList.toggle('is-night', night);
+        }
       }
 
       // 天气权重向目标靠拢：下一次切换前先让旧天气退干净
-      for (let i = 0; i < allWeatherIds.length; i++) {
-        const id = allWeatherIds[i];
-        const target = id === currentWeatherId ? 1 : 0;
-        weight[id] += (target - weight[id]) * Math.min(1, dt / Math.max(cfg.smoothing, 0.001));
+      if (advancing) {
+        const wRate = Math.min(1, dt / Math.max(cfg.smoothing, 0.001));
+        for (let i = 0; i < allWeatherIds.length; i++) {
+          const id = allWeatherIds[i];
+          const target = id === currentWeatherId ? 1 : 0;
+          const diff = target - weight[id];
+          if (Math.abs(diff) > 1e-6) {
+            weight[id] += diff * wRate;
+            skyStateDirty = true;
+          } else if (weight[id] !== target) {
+            weight[id] = target;
+            skyStateDirty = true;
+          }
+        }
       }
     }
   };
 
   // 首帧之前先落一次初值，避免从黑色渐入
+  fillTimePreset(timeFrom, order[timeIndex]);
+  copyState(timeTo, timeFrom);
+  copyState(timeBase, timeFrom);
   computeTarget();
   computeScalars();
   copyState(cur, tgt);

@@ -434,6 +434,12 @@ function populateZoneRoads(roadSpecs, guard, rng, sinks) {
   const SUMMER_MOSS = ['#3D7A41', '#4E8F4B', '#336C38'];
   const AUTUMN_LEAVES = ['#EBB63E', '#DF7132', '#BE452C', '#C98A36', '#E5A038'];
   const AUTUMN_STRAW = ['#DEC062', '#C99F44', '#E5CC76'];
+  // 落英 / 落叶软堆按"数片叠落"的尺度铺：边缘向路土色晕开，读作一小撮而不是一整片大叶。
+  const PILE_EARTH_SPRING = '#A39373';
+  const PILE_EARTH_AUTUMN = '#8C6E4A';
+  const _pileA = new THREE.Color();
+  const _pileB = new THREE.Color();
+  const blendHex = (hex, earthHex, t) => '#' + _pileA.set(hex).lerp(_pileB.set(earthHex), t).getHexString();
 
   for (const spec of roadSpecs) {
     const stations = sampleRoadPolylines(spec.points, spec.sampleStep, spec.smoothPasses);
@@ -483,11 +489,11 @@ function populateZoneRoads(roadSpecs, guard, rng, sinks) {
             const pHexB = SPRING_PETALS[Math.floor(rng() * SPRING_PETALS.length)];
             spring.mound(
               px, py + 0.012, pz,
-              0.24 + rng() * 0.22,
-              0.42 + rng() * 0.36,
-              0.022 + rng() * 0.018,
+              0.11 + rng() * 0.09,
+              0.18 + rng() * 0.15,
+              0.016 + rng() * 0.012,
               st.yaw + (rng() - 0.5) * 0.35,
-              pHexA, pHexB, 5
+              blendHex(pHexA, PILE_EARTH_SPRING, 0.42), pHexB, 5
             );
             // 2~3 枚风吹卷翘落瓣点缀在花带与路肩间
             const driftCount = isMain || isExt ? 3 : 2;
@@ -513,7 +519,7 @@ function populateZoneRoads(roadSpecs, guard, rng, sinks) {
             const mz = st.z + st.nz * side * (hw + 0.14 + rng() * 0.18);
             if (isDrySafe(mx, mz, 0.48)) {
               const my = surfaceY(mx, mz);
-              spring.mound(mx, my + 0.008, mz, 0.20 + rng() * 0.14, 0.30 + rng() * 0.22, 0.032 + rng() * 0.02, st.yaw, '#6B9C46', '#89BA57', 5);
+              spring.mound(mx, my + 0.008, mz, 0.14 + rng() * 0.09, 0.20 + rng() * 0.14, 0.026 + rng() * 0.016, st.yaw, '#6B9C46', '#89BA57', 5);
               if (rng() < 0.62) {
                 const fCol = SPRING_FLOWERS[Math.floor(rng() * SPRING_FLOWERS.length)];
                 spring.floret(mx + (rng() - 0.5) * 0.14, my + 0.065, mz + (rng() - 0.5) * 0.14, 0.062, 0.022, fCol, '#E4BE4E');
@@ -623,11 +629,11 @@ function populateZoneRoads(roadSpecs, guard, rng, sinks) {
             const cHi = AUTUMN_LEAVES[Math.floor(rng() * AUTUMN_LEAVES.length)];
             autumn.mound(
               ax, ay + 0.012, az,
-              0.28 + rng() * 0.24,
-              0.50 + rng() * 0.44,
-              0.032 + rng() * 0.026,
+              0.13 + rng() * 0.10,
+              0.21 + rng() * 0.17,
+              0.022 + rng() * 0.016,
               st.yaw + (rng() - 0.5) * 0.4,
-              cLo, cHi, 5
+              blendHex(cLo, PILE_EARTH_AUTUMN, 0.38), cHi, 5
             );
             // 路心斜扫卷曲落叶
             const scatterN = isMain || isExt ? 2 : 1;

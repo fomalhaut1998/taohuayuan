@@ -419,7 +419,7 @@ export function createCaveGleam(options = {}) {
       }
     }
 
-    const sv = sky?.getAppearance?.() || sky;
+    const sv = sky?.getAppearanceState?.() || sky?.getAppearance?.() || sky;
     const timeId = sky?.timeId || sv?.timeId || 'day';
     const isNight = timeId === 'night' || (sv?.nightAmount ?? sv?.night ?? 0) > 0.65;
 

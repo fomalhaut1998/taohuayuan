@@ -209,6 +209,7 @@ export function createPhenologySystem(options = {}) {
     oxPlowing,
     seasonalCycle,
     sky,
+    onBeforeChange = null,
     doc = typeof document !== 'undefined' ? document : null,
     win = typeof window !== 'undefined' ? window : null
   } = options;
@@ -245,6 +246,7 @@ export function createPhenologySystem(options = {}) {
   const stoneSnap = { mesh: null, colors: null };
   const rimSnap = { mesh: null, visible: null };
   const roofSnap = { colors: null, mesh: null };
+  const roofTilesSnap = { geo: null, colors: null };
   const patchSnap = {
     geo: null, colors: null,
     stems: null, stemsColorHex: null,
@@ -529,6 +531,9 @@ export function createPhenologySystem(options = {}) {
       roofSnap.mesh = roofMesh;
       roofSnap.colors = new Float32Array(roofMesh.instanceColor.array);
     }
+    // 村舍可见屋面是瓦/草批次 houses-tiles，冬候须在其朝天坡面积雪
+    const roofTiles = snapshotGeo(village?.group?.getObjectByName?.('houses-tiles'));
+    if (roofTiles) { roofTilesSnap.geo = roofTiles.geo; roofTilesSnap.colors = roofTiles.colors; }
     const leafMesh = village?.group?.getObjectByName?.('mulberry-leaves');
     if (leafMesh) {
       leafSnap.mesh = leafMesh;
@@ -779,6 +784,10 @@ export function createPhenologySystem(options = {}) {
       roofSnap.mesh.instanceColor.array.set(roofSnap.colors);
       roofSnap.mesh.instanceColor.needsUpdate = true;
     }
+    if (roofTilesSnap.geo && roofTilesSnap.colors) {
+      roofTilesSnap.geo.attributes.color.array.set(roofTilesSnap.colors);
+      roofTilesSnap.geo.attributes.color.needsUpdate = true;
+    }
     if (patchSnap.geo && patchSnap.colors) {
       patchSnap.geo.attributes.color.array.set(patchSnap.colors);
       patchSnap.geo.attributes.color.needsUpdate = true;
@@ -883,7 +892,8 @@ export function createPhenologySystem(options = {}) {
     const hCenter = sampleY(x, z);
     const hAvg = 0.25 * (sampleY(x + 3.2, z) + sampleY(x - 3.2, z) + sampleY(x, z + 3.2) + sampleY(x, z - 3.2));
     const concavity = clamp((hAvg - hCenter) * 0.85, -0.22, 0.26);
-    const drift = clamp(0.38 + macro * 0.30 + brush * 0.16 + concavity, 0.24, 0.82);
+    // 覆雪率底数抬高：大雪时节平野应是成片素白，凸脊与草根处仍微露赭色
+    const drift = clamp(0.48 + macro * 0.30 + brush * 0.16 + concavity, 0.38, 0.9);
     return drift * clamp(ny, 0.1, 1);
   }
 
@@ -1496,6 +1506,29 @@ export function createPhenologySystem(options = {}) {
       }
       roofSnap.mesh.instanceColor.needsUpdate = true;
     }
+    if (roofTilesSnap.geo && roofTilesSnap.colors) {
+      const dst = roofTilesSnap.geo.attributes.color.array;
+      const src = roofTilesSnap.colors;
+      if (id === 'winter') {
+        const nor = roofTilesSnap.geo.attributes.normal?.array;
+        const pos = roofTilesSnap.geo.attributes.position?.array;
+        for (let i = 0; i < src.length; i += 3) {
+          const ny = nor ? nor[i + 1] : 0.7;
+          if (ny <= 0.2) { dst[i] = src[i]; dst[i + 1] = src[i + 1]; dst[i + 2] = src[i + 2]; continue; }
+          // 朝天坡面积雪，瓦垄间按世界坐标留出断续的露瓦，避免整片刷白
+          const px = pos ? pos[i] : 0;
+          const pz = pos ? pos[i + 2] : 0;
+          const streak = 0.86 + 0.14 * Math.sin(px * 2.3 + pz * 1.7);
+          const f = clamp((ny - 0.2) / 0.4, 0, 1) * 0.9 * streak;
+          dst[i] = src[i] + (SNOW_ROOF.r - src[i]) * f;
+          dst[i + 1] = src[i + 1] + (SNOW_ROOF.g - src[i + 1]) * f;
+          dst[i + 2] = src[i + 2] + (SNOW_ROOF.b - src[i + 2]) * f;
+        }
+      } else {
+        dst.set(src);
+      }
+      roofTilesSnap.geo.attributes.color.needsUpdate = true;
+    }
     if (staticSnap.geo && staticSnap.colors) {
       const dst = staticSnap.geo.attributes.color.array;
       const src = staticSnap.colors;
@@ -1937,27 +1970,32 @@ export function createPhenologySystem(options = {}) {
   }
   syncHud(false);
 
-  function setPhenology(id, showToast = false) {
+  function setPhenology(id, showToast = false, meta = null) {
     const idx = PHENOLOGY_MODES.findIndex(m => m.id === id || m.short === id || m.label === id);
     if (idx < 0) return false;
     if (idx === modeIndex && idx === 0 && !snapshotted) {
       syncHud(showToast);
       return true;
     }
+    const prevId = PHENOLOGY_MODES[modeIndex].id;
+    const nextId = PHENOLOGY_MODES[idx].id;
+    if (nextId !== prevId && typeof onBeforeChange === 'function' && !(meta && meta.initial)) {
+      try { onBeforeChange(nextId, prevId, { showToast: Boolean(showToast), ...(meta || {}) }); } catch (_) {}
+    }
     modeIndex = idx;
-    applyPhenologyVisuals(PHENOLOGY_MODES[modeIndex].id);
+    applyPhenologyVisuals(nextId);
     syncHud(showToast);
     return true;
   }
 
   function cyclePhenology(dir = 1, showToast = true) {
     const next = (modeIndex + dir + PHENOLOGY_MODES.length) % PHENOLOGY_MODES.length;
-    return setPhenology(PHENOLOGY_MODES[next].id, showToast);
+    return setPhenology(PHENOLOGY_MODES[next].id, showToast, { interactive: true });
   }
 
   const initialSeason = readInitialSeason(win);
   if (initialSeason && initialSeason !== 'spring') {
-    setPhenology(initialSeason, false);
+    setPhenology(initialSeason, false, { initial: true });
   }
 
   function onPhenRowClick(e) {
@@ -1989,6 +2027,7 @@ export function createPhenologySystem(options = {}) {
   const _mistNight = new THREE.Color('#2B3944');
   const _mistRain = new THREE.Color('#AEBDBC');
   const _fogTmp = new THREE.Color();
+  const _mistTint = new THREE.Color();
   let mistAlpha = 0;
 
   function update(dt, elapsed, liveSky = sky) {
@@ -2022,10 +2061,20 @@ export function createPhenologySystem(options = {}) {
       }
     }
 
-    let targetAlpha = 0;
-    if (timeId === 'dawn') targetAlpha = 0.22;
-    else if (timeId === 'dusk') targetAlpha = 0.14;
-    else if (timeId === 'night') targetAlpha = 0.10;
+    const live = typeof liveSky?.getAppearanceState === 'function' ? liveSky.getAppearanceState() : null;
+    const hasSmoothPhase = Boolean(
+      live &&
+      Number.isFinite(live.day) &&
+      Number.isFinite(live.dawn) &&
+      Number.isFinite(live.dusk) &&
+      Number.isFinite(live.night)
+    );
+    const wDay = hasSmoothPhase ? clamp(live.day, 0, 1) : (timeId === 'day' ? 1 : 0);
+    const wDawn = hasSmoothPhase ? clamp(live.dawn, 0, 1) : (timeId === 'dawn' ? 1 : 0);
+    const wDusk = hasSmoothPhase ? clamp(live.dusk, 0, 1) : (timeId === 'dusk' ? 1 : 0);
+    const wNight = hasSmoothPhase ? clamp(live.night, 0, 1) : (timeId === 'night' ? 1 : 0);
+
+    let targetAlpha = wDawn * 0.22 + wDusk * 0.14 + wNight * 0.10;
     if (weatherId === 'mist') targetAlpha = Math.max(targetAlpha, 0.26);
     if (rain > 0.08) targetAlpha = Math.min(0.30, Math.max(targetAlpha, 0.12 + rain * 0.16));
     if (snow > 0.08) targetAlpha = Math.min(0.26, Math.max(targetAlpha, 0.10 + snow * 0.14));
@@ -2049,11 +2098,9 @@ export function createPhenologySystem(options = {}) {
     u.uOpacity.value = mistAlpha;
     u.uTime.value = simTime;
 
-    let visualGain = 0.28;
-    if (wetAir) visualGain = 0.42;
-    else if (timeId === 'dusk') visualGain = 0.10;
-    else if (timeId === 'night') visualGain = 0.07;
-    u.uVisualGain.value = visualGain;
+    const dryGain = wDay * 0.28 + wDawn * 0.28 + wDusk * 0.10 + wNight * 0.07;
+    const targetVisualGain = wetAir ? 0.42 : dryGain;
+    u.uVisualGain.value = targetVisualGain;
 
     const sceneFog = group.parent?.fog;
     if (sceneFog?.color) {
@@ -2061,9 +2108,21 @@ export function createPhenologySystem(options = {}) {
       if (Number.isFinite(sceneFog.near)) u.uFogNear.value = sceneFog.near;
       if (Number.isFinite(sceneFog.far)) u.uFogFar.value = sceneFog.far;
       _fogTmp.copy(sceneFog.color);
-      if (timeId === 'night' && !wetAir) {
+      if (wetAir) {
+        if (rain > 0.25) _fogTmp.lerp(_mistRain, 0.30);
+        else _fogTmp.lerp(_mistDawn, 0.25);
+      } else if (hasSmoothPhase) {
+        const mixAmt = (wDay + wDawn) * 0.25 + wDusk * 0.48 + wNight * 0.55;
+        const mul = (wDay + wDawn) * 1.0 + wDusk * 0.76 + wNight * 0.68;
+        _mistTint.setRGB(
+          _mistDawn.r * (wDay + wDawn) + _mistDusk.r * wDusk + _mistNight.r * wNight,
+          _mistDawn.g * (wDay + wDawn) + _mistDusk.g * wDusk + _mistNight.g * wNight,
+          _mistDawn.b * (wDay + wDawn) + _mistDusk.b * wDusk + _mistNight.b * wNight
+        );
+        _fogTmp.lerp(_mistTint, mixAmt).multiplyScalar(mul);
+      } else if (timeId === 'night') {
         _fogTmp.lerp(_mistNight, 0.55).multiplyScalar(0.68);
-      } else if (timeId === 'dusk' && !wetAir) {
+      } else if (timeId === 'dusk') {
         _fogTmp.lerp(_mistDusk, 0.48).multiplyScalar(0.76);
       } else if (rain > 0.25) {
         _fogTmp.lerp(_mistRain, 0.30);

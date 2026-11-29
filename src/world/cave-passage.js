@@ -73,11 +73,15 @@ export function createCavePassage(options = {}) {
     return offset;
   }
 
-  // 半宽曲线：外段「初极狭，才通人」(0.97~1.03m)，中段曲折通畅(1.03~1.17m)，末端「豁然开朗」(->2.68m)
+  // 半宽曲线：外口微展引导入洞(2.48m->1.96m)，外喉段「初极狭，才通人」(1.96~2.06m)，中段曲折通畅(2.06~2.34m)，末端「豁然开朗」(->5.36m)
   function halfWidth(s) {
+    if (s >= 13.0) {
+      const flareOut = smooth01((s - 13.0) / (OUTER_S - 13.0));
+      return 0.98 + flareOut * flareOut * 0.26; // 1.96m -> 2.48m gentle doorway funnel
+    }
     if (s >= 7.5) {
-      const u = smooth01((s - 7.5) / (OUTER_S - 7.5));
-      return 1.03 - u * 0.06; // 2.06m -> 1.94m total width
+      const u = smooth01((s - 7.5) / (13.0 - 7.5));
+      return 1.03 - u * 0.05; // 2.06m -> 1.96m narrow throat
     }
     if (s >= -17.0) {
       const u = smooth01((7.5 - s) / 24.5);
@@ -841,7 +845,7 @@ if (caveDampMask > 0.01) {
     if (dirty) cliffDress.instanceMatrix.needsUpdate = true;
   }
 
-  // 5. 沿 S 型曲线布置高密度正切对齐的碰撞体（修正 -edgeAng 法向符号，全长滑行不卡模、不嵌壁）
+  // 5. 沿左右岩壁真实轮廓线正切对齐布置碰撞体（含喇叭口导引角 + inwardX 标记，彻底消除接缝反顶与进洞磕碰）
   const blockers = [];
   const segLen = 1.15;
   const wallThickHalf = 0.65;
@@ -852,20 +856,28 @@ if (caveDampMask > 0.01) {
     const sm = (s0 + s1) * 0.5;
     const cl0 = centerLat(s0);
     const cl1 = centerLat(s1);
-    const clm = (cl0 + cl1) * 0.5;
-    const hwm = (halfWidth(s0) + halfWidth(s1)) * 0.5;
+    const hw0 = halfWidth(s0);
+    const hw1 = halfWidth(s1);
     const ds = s1 - s0;
-    const dl = cl1 - cl0;
-    const edgeAng = Math.atan2(dl, ds);
-    const hd = Math.hypot(ds, dl) * 0.5 + 0.24;
-    const rot = Math.PI * 0.5 - slit.angle - edgeAng;
+    const baseMaxY = vaultHeight(sm) + 4;
+    const isInnerEnd = i === 0;
+    const isOuterEnd = i === segCount - 1;
 
     for (const side of [-1, 1]) {
-      // 严丝合缝贴合内壁网格，0.42m 玩家半径在最窄处（1.94m）仍有 > 1.08m 顺滑通道且绝不嵌入岩壁
-      const wallCenterLat = clm + side * (hwm + 0.01 + wallThickHalf);
-      const bx = slit.x + ux * sm + tx * wallCenterLat;
-      const bz = slit.z + uz * sm + tz * wallCenterLat;
-      const baseMaxY = vaultHeight(sm) + 4;
+      // 严丝合缝贴合左右真实岩壁斜率，外口微展喇叭角顺滑引导入洞、绝不卡脚嵌壁
+      const wallLat0 = cl0 + side * (hw0 + 0.01);
+      const wallLat1 = cl1 + side * (hw1 + 0.01);
+      const dl = wallLat1 - wallLat0;
+      const edgeLen = Math.hypot(ds, dl) || 1;
+      const edgeAng = Math.atan2(dl, ds);
+      const hd = edgeLen * 0.5 + 0.24;
+      const rot = Math.PI * 0.5 - slit.angle - edgeAng;
+      const midWallLat = (wallLat0 + wallLat1) * 0.5;
+      // 沿墙体法向向外偏移 wallThickHalf，使内表面精准落在真实岩壁线上
+      const offS = -side * (dl / edgeLen) * wallThickHalf;
+      const offLat = side * (ds / edgeLen) * wallThickHalf;
+      const bx = slit.x + ux * (sm + offS) + tx * (midWallLat + offLat);
+      const bz = slit.z + uz * (sm + offS) + tz * (midWallLat + offLat);
       blockers.push({
         x: bx,
         z: bz,
@@ -880,6 +892,9 @@ if (caveDampMask > 0.01) {
         _baseHd: hd,
         _baseMinY: 0,
         _baseMaxY: baseMaxY,
+        inwardX: side,
+        isOuterEnd,
+        isInnerEnd,
         source: 'cave-passage-wall'
       });
     }

@@ -49,6 +49,13 @@ function mix(a, b, t) {
   return 'rgb(' + r + ',' + g + ',' + bl + ')';
 }
 
+function mixHex(a, b, t) {
+  const ca = hexRgb(a);
+  const cb = hexRgb(b);
+  const hex2 = n => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+  return '#' + hex2(ca[0] + (cb[0] - ca[0]) * t) + hex2(ca[1] + (cb[1] - ca[1]) * t) + hex2(ca[2] + (cb[2] - ca[2]) * t);
+}
+
 function lcg(seed) {
   let s = seed >>> 0;
   return function () {
@@ -1784,7 +1791,7 @@ export function drawVillageScenes(ctx, proj, cfg, src) {
   ctx.restore();
 }
 
-// ---------- 屋舍：俯视一座房，檐、脊、瓦垄、门窗都要有 ----------
+// ---------- 屋舍：俯视一座房，按真实 3D 屋顶形制（歇山/庑殿/硬山/悬山）、脊向、前廊与侧披檐精确落墨 ----------
 function drawHouses(ctx, proj, cfg, houseInfo) {
   if (!houseInfo) return;
   const u = (proj.w / cfg.design) * 1.55;
@@ -1792,14 +1799,22 @@ function drawHouses(ctx, proj, cfg, houseInfo) {
   const detail = cfg.detail || {};
   const tileN = detail.tileLines || 4;
   const ov = 0.4;
-  // 先落一层影子，全村的影子都朝一个方向，光才是同一个光
+
+  // 先落一层统一朝向的投影（含前廊与侧披檐），全村光影方向保持一致
   for (let i = 0; i < houseInfo.length; i++) {
     const h = houseInfo[i];
+    const porchD = h.porchDepth || 0;
+    const shed = h.sideShed || null;
     const sp = frameOf(proj, h.x + 1.9, h.z + 1.5, h.rot || 0);
-    polyPath(ctx, rectFrame(sp, -(h.w * 0.5 + ov), -(h.d * 0.5 + ov), h.w * 0.5 + ov, h.d * 0.5 + ov));
+    const minX = -(h.w * 0.5 + ov) - (shed && shed.side < 0 ? shed.w : 0);
+    const maxX = (h.w * 0.5 + ov) + (shed && shed.side > 0 ? shed.w : 0);
+    const minZ = -(h.d * 0.5 + ov);
+    const maxZ = (h.d * 0.5 + ov) + porchD;
+    polyPath(ctx, rectFrame(sp, minX, minZ, maxX, maxZ));
     ctx.fillStyle = rgba(pal.ink, 0.09);
     ctx.fill();
   }
+
   for (let i = 0; i < houseInfo.length; i++) {
     const h = houseInfo[i];
     const W = h.w + ov * 2;
@@ -1807,56 +1822,193 @@ function drawHouses(ctx, proj, cfg, houseInfo) {
     const sp = frameOf(proj, h.x, h.z, h.rot || 0);
     const hw = W * 0.5;
     const hd = D * 0.5;
-    // 屋面：一整片，两坡只差一点深浅，别把房子切成两半
+    const style = h.roofStyle || 'xuanshan';
+    const isRidgeZ = h.ridgeAxis === 'z';
+    const porchD = h.porchDepth || 0;
+    const shed = h.sideShed || null;
+
+    // 屋面底色保留四季/昼夜主色板（冬雪覆白兼容），仅轻叠 20~26% 瓦/茅材质色差
+    let baseRoof = pal.roof;
+    if (h.roofMat === 'slate') baseRoof = mixHex(pal.roof, '#4C565E', 0.24);
+    else if (h.roofMat === 'clay') baseRoof = mixHex(pal.roof, '#8E674D', 0.22);
+
+    // 1. 侧披檐附棚（#4 酿酒坊左侧酒棚 / #7 粮仓右侧农具棚）先画在主檐之下
+    if (shed) {
+      const s = shed.side;
+      const sx0 = s > 0 ? hw - 0.12 : -(hw + shed.w + 0.15);
+      const sx1 = s > 0 ? hw + shed.w + 0.15 : -(hw - 0.12);
+      const szH = Math.min(hd - 0.1, shed.d * 0.5 + 0.15);
+      polyPath(ctx, rectFrame(sp, sx0, -szH, sx1, szH));
+      ctx.fillStyle = mixRgba(baseRoof, pal.paper, 0.16, 0.90);
+      ctx.fill();
+      ctx.strokeStyle = rgba(pal.ink, 0.36);
+      ctx.lineWidth = 0.85 * u;
+      ctx.stroke();
+      // 披檐瓦垄短线
+      ctx.strokeStyle = rgba(pal.ink, 0.16);
+      ctx.lineWidth = 0.6 * u;
+      ctx.beginPath();
+      for (let k = -1; k <= 1; k++) {
+        const a = sp(sx0, k * szH * 0.55);
+        const b = sp(sx1, k * szH * 0.55);
+        ctx.moveTo(a[0], a[1]);
+        ctx.lineTo(b[0], b[1]);
+      }
+      ctx.stroke();
+    }
+
+    // 2. 前廊斜檐（#0 / #1 / #6）
+    if (porchD > 0) {
+      const pW = hw - 0.08;
+      const pz0 = hd - 0.06;
+      const pz1 = hd + porchD + 0.12;
+      polyPath(ctx, rectFrame(sp, -pW, pz0, pW, pz1));
+      ctx.fillStyle = mixRgba(baseRoof, pal.paper, 0.34, 0.90);
+      ctx.fill();
+      ctx.strokeStyle = rgba(pal.ink, 0.36);
+      ctx.lineWidth = 0.95 * u;
+      ctx.stroke();
+      const pe0 = sp(-pW, pz1);
+      const pe1 = sp(pW, pz1);
+      ctx.beginPath();
+      ctx.moveTo(pe0[0], pe0[1]);
+      ctx.lineTo(pe1[0], pe1[1]);
+      ctx.strokeStyle = rgba(pal.ink, 0.30);
+      ctx.lineWidth = 1.45 * u;
+      ctx.stroke();
+    }
+
+    // 3. 主屋顶底面与向阳坡明暗层次
     polyPath(ctx, rectFrame(sp, -hw, -hd, hw, hd));
-    ctx.fillStyle = mixRgba(pal.roof, pal.ink, 0.1, 0.95);
+    ctx.fillStyle = mixRgba(baseRoof, pal.ink, 0.12, 0.96);
     ctx.fill();
-    polyPath(ctx, [sp(-hw, 0), sp(hw, 0), sp(hw, hd), sp(-hw, hd)]);
-    ctx.fillStyle = mixRgba(pal.roof, pal.paper, 0.26, 0.9);
-    ctx.fill();
-    // 瓦垄：几道顺着坡走的短线，够看出是瓦顶就行
+    if (isRidgeZ) {
+      // 纵脊高坡（#7 粮仓）：东坡受光、西坡背阴
+      polyPath(ctx, [sp(0, -hd), sp(hw, -hd), sp(hw, hd), sp(0, hd)]);
+      ctx.fillStyle = mixRgba(baseRoof, pal.paper, 0.24, 0.90);
+      ctx.fill();
+    } else if (style === 'xieshan' || style === 'wudian') {
+      // 四坡歇山 / 庑殿：南坡受光最亮、东侧次亮、北/西坡偏暗，体块立起
+      const rx = style === 'wudian'
+        ? Math.max(0.45, (hw - hd) * 0.92)
+        : hw * 0.56;
+      polyPath(ctx, [sp(-rx, 0), sp(rx, 0), sp(hw, hd), sp(-hw, hd)]);
+      ctx.fillStyle = mixRgba(baseRoof, pal.paper, 0.27, 0.92);
+      ctx.fill();
+      polyPath(ctx, [sp(rx, 0), sp(hw, -hd), sp(hw, hd)]);
+      ctx.fillStyle = mixRgba(baseRoof, pal.paper, 0.12, 0.88);
+      ctx.fill();
+    } else {
+      polyPath(ctx, [sp(-hw, 0), sp(hw, 0), sp(hw, hd), sp(-hw, hd)]);
+      ctx.fillStyle = mixRgba(baseRoof, pal.paper, 0.25, 0.90);
+      ctx.fill();
+    }
+
+    // 4. 瓦垄 / 茅纹短线
     ctx.strokeStyle = rgba(pal.ink, 0.14);
     ctx.lineWidth = 0.7 * u;
     ctx.beginPath();
-    for (let t = 1; t <= tileN; t++) {
-      const uu = -hw + (t / (tileN + 1)) * W;
-      const a = sp(uu, 0);
-      const b = sp(uu, hd - 0.12);
-      ctx.moveTo(a[0], a[1]);
-      ctx.lineTo(b[0], b[1]);
+    if (isRidgeZ) {
+      for (let t = 1; t <= tileN; t++) {
+        const vv = -hd + (t / (tileN + 1)) * D;
+        const a = sp(0, vv);
+        const b = sp(hw - 0.12, vv);
+        ctx.moveTo(a[0], a[1]);
+        ctx.lineTo(b[0], b[1]);
+      }
+    } else {
+      const ribs = Math.max(tileN, Math.round(W / 2.2));
+      for (let t = 1; t <= ribs; t++) {
+        const uu = -hw + (t / (ribs + 1)) * W;
+        const a = sp(uu, 0);
+        const b = sp(uu, hd - 0.12);
+        ctx.moveTo(a[0], a[1]);
+        ctx.lineTo(b[0], b[1]);
+      }
     }
     ctx.stroke();
-    // 屋脊：一道重墨压住，房子才立起来
-    const r0 = sp(-hw - 0.14, 0);
-    const r1 = sp(hw + 0.14, 0);
-    ctx.beginPath();
-    ctx.moveTo(r0[0], r0[1]);
-    ctx.lineTo(r1[0], r1[1]);
-    ctx.strokeStyle = rgba(pal.ink, 0.55);
-    ctx.lineWidth = 1.5 * u;
+
+    // 5. 屋脊与垂脊 / 戗脊 / 硬山墀头重墨线
+    ctx.strokeStyle = rgba(pal.ink, 0.56);
     ctx.lineCap = 'round';
-    ctx.stroke();
-    // 门：朝街的一面留一个小口，这是房子里唯一要读出来的细节
-    const doorW = Math.min(1.5, h.w * 0.24);
-    const dz0 = hd - 0.28;
-    const dz1 = hd + 0.02;
-    polyPath(ctx, rectFrame(sp, -doorW * 0.5, dz0, doorW * 0.5, dz1));
+    if (isRidgeZ) {
+      const r0 = sp(0, -hd - 0.14);
+      const r1 = sp(0, hd + 0.14);
+      ctx.beginPath();
+      ctx.moveTo(r0[0], r0[1]);
+      ctx.lineTo(r1[0], r1[1]);
+      ctx.lineWidth = 1.55 * u;
+      ctx.stroke();
+    } else if (style === 'xieshan' || style === 'wudian') {
+      const rx = style === 'wudian'
+        ? Math.max(0.45, (hw - hd) * 0.92)
+        : hw * 0.56;
+      const rL = sp(-rx, 0);
+      const rR = sp(rx, 0);
+      // 正脊
+      ctx.beginPath();
+      ctx.moveTo(rL[0], rL[1]);
+      ctx.lineTo(rR[0], rR[1]);
+      ctx.lineWidth = 1.65 * u;
+      ctx.stroke();
+      // 四条斜向垂脊 / 戗脊连至四角飞檐
+      ctx.beginPath();
+      for (const [endPt, corner] of [
+        [rL, sp(-hw, -hd)],
+        [rL, sp(-hw, hd)],
+        [rR, sp(hw, -hd)],
+        [rR, sp(hw, hd)]
+      ]) {
+        ctx.moveTo(endPt[0], endPt[1]);
+        ctx.lineTo(corner[0], corner[1]);
+      }
+      ctx.strokeStyle = rgba(pal.ink, 0.40);
+      ctx.lineWidth = 1.05 * u;
+      ctx.stroke();
+    } else {
+      const ext = style === 'yingshan' ? 0.0 : 0.14;
+      const r0 = sp(-hw - ext, 0);
+      const r1 = sp(hw + ext, 0);
+      ctx.beginPath();
+      ctx.moveTo(r0[0], r0[1]);
+      ctx.lineTo(r1[0], r1[1]);
+      ctx.lineWidth = 1.55 * u;
+      ctx.stroke();
+      if (style === 'yingshan') {
+        // 硬山两侧山墙压顶重墨（墀头轮廓）
+        ctx.beginPath();
+        for (const sx of [-hw, hw]) {
+          const a = sp(sx, -hd);
+          const b = sp(sx, hd);
+          ctx.moveTo(a[0], a[1]);
+          ctx.lineTo(b[0], b[1]);
+        }
+        ctx.strokeStyle = rgba(pal.ink, 0.58);
+        ctx.lineWidth = 1.75 * u;
+        ctx.stroke();
+      }
+    }
+
+    // 门：朝街的一面留一个小口（带前廊时落在前廊外沿）
+    const doorW = Math.min(1.6, h.w * 0.22);
+    const doorFront = hd + porchD;
+    polyPath(ctx, rectFrame(sp, -doorW * 0.5, doorFront - 0.26, doorW * 0.5, doorFront + 0.04));
     ctx.fillStyle = rgba(pal.ink, 0.5);
     ctx.fill();
-    // 檐：四周一圈墨，最外一道最重
+
+    // 主檐四周轮廓墨线 + 前檐压厚
     polyPath(ctx, rectFrame(sp, -hw, -hd, hw, hd));
     ctx.strokeStyle = rgba(pal.ink, 0.42);
     ctx.lineWidth = 1.1 * u;
     ctx.lineJoin = 'round';
     ctx.stroke();
-    // 前檐（朝街的一面）再压一道，屋檐有厚度
     const e0 = sp(-hw, hd);
     const e1 = sp(hw, hd);
     ctx.beginPath();
     ctx.moveTo(e0[0], e0[1]);
     ctx.lineTo(e1[0], e1[1]);
-    ctx.strokeStyle = rgba(pal.ink, 0.3);
-    ctx.lineWidth = 1.9 * u;
+    ctx.strokeStyle = rgba(pal.ink, 0.28);
+    ctx.lineWidth = 1.8 * u;
     ctx.stroke();
     ctx.lineCap = 'butt';
   }

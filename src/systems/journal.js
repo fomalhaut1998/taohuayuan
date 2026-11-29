@@ -1,6 +1,19 @@
 // 游记仅记录已经发生的相遇，不承担任务或引导。
 const KEY = 'taohua.journal.v1';
 const TIMES_KEY = 'taohua.journal.times.v1';
+// 行囊导出/导入白名单（严格限定本世界持久化通道，防止外部文件注入无关键）
+const BACKUP_KEYS = Object.freeze([
+  'taohua.journal.v1',
+  'taohua.journal.times.v1',
+  'taohua.scrolls.v1',
+  'taohua.audio.v1',
+  'taohua.fps',
+  'taohua.map.v1',
+  'taohua.quests.v1',
+  'taohua.settings.v1',
+  'taohua.session.v1',
+  'taohua.kin.v1'
+]);
 import { CATALOGUE as GUIDE, CATALOGUE_GROUPS } from './catalogue.js';
 import { getSolarTerm } from './world-clock.js';
 import { isModalBusy } from './modal-state.js';
@@ -269,8 +282,7 @@ export function createJournal(pois, points, canvas, player) {
     }
     if (event.code === 'KeyJ' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) && !event.target.isContentEditable) { event.preventDefault(); open(true); }
   }, true);
-  clearButton.addEventListener('click', function () {
-    if (!window.confirm('确定清除本浏览器的游记与图鉴？行迹、相遇和图鉴都会清除，此操作无法撤销。')) return;
+  function performClear() {
     data = { places: [], people: [], classics: [], guide: [] };
     times = { places: Object.create(null), people: Object.create(null), classics: Object.create(null) };
     try { localStorage.removeItem(TIMES_KEY); } catch (err) {}
@@ -278,7 +290,152 @@ export function createJournal(pois, points, canvas, player) {
     if (api.onClear) api.onClear();
     render();
     if (storageOK) status.textContent = '游记记录已清除。';
+  }
+
+  function exportPack() {
+    const channels = Object.create(null);
+    let count = 0;
+    try {
+      for (let i = 0; i < BACKUP_KEYS.length; i++) {
+        const k = BACKUP_KEYS[i];
+        const raw = localStorage.getItem(k);
+        if (raw !== null && raw !== undefined) {
+          channels[k] = raw;
+          count++;
+        }
+      }
+    } catch (_) {
+      storageOK = false;
+    }
+    return {
+      app: 'taohuayuan',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      count,
+      channels
+    };
+  }
+
+  function importPack(rawInput) {
+    let parsed = rawInput;
+    if (typeof rawInput === 'string') {
+      try { parsed = JSON.parse(rawInput); } catch (_) { return { ok: false, reason: '文件格式非有效 JSON。' }; }
+    }
+    if (!parsed || typeof parsed !== 'object' || parsed.app !== 'taohuayuan' || !parsed.channels || typeof parsed.channels !== 'object') {
+      return { ok: false, reason: '不是桃花源记的行囊备份文件。' };
+    }
+    let restored = 0;
+    try {
+      for (let i = 0; i < BACKUP_KEYS.length; i++) {
+        const k = BACKUP_KEYS[i];
+        if (!Object.prototype.hasOwnProperty.call(parsed.channels, k)) continue;
+        const val = parsed.channels[k];
+        if (typeof val !== 'string' || val.length > 512000) continue;
+        localStorage.setItem(k, val);
+        restored++;
+      }
+      // 同步刷新当前游记内存态
+      const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
+      if (saved && typeof saved === 'object') {
+        data.places = Array.isArray(saved.places) ? [...new Set(saved.places.filter(function (id) { return validPlaces.has(id); }))] : [];
+        data.classics = Array.isArray(saved.classics) ? [...new Set(saved.classics.filter(function (id) { return validPoints.has(id); }))] : [];
+        data.guide = Array.isArray(saved.guide) ? [...new Set(saved.guide.filter(function (id) { return Object.prototype.hasOwnProperty.call(GUIDE, id); }))] : [];
+        data.people = Array.isArray(saved.people) ? saved.people.filter(function (p) { return p && /^(?:p\d+|c_[\w-]+)$/.test(p.id) && typeof p.name === 'string' && typeof p.line === 'string'; }).slice(0, 200) : [];
+      }
+      const savedTimes = JSON.parse(localStorage.getItem(TIMES_KEY) || 'null');
+      times = { places: Object.create(null), people: Object.create(null), classics: Object.create(null) };
+      if (savedTimes && typeof savedTimes === 'object') {
+        ['places', 'people', 'classics'].forEach(function (sec) {
+          const src = savedTimes[sec];
+          if (!src || typeof src !== 'object') return;
+          Object.keys(src).forEach(function (k) {
+            if (typeof src[k] === 'string' && src[k].trim()) times[sec][k] = src[k].trim().slice(0, 36);
+          });
+        });
+      }
+      storageOK = true;
+    } catch (_) {
+      storageOK = false;
+      return { ok: false, reason: '浏览器存储受限，未能写入行囊备份。' };
+    }
+    render();
+    if (status) status.textContent = restored > 0 ? '已恢复行囊记录（刷新页面后舆图、简册与行装同步生效）。' : '备份文件中未发现可恢复记录。';
+    return { ok: restored > 0, restored };
+  }
+
+  const clearConfirmEl = document.getElementById('journal-clear-confirm');
+  const clearYesBtn = document.getElementById('journal-clear-yes');
+  const clearNoBtn = document.getElementById('journal-clear-no');
+  const exportBtn = document.getElementById('journal-export');
+  const importBtn = document.getElementById('journal-import');
+  const importFile = document.getElementById('journal-import-file');
+
+  function hideClearConfirm() {
+    if (clearConfirmEl) clearConfirmEl.hidden = true;
+  }
+
+  dialog.addEventListener('close', hideClearConfirm);
+
+  clearButton.addEventListener('click', function () {
+    if (clearConfirmEl) {
+      clearConfirmEl.hidden = false;
+      clearNoBtn?.focus?.();
+      return;
+    }
+    // 兼容不含宣纸确认条的最小 DOM 单元测试环境
+    if (!window.confirm('确定清除本浏览器的游记与图鉴？行迹、相遇和图鉴都会清除，此操作无法撤销。')) return;
+    performClear();
   });
+  clearYesBtn?.addEventListener('click', function () {
+    hideClearConfirm();
+    performClear();
+  });
+  clearNoBtn?.addEventListener('click', function () {
+    hideClearConfirm();
+    clearButton.focus?.();
+  });
+
+  exportBtn?.addEventListener('click', function () {
+    const pack = exportPack();
+    const json = JSON.stringify(pack, null, 2);
+    try {
+      const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const d = new Date();
+      const stamp = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+      a.href = url;
+      a.download = `taohuayuan-backup-${stamp}.json`;
+      document.body?.appendChild?.(a);
+      a.click();
+      a.remove?.();
+      setTimeout(function () { try { URL.revokeObjectURL(url); } catch (_) {} }, 1500);
+      if (status) status.textContent = '已导出行囊备份文件。';
+    } catch (_) {
+      if (status) status.textContent = '当前环境无法下载备份文件。';
+    }
+  });
+
+  importBtn?.addEventListener('click', function () {
+    if (importFile) {
+      importFile.value = '';
+      importFile.click();
+    }
+  });
+  importFile?.addEventListener('change', function () {
+    const file = importFile.files && importFile.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = function () {
+      const res = importPack(String(reader.result || ''));
+      if (!res.ok && status) status.textContent = res.reason || '导入失败。';
+    };
+    reader.onerror = function () {
+      if (status) status.textContent = '未能读取所选文件。';
+    };
+    reader.readAsText(file, 'utf-8');
+  });
+
   const api = {
     visited: function () { return data.places.slice(); },
     visit: function (poi) { add('places', poi.id); },
@@ -288,6 +445,8 @@ export function createJournal(pois, points, canvas, player) {
     observe: function (id) { if (!Object.prototype.hasOwnProperty.call(GUIDE, id)) return false; const fresh = !data.guide.includes(id); add('guide', id); return fresh; },
     setClock: function (clockProvider) { getClock = clockProvider || null; },
     getTimestamps: function () { return { places: { ...times.places }, people: { ...times.people }, classics: { ...times.classics } }; },
+    exportPack: exportPack,
+    importPack: importPack,
     isOpen: function () { return dialog.open; },
     close: close,
     onClear: null,

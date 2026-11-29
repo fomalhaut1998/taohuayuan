@@ -4,6 +4,7 @@ let _obsEyeY = 0;
 let _obsTargetY = 0;
 
 function hitBlocker3D(b, ax, az, bx, bz) {
+  if (!b || b.disabled || !(b.hw > 0 && b.hd > 0)) return false;
   const rBound = (b.hw || 0) + (b.hd || 0);
   if ((ax < b.x - rBound && bx < b.x - rBound) || (ax > b.x + rBound && bx > b.x + rBound) ||
       (az < b.z - rBound && bz < b.z - rBound) || (az > b.z + rBound && bz > b.z + rBound)) {

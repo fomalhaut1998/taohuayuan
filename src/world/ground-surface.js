@@ -377,6 +377,52 @@ export function attachGroundSurface(field, initial = {}) {
             minZ: hi.z - rad,
             maxZ: hi.z + rad
           });
+          // Flat walkable indoor plank/rammed-earth floor raised cleanly above local terrain slope
+          const plinthH = hi.plinthH ?? 0.16;
+          const inHw = Math.max(1.2, (hi.w || 6.4) * 0.5 - 0.08);
+          const inHd = Math.max(1.2, (hi.d || 5.0) * 0.5 - 0.08);
+          const inRad = Math.hypot(inHw + 0.42, inHd + 0.42);
+          rotPads.push({
+            x: hi.x,
+            z: hi.z,
+            c,
+            s,
+            hw: inHw,
+            hd: inHd,
+            bevel: 0.42,
+            y: hi.gy + plinthH + 0.005,
+            material: 'wood',
+            rank: 3,
+            minX: hi.x - inRad,
+            maxX: hi.x + inRad,
+            minZ: hi.z - inRad,
+            maxZ: hi.z + inRad
+          });
+          // Walkable wooden front veranda podium when present (#0, #1, #6)
+          if (hi.porchDepth > 0) {
+            const pHw = (hi.w || 6.4) * 0.5 + 0.05;
+            const pHd = hi.porchDepth * 0.5 + 0.04;
+            const pOffZ = (hi.d || 5.0) * 0.5 + hi.porchDepth * 0.5;
+            const px = hi.x + pOffZ * s;
+            const pz = hi.z + pOffZ * c;
+            const pRad = Math.hypot(pHw + 0.35, pHd + 0.35);
+            rotPads.push({
+              x: px,
+              z: pz,
+              c,
+              s,
+              hw: pHw,
+              hd: pHd,
+              bevel: 0.32,
+              y: hi.gy + plinthH - 0.015,
+              material: 'wood',
+              rank: 3,
+              minX: px - pRad,
+              maxX: px + pRad,
+              minZ: pz - pRad,
+              maxZ: pz + pRad
+            });
+          }
           if (hi.spur?.pts?.length >= 2) {
             const isBack = i >= nMain;
             const entry = buildRibbonEntry(hi.spur.pts, {
@@ -699,6 +745,30 @@ export function attachGroundSurface(field, initial = {}) {
             endY1: floorY + 0.04,
             arch: 0,
             material: 'stone'
+          });
+        }
+        const hc = valleyBorderlands.layout.herbCottage;
+        if (hc && Number.isFinite(hc.x) && Number.isFinite(hc.z)) {
+          const rot = hc.rot || 0.24;
+          const cs = Math.cos(rot), sn = Math.sin(rot);
+          const hw = (hc.w || 5.0) * 0.5 + 0.06;
+          const hd = (hc.d || 3.9) * 0.5 + 0.06;
+          const rad = Math.hypot(hw + 0.42, hd + 0.42);
+          rotPads.push({
+            x: hc.x,
+            z: hc.z,
+            c: cs,
+            s: sn,
+            hw,
+            hd,
+            bevel: 0.42,
+            y: Number.isFinite(hc.floorY) ? hc.floorY : (baseTerrainY(field, hc.x, hc.z) + 0.26),
+            material: 'stone',
+            rank: 2,
+            minX: hc.x - rad,
+            maxX: hc.x + rad,
+            minZ: hc.z - rad,
+            maxZ: hc.z + rad
           });
         }
       });

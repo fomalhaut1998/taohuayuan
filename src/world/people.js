@@ -1,9 +1,13 @@
 import * as THREE from 'three';
 import { makePeopleParts } from '../character-parts.js';
+import { chainProgramCacheKey } from '../systems/shader-cache-key.js';
 import {
   livingStep, sightClear, habitatAllows, safeSegment, createEncounter, encounterEvent,
-  capsuleProfile, capsuleGap
+  capsuleProfile, capsuleGap, pointClearOfBlockers
 } from '../systems/living-behavior.js';
+import {
+  PLAYER_ENTITY_RADIUS, personBodyRadius, animalCapsuleOf, isEntityActive
+} from '../systems/entity-collision.js';
 
 function lcg(seed) {
   let s = seed >>> 0;
@@ -100,6 +104,11 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
   const lifeRand = lcg(73391);
   let lifeClock = 0;
   const socialGroups = Array.from({ length: talks }, (_, id) => list.filter(p => p.socialGroup === id));
+  const homeSlotCounts = new Int32Array(Math.max(1, houses.length));
+  const houseNightAssigned = houses.map(() => []);
+  const slotOrder = [0, -1, 1, -2, 2, -3, 3];
+  const nightRows = [0, 0.80, 1.60];
+  const nightSides = [0, -0.78, 0.78, -1.56, 1.56];
   for (let i = 0; i < n; i++) {
     const p = list[i];
     p.activity = p.mode === 'work' ? 'work' : p.mode === 'circle' ? 'play' : p.mode === 'sit' ? 'rest' : 'travel';
@@ -108,7 +117,9 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
     p.nextThink = i / n * (living.thinkInterval ?? 0.2); p.lastThink = 0;
     p.activityUntil = 8 + lifeRand() * 14; p.restUntil = 0;
     p.nextDelivery = 12 + lifeRand() * 16; p.delivery = null;
-    p.headYaw = 0; p.headPitch = 0; p.yieldOffset = 0; p.avoidX = 0; p.avoidZ = 0; p.gazeYaw = 0; p.speakerDir = 0;
+    p.headYaw = 0; p.headPitch = 0; p.headRoll = 0; p.yieldOffset = 0; p.avoidX = 0; p.avoidZ = 0; p.gazeYaw = 0; p.speakerDir = 0;
+    p.curPitch = 0; p.curArmL = 0; p.curArmR = 0; p.curRollL = 0; p.curRollR = 0; p.curBob = 0;
+    p.curTorsoTwist = 0; p.curTorsoRoll = 0; p.curKneeL = 0; p.curKneeR = 0; p.curElbowL = 0.04; p.curElbowR = 0.04;
     p.homeSpotX = p.x; p.homeSpotZ = p.z;
     p.nightReturning = false;
     p.shelterSlot = (i % 3) - 1;
@@ -130,19 +141,53 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
     if (houses.length) {
       const rx = p.x !== undefined ? p.x : road.at(p.at || 0).x;
       const rz = p.z !== undefined ? p.z : road.at(p.at || 0).z;
-      let nearestH = houses[i % houses.length];
+      let nearestIdx = i % houses.length;
+      let nearestH = houses[nearestIdx];
       let bestD = Infinity;
-      for (const h of houses) {
+      for (let hi = 0; hi < houses.length; hi++) {
+        const h = houses[hi];
         const d = Math.hypot(h.doorX - rx, h.doorZ - rz);
-        if (d < bestD) { bestD = d; nearestH = h; }
+        if (d < bestD) { bestD = d; nearestH = h; nearestIdx = hi; }
       }
-      const sideOff = ((i % 3) - 1) * 0.44;
+      p.homeHouseIdx = nearestIdx;
+      p.homeSlotIdx = homeSlotCounts[nearestIdx]++;
+      p.shelterSlot = slotOrder[p.homeSlotIdx % slotOrder.length];
+      p.indoorStage = null;
+      p.indoorHouseIdx = -1;
+      p.indoorHouseId = null;
+      p.indoorHouseName = '';
+      p.indoorMode = null;
+      p.indoorDoorTransit = false;
+      const outYaw = Math.atan2(nearestH.doorX - nearestH.x, nearestH.doorZ - nearestH.z);
       const tx = Math.cos(nearestH.rot), tz = -Math.sin(nearestH.rot);
-      p.nightHome = {
-        x: nearestH.doorX + tx * sideOff,
-        z: nearestH.doorZ + tz * sideOff,
-        yaw: Math.atan2(nearestH.doorX - nearestH.x, nearestH.doorZ - nearestH.z)
-      };
+      const ox = Math.sin(outYaw), oz = Math.cos(outYaw);
+      const taken = houseNightAssigned[nearestIdx];
+      let nhX = nearestH.doorX, nhZ = nearestH.doorZ;
+      let picked = false;
+      for (let ri = 0; ri < nightRows.length && !picked; ri++) {
+        const rowOff = nightRows[ri];
+        for (let si = 0; si < nightSides.length; si++) {
+          const sideOff = nightSides[si];
+          const cx = nearestH.doorX + tx * sideOff + ox * rowOff;
+          const cz = nearestH.doorZ + tz * sideOff + oz * rowOff;
+          let clash = false;
+          for (let ti = 0; ti < taken.length; ti++) {
+            if (Math.hypot(cx - taken[ti].x, cz - taken[ti].z) < 0.74) { clash = true; break; }
+          }
+          if (clash) continue;
+          if ((sideOff !== 0 || rowOff !== 0) && !sightClear(nearestH.doorX, nearestH.doorZ, cx, cz, blockers, 0.12)) continue;
+          nhX = cx; nhZ = cz; picked = true;
+          break;
+        }
+      }
+      if (!picked) {
+        const fallbackSide = ((p.homeSlotIdx % 5) - 2) * 0.78;
+        const fallbackRow = Math.floor(p.homeSlotIdx / 5) * 0.80;
+        nhX = nearestH.doorX + tx * fallbackSide + ox * fallbackRow;
+        nhZ = nearestH.doorZ + tz * fallbackSide + oz * fallbackRow;
+      }
+      taken.push({ x: nhX, z: nhZ });
+      p.nightHome = { x: nhX, z: nhZ, yaw: outYaw };
       if (p.mode === 'talk' && p.x !== undefined) {
         const rx2 = p.x + (nearestH.doorX - p.x) * 0.42;
         const rz2 = p.z + (nearestH.doorZ - p.z) * 0.42;
@@ -152,11 +197,112 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
         p.rainSpotZ = canStepEave ? rz2 : p.z;
       }
     } else {
+      p.homeHouseIdx = -1;
+      p.indoorStage = null;
+      p.indoorHouseIdx = -1;
+      p.indoorHouseId = null;
+      p.indoorHouseName = '';
+      p.indoorMode = null;
+      p.indoorDoorTransit = false;
       p.nightHome = null;
     }
   }
+  // 静态站位与雨檐退避点防叠站：不消耗 rand()，不移动坐凳老者，确保任意两位静态村人保底净距。
+  for (let i = 0; i < n; i++) {
+    const a = list[i];
+    if (a.mode !== 'talk' || a.rainSpotX === undefined) continue;
+    for (let j = i + 1; j < n; j++) {
+      const b = list[j];
+      if (b.mode !== 'talk' || b.rainSpotX === undefined) continue;
+      const dx = b.rainSpotX - a.rainSpotX, dz = b.rainSpotZ - a.rainSpotZ;
+      const d = Math.hypot(dx, dz);
+      if (d < 0.74) {
+        const nx = d > 1e-4 ? dx / d : Math.cos(i * 1.3);
+        const nz = d > 1e-4 ? dz / d : Math.sin(i * 1.3);
+        const push = (0.76 - d) * 0.5;
+        const ax = a.rainSpotX - nx * push, az = a.rainSpotZ - nz * push;
+        const bx = b.rainSpotX + nx * push, bz = b.rainSpotZ + nz * push;
+        if (sightClear(a.x, a.z, ax, az, blockers)) { a.rainSpotX = ax; a.rainSpotZ = az; }
+        else { a.rainSpotX = a.homeSpotX; a.rainSpotZ = a.homeSpotZ; }
+        if (sightClear(b.x, b.z, bx, bz, blockers)) { b.rainSpotX = bx; b.rainSpotZ = bz; }
+        else { b.rainSpotX = b.homeSpotX; b.rainSpotZ = b.homeSpotZ; }
+      }
+    }
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < n; i++) {
+      const a = list[i];
+      if (a.x === undefined || a.z === undefined || (a.mode !== 'sit' && a.mode !== 'talk' && a.mode !== 'work')) continue;
+      for (let j = i + 1; j < n; j++) {
+        const b = list[j];
+        if (b.x === undefined || b.z === undefined || (b.mode !== 'sit' && b.mode !== 'talk' && b.mode !== 'work')) continue;
+        const minD = personBodyRadius(a) + personBodyRadius(b) + 0.08;
+        const dx = b.x - a.x, dz = b.z - a.z;
+        const d = Math.hypot(dx, dz);
+        if (d >= minD) continue;
+        const nx = d > 1e-4 ? dx / d : Math.cos((i + j) * 1.1);
+        const nz = d > 1e-4 ? dz / d : Math.sin((i + j) * 1.1);
+        const need = minD - d;
+        const aFixed = a.mode === 'sit';
+        const bFixed = b.mode === 'sit';
+        if (aFixed && bFixed) continue;
+        const shareA = aFixed ? 0 : (bFixed ? 1 : 0.5);
+        const shareB = bFixed ? 0 : (aFixed ? 1 : 0.5);
+        if (shareA > 0) {
+          const ax = a.x - nx * need * shareA, az = a.z - nz * need * shareA;
+          if (sightClear(a.x, a.z, ax, az, blockers, 0.08)) { a.x = ax; a.z = az; a.homeSpotX = ax; a.homeSpotZ = az; }
+        }
+        if (shareB > 0) {
+          const bx = b.x + nx * need * shareB, bz = b.z + nz * need * shareB;
+          if (sightClear(b.x, b.z, bx, bz, blockers, 0.08)) { b.x = bx; b.z = bz; b.homeSpotX = bx; b.homeSpotZ = bz; }
+        }
+      }
+    }
+  }
+  // 静态村人（闲谈、坐歇老者、田间劳作）避让实体器物碰撞体（水缸、石凳、酒坛等），零 RNG 消耗。
+  if (blockers && blockers.length) {
+    const nudgeRadii = [0.30, 0.58, 0.88, 1.20, 1.55, 1.95];
+    for (let i = 0; i < n; i++) {
+      const p = list[i];
+      if (p.x === undefined || p.z === undefined || (p.mode !== 'sit' && p.mode !== 'talk' && p.mode !== 'work')) continue;
+      if (pointClearOfBlockers(p.x, p.z, blockers, 0.28)) continue;
+      const baseAng = Number.isFinite(p.yaw) ? p.yaw : 0;
+      let found = false;
+      for (let ri = 0; ri < nudgeRadii.length && !found; ri++) {
+        const rad = nudgeRadii[ri];
+        for (let ai = 0; ai < 16; ai++) {
+          const ang = baseAng + (ai / 16) * Math.PI * 2;
+          const cx = p.x + Math.sin(ang) * rad;
+          const cz = p.z + Math.cos(ang) * rad;
+          if (!pointClearOfBlockers(cx, cz, blockers, 0.28)) continue;
+          let clash = false;
+          for (let j = 0; j < n; j++) {
+            if (j === i) continue;
+            const q = list[j];
+            if (q.x === undefined || q.z === undefined || (q.mode !== 'sit' && q.mode !== 'talk' && q.mode !== 'work')) continue;
+            if (Math.hypot(cx - q.x, cz - q.z) < personBodyRadius(p) + personBodyRadius(q) + 0.08) { clash = true; break; }
+          }
+          if (clash) continue;
+          p.x = cx; p.z = cz; p.homeSpotX = cx; p.homeSpotZ = cz;
+          if (p.mode === 'talk' && p.rainSpotX !== undefined && !pointClearOfBlockers(p.rainSpotX, p.rainSpotZ, blockers, 0.28)) {
+            p.rainSpotX = cx; p.rainSpotZ = cz;
+          }
+          found = true;
+          break;
+        }
+      }
+    }
+    for (const grp of socialGroups) {
+      if (grp.length < 2) continue;
+      let gx = 0, gz = 0;
+      for (const m of grp) { gx += m.x; gz += m.z; }
+      gx /= grp.length; gz /= grp.length;
+      for (const m of grp) { m.yaw = Math.atan2(gx - m.x, gz - m.z); m.baseYaw = m.yaw; }
+    }
+  }
   // 秦汉男女发式与衣色分流：不消耗 rand()，保持既有路径与站位确定性一致。
-  const femaleClothes = ['#D4B6AA', '#B8C4AE', '#CAB896', '#9FB0B8', '#D1A999', '#B7A58E'].map(c => new THREE.Color(c));
+  // 衣色与草地、土墙拉开明度：靛青、素白、褐、茜红等风物点睛色（world.json people.femaleClothes）。
+  const femaleClothes = (cfg.femaleClothes || ['#D4B6AA', '#B8C4AE', '#CAB896', '#9FB0B8', '#D1A999', '#B7A58E']).map(c => new THREE.Color(c));
   let adultSocialIdx = 0;
   for (let i = 0; i < n; i++) {
     const p = list[i];
@@ -189,21 +335,89 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
     mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 5);
     return mesh;
   }
+  // 逐实例关节弯曲与衣裾微摆着色器（保持 16 批绘制，0 新增 draw call；端点严格锁合，零关节错位）
+  function attachLimbFlex(geo, mat, count, mode) {
+    const flexArr = new Float32Array(Math.max(1, count) * 2);
+    const flexAttr = new THREE.InstancedBufferAttribute(flexArr, 2);
+    flexAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aLimbFlex', flexAttr);
+    const prevCompile = mat.onBeforeCompile;
+    chainProgramCacheKey(mat, 'people-flex-' + mode + '-v1');
+    mat.onBeforeCompile = function (shader, renderer) {
+      prevCompile.call(this, shader, renderer);
+      if (mode === 'leg') {
+        shader.vertexShader =
+          'attribute vec2 aLimbFlex;\n' +
+          shader.vertexShader.replace(
+            '#include <begin_vertex>',
+            '#include <begin_vertex>\n' +
+            'float legT = clamp(-transformed.y, 0.0, 1.0);\n' +
+            'float kneeS = clamp(sin(legT * 3.14159265), 0.0, 1.0);\n' +
+            'float kneeCurve = kneeS * kneeS;\n' +
+            'transformed.z += kneeCurve * aLimbFlex.x;\n' +
+            'transformed.x += kneeCurve * aLimbFlex.y;'
+          );
+      } else if (mode === 'arm') {
+        shader.vertexShader =
+          'attribute vec2 aLimbFlex;\n' +
+          shader.vertexShader.replace(
+            '#include <begin_vertex>',
+            '#include <begin_vertex>\n' +
+            'float armT = clamp(-transformed.y / 0.488, 0.0, 1.0);\n' +
+            'float elbowCurve = sin(armT * 3.14159265);\n' +
+            'transformed.z -= elbowCurve * aLimbFlex.x;\n' +
+            'transformed.x += elbowCurve * aLimbFlex.y;'
+          );
+      } else {
+        shader.vertexShader =
+          'attribute vec2 aLimbFlex;\n' +
+          shader.vertexShader.replace(
+            '#include <begin_vertex>',
+            '#include <begin_vertex>\n' +
+            'float hemW = 1.0 - smoothstep(-0.438, -0.060, transformed.y);\n' +
+            'if (hemW > 0.001) {\n' +
+            '  float sideW = clamp(transformed.x * 4.2, -1.0, 1.0);\n' +
+            '  transformed.z += hemW * aLimbFlex.x * sideW * 0.052;\n' +
+            '  transformed.x += hemW * aLimbFlex.y * 0.024;\n' +
+            '}'
+          );
+      }
+    };
+    mat.needsUpdate = true;
+    return flexAttr;
+  }
   const detailMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   const trimMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
-  const torsoMesh = instanced(parts.robe, n, 'people-torso');
+  const torsoMat = new THREE.MeshLambertMaterial({ flatShading: true });
+  const armLMat = new THREE.MeshLambertMaterial({ flatShading: true });
+  const armRMat = new THREE.MeshLambertMaterial({ flatShading: true });
+  const cuffMat = new THREE.MeshLambertMaterial({ flatShading: true });
+  const legLMat = new THREE.MeshLambertMaterial({ flatShading: true });
+  const legRMat = new THREE.MeshLambertMaterial({ flatShading: true });
+  const armRGeo = parts.sleeve.clone();
+  const legRGeo = parts.leg.clone();
+  const torsoFlex = attachLimbFlex(parts.robe, torsoMat, n, 'robe');
+  const trimFlex = attachLimbFlex(parts.trim, trimMat, n, 'robe');
+  const armLFlex = attachLimbFlex(parts.sleeve, armLMat, n, 'arm');
+  const armRFlex = attachLimbFlex(armRGeo, armRMat, n, 'arm');
+  const cuffFlex = attachLimbFlex(parts.cuff, cuffMat, n * 2, 'arm');
+  const legLFlex = attachLimbFlex(parts.leg, legLMat, n, 'leg');
+  const legRFlex = attachLimbFlex(legRGeo, legRMat, n, 'leg');
+  const flexAttrs = [torsoFlex, trimFlex, armLFlex, armRFlex, cuffFlex, legLFlex, legRFlex];
+
+  const torsoMesh = instanced(parts.robe, n, 'people-torso', torsoMat);
   const trimMesh = instanced(parts.trim, n, 'people-trim', trimMat);
   const headMesh = instanced(parts.head, headCounts.adult, 'people-head', detailMat);
   const femaleMesh = instanced(parts.femaleHead, headCounts.female, 'people-female-head', detailMat);
   const elderMesh = instanced(parts.elderHead, headCounts.elder, 'people-elder-head', detailMat);
   const childMesh = instanced(parts.childHead, headCounts.child, 'people-child-head', detailMat);
   const hatMesh = instanced(parts.hat, headCounts.hat, 'people-hat', detailMat);
-  const armLMesh = instanced(parts.sleeve, n, 'people-arm-l');
-  const armRMesh = instanced(parts.sleeve, n, 'people-arm-r');
-  const cuffMesh = instanced(parts.cuff, n * 2, 'people-cuff');
+  const armLMesh = instanced(parts.sleeve, n, 'people-arm-l', armLMat);
+  const armRMesh = instanced(armRGeo, n, 'people-arm-r', armRMat);
+  const cuffMesh = instanced(parts.cuff, n * 2, 'people-cuff', cuffMat);
   const handMesh = instanced(parts.hand, n * 2, 'people-hand', new THREE.MeshLambertMaterial({ color: cfg.skin, flatShading: true }));
-  const legLMesh = instanced(parts.leg, n, 'people-leg-l');
-  const legRMesh = instanced(parts.leg, n, 'people-leg-r');
+  const legLMesh = instanced(parts.leg, n, 'people-leg-l', legLMat);
+  const legRMesh = instanced(legRGeo, n, 'people-leg-r', legRMat);
   const shoeMesh = instanced(parts.shoe, n * 2, 'people-shoe', detailMat);
   const basketList = list.filter(p => p.basket);
   for (let i = 0; i < basketList.length; i++) basketList[i].bi = i;
@@ -225,6 +439,10 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
   group.name = 'people';
   group.add(torsoMesh, trimMesh, headMesh, femaleMesh, elderMesh, childMesh, hatMesh, armLMesh, armRMesh, cuffMesh, handMesh, legLMesh, legRMesh, shoeMesh, basketMesh, stoolMesh);
   const _dummy = new THREE.Object3D();
+  const _torsoMat = new THREE.Matrix4();
+  const _shL = new THREE.Vector3();
+  const _shR = new THREE.Vector3();
+  const _hdP = new THREE.Vector3();
   function setPart(mesh, idx, x, y, z, yaw, pitch, sx, sy, sz, roll = 0) {
     _dummy.position.set(x, y, z);
     _dummy.rotation.set(pitch, yaw, roll, 'YXZ');
@@ -263,38 +481,64 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
   }
 
   function readAnimalCapsule(b) {
-    if (b.capRadius !== undefined) {
-      _cap.rear = b.capRear || 0;
-      _cap.front = b.capFront || 0;
-      _cap.radius = b.capRadius;
-    } else if (b.radius !== undefined && (b.rear !== undefined || b.front !== undefined)) {
-      _cap.rear = b.rear || 0;
-      _cap.front = b.front || 0;
-      _cap.radius = b.radius;
-    } else {
-      capsuleProfile(b.kind || 'ox', b.scale, _cap);
-    }
-    return _cap;
+    return animalCapsuleOf(b, _cap);
   }
 
-  function minAnimalClearanceAt(tx, tz, rP, context) {
+  function hasPlayerObstacle(px, pz, py, context) {
+    if (context.playerActive === false || !Number.isFinite(px) || !Number.isFinite(pz)) return false;
+    if (Number.isFinite(context.playerY) && Number.isFinite(py)) {
+      if (context.playerY >= py + 1.65 || context.playerY + 1.72 <= py + 0.08) return false;
+    }
+    return true;
+  }
+
+  function isAnimalExtra(q) {
+    return q.kind === 'buffalo' || q.kind === 'ox' || q.kind === 'deer' || q.kind === 'goat';
+  }
+
+  function minEntityClearanceAt(p, idx, tx, tz, rP, px, pz, context) {
     let minGap = 99;
     for (let src = 0; src < 2; src++) {
       const arr = src === 0 ? context.animals : context.extraAnimals;
       if (!arr) continue;
       for (let j = 0; j < arr.length; j++) {
         const b = arr[j];
-        if (!b || b.kind === 'bird' || !Number.isFinite(b.x) || !Number.isFinite(b.z)) continue;
-        if (Math.abs(b.x - tx) > 3.6 || Math.abs(b.z - tz) > 3.6) continue;
+        if (!b || !(Math.abs(b.x - tx) <= 3.6 && Math.abs(b.z - tz) <= 3.6)) continue;
+        if (!isEntityActive(b, true) || b.kind === 'bird') continue;
         const cp = readAnimalCapsule(b);
         capsuleGap(tx, tz, 0, 0, 0, rP, b.x, b.z, b.yaw || 0, cp.rear, cp.front, cp.radius, _gap);
+        if (_gap.gap < minGap) minGap = _gap.gap;
+      }
+    }
+    if (hasPlayerObstacle(px, pz, p.y, context) && Math.abs(px - tx) <= 2.4 && Math.abs(pz - tz) <= 2.4) {
+      capsuleGap(tx, tz, 0, 0, 0, rP, px, pz, 0, 0, 0, PLAYER_ENTITY_RADIUS, _gap);
+      if (_gap.gap < minGap) minGap = _gap.gap;
+    }
+    for (let j = 0; j < n; j++) {
+      if (j === idx) continue;
+      const q = list[j];
+      if (!q || !(Math.abs(q.x - tx) <= 2.0 && Math.abs(q.z - tz) <= 2.0)) continue;
+      if (!isEntityActive(q, false)) continue;
+      if (p.socialGroup !== undefined && p.socialGroup === q.socialGroup) continue;
+      const rQ = personBodyRadius(q);
+      capsuleGap(tx, tz, 0, 0, 0, rP, q.x, q.z, 0, 0, 0, rQ, _gap);
+      if (_gap.gap < minGap) minGap = _gap.gap;
+    }
+    const extraActors = context.extraActors;
+    if (extraActors) {
+      for (let j = 0; j < extraActors.length; j++) {
+        const q = extraActors[j];
+        if (!q || !(Math.abs(q.x - tx) <= 2.0 && Math.abs(q.z - tz) <= 2.0)) continue;
+        if (!isEntityActive(q, false) || isAnimalExtra(q)) continue;
+        const rQ = personBodyRadius(q);
+        capsuleGap(tx, tz, 0, 0, 0, rP, q.x, q.z, 0, 0, 0, rQ, _gap);
         if (_gap.gap < minGap) minGap = _gap.gap;
       }
     }
     return minGap;
   }
 
-  function computeRoadLaneYield(p, idx, context) {
+  function computeRoadLaneYield(p, idx, px, pz, context) {
     let goal = p.pauseT > 0 ? (p.yieldGoal || 0) : 0;
     const ra = road.at(p.at);
     const lx = ra.x - ra.nx * 0.9, lz = ra.z - ra.nz * 0.9;
@@ -346,7 +590,8 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
     if (extraActors) {
       for (let j = 0; j < extraActors.length; j++) {
         const q = extraActors[j];
-        if (!q || !Number.isFinite(q.x) || !Number.isFinite(q.z)) continue;
+        if (!q || !(Math.abs(q.x - lx) <= 1.8 && Math.abs(q.z - lz) <= 1.8)) continue;
+        if (!isEntityActive(q, false) || isAnimalExtra(q)) continue;
         const dq = Math.hypot(q.x - lx, q.z - lz);
         if (dq < 1.8) {
           const env = Math.min(1, (1.8 - dq) / 0.9);
@@ -356,11 +601,20 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
         }
       }
     }
+    if (hasPlayerObstacle(px, pz, p.y, context)) {
+      const dp = Math.hypot(px - lx, pz - lz);
+      if (dp < 2.3) {
+        const env = Math.min(1, (2.3 - dp) / 1.0);
+        const pLat = -((px - lx) * ra.nx + (pz - lz) * ra.nz);
+        const want = (pLat >= 0 ? -0.56 : 0.56) * env;
+        if (Math.abs(want) > Math.abs(goal)) goal = want;
+      }
+    }
     return goal;
   }
 
-  function updateParametricAvoidance(p, idx, baseX, baseZ, fwdX, fwdZ, speed, dt, context) {
-    const rP = (p.basket ? 0.34 : 0.30) * p.s;
+  function updateParametricAvoidance(p, idx, baseX, baseZ, fwdX, fwdZ, speed, dt, px, pz, context) {
+    const rP = personBodyRadius(p);
     const curX = baseX + p.avoidX, curZ = baseZ + p.avoidZ;
     const avLen = Math.hypot(p.avoidX, p.avoidZ);
     const prefX = avLen > 0.08 ? fwdX * 0.55 + (p.avoidX / avLen) * 0.65 : fwdX;
@@ -369,50 +623,94 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
     let pushX = 0, pushZ = 0, speedScale = 1;
     let activeThreat = false;
 
+    function accumulateThreat(gapInfo, margin, slowDist, wakeDist) {
+      activeThreat = true;
+      if (wakeDist > 0 && p.pauseT > 0 && p.greetT <= 0 && lifeClock >= p.ackUntil && gapInfo.gap < wakeDist) {
+        p.pauseT = 0;
+        p.pauseYaw = undefined;
+      }
+      const nx = gapInfo.nx, nz = gapInfo.nz;
+      const tLx = -nz, tLz = nx;
+      const tRx = nz, tRz = -nx;
+      const dL = prefX * tLx + prefZ * tLz;
+      const dR = prefX * tRx + prefZ * tRz;
+      const pickL = Math.abs(dL - dR) > 0.04 ? dL > dR : (idx % 2 === 0);
+      let tx = pickL ? tLx : tRx, tz = pickL ? tLz : tRz;
+      const probeX = curX + (tx * 0.78 + nx * 0.42) * 0.42;
+      const probeZ = curZ + (tz * 0.78 + nz * 0.42) * 0.42;
+      if (!personClearMove(curX, curZ, probeX, probeZ, context)) {
+        const altTx = pickL ? tRx : tLx, altTz = pickL ? tRz : tLz;
+        const altPx = curX + (altTx * 0.78 + nx * 0.42) * 0.42;
+        const altPz = curZ + (altTz * 0.78 + nz * 0.42) * 0.42;
+        if (personClearMove(curX, curZ, altPx, altPz, context)) {
+          tx = altTx; tz = altTz;
+        }
+      }
+      const u = Math.min(1, (margin - gapInfo.gap) / margin);
+      const outW = gapInfo.gap < 0.14 ? 0.88 : 0.46 * u;
+      const tanW = 0.76 * u;
+      pushX += nx * outW + tx * tanW;
+      pushZ += nz * outW + tz * tanW;
+
+      if (gapInfo.gap < slowDist && (fwdX * nx + fwdZ * nz) < -0.10) {
+        const s = Math.max(0, (gapInfo.gap + 0.02) / (slowDist + 0.02));
+        if (s < speedScale) speedScale = s;
+      }
+    }
+
+    // 1. Living animals (fauna + homestead / plowing / wilds / borderland animals)
     for (let src = 0; src < 2; src++) {
       const arr = src === 0 ? context.animals : context.extraAnimals;
       if (!arr) continue;
       for (let j = 0; j < arr.length; j++) {
         const b = arr[j];
-        if (!b || b.kind === 'bird' || !Number.isFinite(b.x) || !Number.isFinite(b.z)) continue;
-        if (Math.abs(b.x - curX) > 4.2 || Math.abs(b.z - curZ) > 4.2) continue;
+        if (!b || !(Math.abs(b.x - curX) <= 4.2 && Math.abs(b.z - curZ) <= 4.2)) continue;
+        if (!isEntityActive(b, true) || b.kind === 'bird') continue;
         const cp = readAnimalCapsule(b);
         capsuleGap(curX, curZ, 0, 0, 0, rP, b.x, b.z, b.yaw || 0, cp.rear, cp.front, cp.radius, _gap);
         const isCattle = b.kind === 'ox' || b.kind === 'buffalo';
         const margin = isCattle ? 0.64 : 0.28;
-        if (_gap.gap >= margin) continue;
-
-        activeThreat = true;
-        if (isCattle && p.pauseT > 0 && p.greetT <= 0 && lifeClock >= p.ackUntil && _gap.gap < 0.34) {
-          p.pauseT = 0;
-          p.pauseYaw = undefined;
+        if (_gap.gap < margin) {
+          accumulateThreat(_gap, margin, 0.26, isCattle ? 0.34 : 0);
         }
-        const nx = _gap.nx, nz = _gap.nz;
-        const tLx = -nz, tLz = nx;
-        const tRx = nz, tRz = -nx;
-        const dL = prefX * tLx + prefZ * tLz;
-        const dR = prefX * tRx + prefZ * tRz;
-        const pickL = Math.abs(dL - dR) > 0.04 ? dL > dR : (idx % 2 === 0);
-        let tx = pickL ? tLx : tRx, tz = pickL ? tLz : tRz;
-        const probeX = curX + (tx * 0.78 + nx * 0.42) * 0.42;
-        const probeZ = curZ + (tz * 0.78 + nz * 0.42) * 0.42;
-        if (!personClearMove(curX, curZ, probeX, probeZ, context)) {
-          const altTx = pickL ? tRx : tLx, altTz = pickL ? tRz : tLz;
-          const altPx = curX + (altTx * 0.78 + nx * 0.42) * 0.42;
-          const altPz = curZ + (altTz * 0.78 + nz * 0.42) * 0.42;
-          if (personClearMove(curX, curZ, altPx, altPz, context)) {
-            tx = altTx; tz = altTz;
-          }
-        }
-        const u = Math.min(1, (margin - _gap.gap) / margin);
-        const outW = _gap.gap < 0.14 ? 0.88 : 0.46 * u;
-        const tanW = 0.76 * u;
-        pushX += nx * outW + tx * tanW;
-        pushZ += nz * outW + tz * tanW;
+      }
+    }
 
-        if (_gap.gap < 0.26 && (fwdX * nx + fwdZ * nz) < -0.10) {
-          const s = Math.max(0, (_gap.gap + 0.02) / 0.28);
-          if (s < speedScale) speedScale = s;
+    // 2. On-foot player
+    if (hasPlayerObstacle(px, pz, p.y, context) && Math.abs(px - curX) <= 3.2 && Math.abs(pz - curZ) <= 3.2) {
+      capsuleGap(curX, curZ, 0, 0, 0, rP, px, pz, 0, 0, 0, PLAYER_ENTITY_RADIUS, _gap);
+      if (_gap.gap < 0.50) {
+        accumulateThreat(_gap, 0.50, 0.22, 0.24);
+      }
+    }
+
+    // 3. Peer villagers (stationed, seated, chatting, paused walkers, circling children)
+    for (let j = 0; j < n; j++) {
+      if (j === idx) continue;
+      const q = list[j];
+      if (!q || !(Math.abs(q.x - curX) <= 2.2 && Math.abs(q.z - curZ) <= 2.2)) continue;
+      if (!isEntityActive(q, false)) continue;
+      if (p.socialGroup !== undefined && p.socialGroup === q.socialGroup) continue;
+      const bothLaneWalkers = p.mode === 'road' && q.mode === 'road' && !q.shelter && !q.delivery && q.pauseT <= 0;
+      const margin = bothLaneWalkers ? 0.14 : 0.34;
+      const rQ = personBodyRadius(q);
+      capsuleGap(curX, curZ, 0, 0, 0, rP, q.x, q.z, 0, 0, 0, rQ, _gap);
+      if (_gap.gap < margin) {
+        accumulateThreat(_gap, margin, bothLaneWalkers ? 0.08 : 0.20, 0);
+      }
+    }
+
+    // 4. Community / homestead / feast / theater / wilds / outskirts actors
+    const extraActors = context.extraActors;
+    if (extraActors) {
+      for (let j = 0; j < extraActors.length; j++) {
+        const q = extraActors[j];
+        if (!q || !(Math.abs(q.x - curX) <= 2.2 && Math.abs(q.z - curZ) <= 2.2)) continue;
+        if (!isEntityActive(q, false) || isAnimalExtra(q)) continue;
+        const rQ = personBodyRadius(q);
+        capsuleGap(curX, curZ, 0, 0, 0, rP, q.x, q.z, 0, 0, 0, rQ, _gap);
+        if (_gap.gap < 0.36) {
+          accumulateThreat(_gap, 0.36, 0.20, 0);
         }
       }
     }
@@ -435,7 +733,7 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
       const dax = avLen * decay < 1e-4 ? 0 : p.avoidX * decay;
       const daz = avLen * decay < 1e-4 ? 0 : p.avoidZ * decay;
       const candX = baseX + dax, candZ = baseZ + daz;
-      if (personClearMove(curX, curZ, candX, candZ, context) && minAnimalClearanceAt(candX, candZ, rP, context) >= 0.24) {
+      if (personClearMove(curX, curZ, candX, candZ, context) && minEntityClearanceAt(p, idx, candX, candZ, rP, px, pz, context) >= 0.22) {
         p.avoidX = dax;
         p.avoidZ = daz;
       }
@@ -467,29 +765,135 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
   function clearPath(ax, az, bx, bz) {
     return sightClear(ax, az, bx, bz, blockers, 0.08);
   }
-  function findShelter(p) {
+  function shelterSpotFree(self, sx, sz) {
+    for (let k = 0; k < n; k++) {
+      const o = list[k];
+      if (o === self) continue;
+      if (o.shelter && o.shelter.target && Math.hypot(o.shelter.target.x - sx, o.shelter.target.z - sz) < 0.70) return false;
+      if ((o.mode === 'sit' || o.mode === 'talk') && o.x !== undefined && Math.hypot(o.x - sx, o.z - sz) < 0.68) return false;
+      if (o.mode === 'talk' && o.rainSpotX !== undefined && Math.hypot(o.rainSpotX - sx, o.rainSpotZ - sz) < 0.68) return false;
+    }
+    return true;
+  }
+  const SHELTER_SIDE_OFFS = [0, -0.78, 0.78, -1.56, 1.56];
+  const SHELTER_ROW_OFFS = [0, 0.76];
+  function findShelter(p, context) {
     let best = null;
-    const slotOff = (p.shelterSlot || 0) * 0.42;
-    for (const h of houses) {
-      const d = Math.hypot(h.doorX - p.x, h.doorZ - p.z);
-      if (d >= 18 || (best && d >= best.d)) continue;
+    const prefSide = (p.shelterSlot || 0) * 0.78;
+    const hi = context?.houseInteriors || null;
+    for (let idx = 0; idx < houses.length; idx++) {
+      const h = houses[idx];
+      const plan = hi?.getVillagerHousePlan?.(idx) || null;
+      const aimX = plan ? plan.outer.x : h.doorX;
+      const aimZ = plan ? plan.outer.z : h.doorZ;
+      const d = Math.hypot(aimX - p.x, aimZ - p.z);
+      if (d >= 20 || (best && d >= best.d)) continue;
+      if (plan) {
+        if (clearPath(p.x, p.z, plan.outer.x, plan.outer.z)) {
+          // During daytime rain, some villagers at veranda houses (#0, #1, #6) watch the rain under the covered front veranda
+          const vSpots = plan.verandaSpots;
+          const tryVeranda = !context?.isNight && Array.isArray(vSpots) && vSpots.length > 0 &&
+            (Math.abs((p.shelterSlot || 0) + (p.homeSlotIdx || 0)) % 2 === 0);
+          let vPicked = null;
+          if (tryVeranda) {
+            const vStart = Math.abs(p.homeSlotIdx || 0) % vSpots.length;
+            for (let vi = 0; vi < vSpots.length; vi++) {
+              const cand = vSpots[(vStart + vi) % vSpots.length];
+              if (shelterSpotFree(p, cand.x, cand.z)) { vPicked = cand; break; }
+            }
+          }
+          if (vPicked) {
+            best = {
+              x: vPicked.x,
+              z: vPicked.z,
+              d,
+              outYaw: plan.outYaw,
+              houseIdx: idx,
+              houseId: plan.houseId,
+              houseName: plan.houseName,
+              outer: plan.outer,
+              portal: plan.portal,
+              spot: vPicked,
+              veranda: true,
+              seated: false
+            };
+          } else {
+            const spots = plan.indoorSpots;
+            const startIdx = Math.abs((p.shelterSlot || 0) + 1) % spots.length;
+            let spot = spots[startIdx];
+            for (let si = 0; si < spots.length; si++) {
+              const cand = spots[(startIdx + si) % spots.length];
+              if (shelterSpotFree(p, cand.x, cand.z)) { spot = cand; break; }
+            }
+            best = {
+              x: spot.x,
+              z: spot.z,
+              d,
+              outYaw: plan.outYaw,
+              houseIdx: idx,
+              houseId: plan.houseId,
+              houseName: plan.houseName,
+              outer: plan.outer,
+              portal: plan.portal,
+              spot,
+              veranda: false,
+              seated: spot.seated
+            };
+          }
+        }
+        continue;
+      }
+      if (d >= 18) continue;
       const tx = Math.cos(h.rot), tz = -Math.sin(h.rot);
       const outYaw = Math.atan2(h.doorX - h.x, h.doorZ - h.z);
-      const sx = h.doorX + tx * slotOff;
-      const sz = h.doorZ + tz * slotOff;
-      if (slotOff !== 0 && clearPath(p.x, p.z, sx, sz)) {
-        best = { x: sx, z: sz, d, outYaw };
-      } else if (clearPath(p.x, p.z, h.doorX, h.doorZ)) {
-        best = { x: h.doorX, z: h.doorZ, d, outYaw };
+      const ox = Math.sin(outYaw), oz = Math.cos(outYaw);
+      let picked = null;
+      const trySpot = (sx, sz) => {
+        if (!shelterSpotFree(p, sx, sz)) return false;
+        if (clearPath(p.x, p.z, sx, sz)) { picked = { x: sx, z: sz, d, outYaw }; return true; }
+        return false;
+      };
+      if (!trySpot(h.doorX + tx * prefSide, h.doorZ + tz * prefSide)) {
+        for (let ri = 0; ri < SHELTER_ROW_OFFS.length && !picked; ri++) {
+          const rOff = SHELTER_ROW_OFFS[ri];
+          for (let si = 0; si < SHELTER_SIDE_OFFS.length; si++) {
+            const sOff = SHELTER_SIDE_OFFS[si];
+            if (trySpot(h.doorX + tx * sOff + ox * rOff, h.doorZ + tz * sOff + oz * rOff)) break;
+          }
+        }
       }
+      if (picked) best = picked;
+      else if (clearPath(p.x, p.z, h.doorX, h.doorZ)) best = { x: h.doorX, z: h.doorZ, d, outYaw };
     }
     return best;
   }
+  const hasWalkSurface = typeof field.walkSurface === 'function';
+  const groundAt = (gx, gz) => (hasWalkSurface ? field.walkSurface(gx, gz) : field.sample(gx, gz));
+  let visualTick = 0;
+  let needsVisualSync = true;
+  let initializedPoses = false;
+  let peopleHiddenAcc = 0;
+
   function update(dt, elapsed, px, pz, context = {}) {
     dt = livingStep(dt);
     if (!dt) return;
+    const groupHidden = group.visible === false && initializedPoses;
+    if (groupHidden) {
+      needsVisualSync = true;
+      peopleHiddenAcc += dt;
+      if (peopleHiddenAcc < 0.25) return;
+      dt = Math.min(0.05, peopleHiddenAcc);
+      peopleHiddenAcc = 0;
+    } else {
+      if (peopleHiddenAcc > 0) {
+        dt = Math.min(0.05, dt + peopleHiddenAcc);
+        peopleHiddenAcc = 0;
+      }
+      visualTick++;
+    }
     lifeClock += dt;
     elapsed = lifeClock; // deadlines/poses freeze with simulation, not wall time
+    const hasPlayerPos = Number.isFinite(px) && Number.isFinite(pz);
     const enabled = living.enabled !== false;
     const interval = Math.max(0.1, living.thinkInterval ?? 0.2);
     for (const p of list) {
@@ -618,6 +1022,8 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
       let yaw = p.yaw || 0;
       let x = p.x || 0, z = p.z || 0;
       let bob = 0, pitch = 0, armL = 0, armR = 0, rollL = 0, rollR = 0;
+      let torsoTwist = 0, torsoRoll = 0, headTargetRoll = 0;
+      let kneeFlexL = 0, kneeFlexR = 0, elbowFlexL = 0.042, elbowFlexR = 0.042;
       let legL = 0, legR = 0;
       let footLiftL = 0, footLiftR = 0;
       let nightSeated = false;
@@ -650,9 +1056,209 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
       let paramAnchorX = 0, paramAnchorZ = 0, hasParamAnchor = false;
       let errandArrived = false;
 
-      // 夜间归宅歇息：村民在夜晚陆续回到最近农舍檐下灯影中静坐小憩
-      const nh = isNight && p.nightHome && p.greetT <= 0 ? p.nightHome : null;
-      if (nh) {
+      // 夜间归宅入室 / 雨雪避雨入室 / 晨起雨歇出门（仅在传入 houseInteriors 时启用真实穿门入室路径，旧单测行为完全兼容）
+      const hi = context.houseInteriors || null;
+      const homePlan = hi && p.homeHouseIdx >= 0 ? hi.getVillagerHousePlan?.(p.homeHouseIdx) : null;
+      const porchRainIndoors = !isNight && raining && Boolean(homePlan) && (p.mode === 'talk' || sitBase) &&
+        p.homeSpotX !== undefined && Math.hypot(homePlan.outer.x - p.homeSpotX, homePlan.outer.z - p.homeSpotZ) < 8.5;
+      const wantVerandaHome = porchRainIndoors && Array.isArray(homePlan?.verandaSpots) &&
+        homePlan.verandaSpots.length > 0 && (Math.abs(p.homeSlotIdx || 0) % 2 === 0);
+      const homeStayForGreet = p.greetT > 0 && (p.indoorStage === 'in-room' || p.indoorStage === 'on-veranda');
+      const wantIndoorsHome = Boolean(homePlan) && (p.greetT <= 0 || homeStayForGreet) && (isNight || porchRainIndoors);
+      const nh = !homePlan && isNight && p.nightHome && p.greetT <= 0 ? p.nightHome : null;
+      p.indoorDoorTransit = false;
+      if (!wantIndoorsHome && !p.shelter) {
+        p.indoorMode = null;
+        p.verandaHouseId = null;
+        p.verandaHouseName = '';
+        p.verandaMode = null;
+      }
+      const needDoorExit = !wantIndoorsHome && Boolean(p.indoorStage) && p.greetT <= 0 &&
+        Boolean(hi && p.indoorHouseIdx >= 0 && hi.getVillagerHousePlan?.(p.indoorHouseIdx));
+
+      if (wantIndoorsHome) {
+        p.nightReturning = true;
+        const vSpots = homePlan.verandaSpots;
+        const slot = wantVerandaHome
+          ? vSpots[Math.abs(p.homeSlotIdx || 0) % vSpots.length]
+          : homePlan.indoorSpots[Math.abs(p.homeSlotIdx ?? ((p.shelterSlot || 0) + 1)) % homePlan.indoorSpots.length];
+        if (!p.indoorStage || p.indoorHouseIdx !== p.homeHouseIdx || p.indoorStage === 'exit-outer') {
+          p.indoorStage = 'to-outer';
+          p.indoorHouseIdx = p.homeHouseIdx;
+        } else if (wantVerandaHome && (p.indoorStage === 'in-room' || p.indoorStage === 'to-portal')) {
+          p.indoorStage = 'to-veranda';
+        } else if (!wantVerandaHome && (p.indoorStage === 'on-veranda' || p.indoorStage === 'to-veranda')) {
+          p.indoorStage = 'to-portal';
+        } else if (p.indoorStage === 'exit-portal') {
+          p.indoorStage = wantVerandaHome ? 'to-veranda' : 'to-spot';
+        }
+        const moveSpd = Math.max(0.78, p.speed || 0.85);
+        if (p.indoorStage === 'to-outer') {
+          const dx = homePlan.outer.x - x, dz = homePlan.outer.z - z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.34) {
+            const step = Math.min(dist, moveSpd * dt);
+            x += (dx / dist) * step;
+            z += (dz / dist) * step;
+            yaw = Math.atan2(dx, dz);
+            walkingMove = true;
+            pitch = 0.05;
+          } else if (wantVerandaHome) {
+            p.indoorStage = 'to-veranda';
+          } else {
+            hi.ensureDoorOpenForVillager?.(p.homeHouseIdx, px, pz);
+            p.indoorStage = 'to-portal';
+          }
+        }
+        if (p.indoorStage === 'to-veranda') {
+          p.indoorDoorTransit = true;
+          const dx = slot.x - x, dz = slot.z - z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.20) {
+            const step = Math.min(dist, moveSpd * dt);
+            x += (dx / dist) * step;
+            z += (dz / dist) * step;
+            yaw = Math.atan2(dx, dz);
+            walkingMove = true;
+            pitch = 0.04;
+          } else {
+            p.indoorStage = 'on-veranda';
+          }
+        }
+        if (p.indoorStage === 'on-veranda') {
+          x = slot.x; z = slot.z;
+          yaw = slot.yaw;
+          p.indoorHouseId = null;
+          p.indoorHouseName = '';
+          p.indoorMode = null;
+          p.verandaHouseId = homePlan.houseId;
+          p.verandaHouseName = homePlan.houseName;
+          p.verandaMode = (context.snowIntensity || 0) > 0.25 ? 'snow' : 'rain';
+          const rw = elapsed * 1.15 + p.phase;
+          pitch = 0.03 + Math.sin(rw * 0.7) * 0.012;
+          armL = -0.10;
+          armR = -0.22 - Math.max(0, Math.sin(rw * 0.9)) * 0.12;
+          headTargetYaw = Math.sin(rw * 0.55) * 0.24;
+          headTargetPitch = -0.05 + Math.sin(rw * 0.7) * 0.04;
+          bob = Math.sin(rw * 0.75) * 0.006;
+          p.rainChatting = true;
+          p.speaking = Math.sin(elapsed * 0.85 + i * 1.7) > 0.05;
+          p.activity = p.speaking ? 'talk' : 'listen';
+        }
+        if (p.indoorStage === 'to-portal') {
+          p.indoorDoorTransit = true;
+          p.verandaHouseId = null;
+          p.verandaHouseName = '';
+          p.verandaMode = null;
+          hi.ensureDoorOpenForVillager?.(p.homeHouseIdx, px, pz);
+          const dx = homePlan.portal.x - x, dz = homePlan.portal.z - z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.24) {
+            const step = Math.min(dist, moveSpd * dt);
+            x += (dx / dist) * step;
+            z += (dz / dist) * step;
+            yaw = Math.atan2(dx, dz);
+            walkingMove = true;
+            pitch = 0.04;
+          } else {
+            p.indoorStage = 'to-spot';
+          }
+        }
+        if (p.indoorStage === 'to-spot') {
+          p.indoorDoorTransit = true;
+          const dx = slot.x - x, dz = slot.z - z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.20) {
+            const step = Math.min(dist, moveSpd * dt);
+            x += (dx / dist) * step;
+            z += (dz / dist) * step;
+            yaw = Math.atan2(dx, dz);
+            walkingMove = true;
+            pitch = 0.04;
+          } else {
+            p.indoorStage = 'in-room';
+          }
+        }
+        if (p.indoorStage === 'in-room') {
+          x = slot.x; z = slot.z;
+          yaw = slot.yaw;
+          p.verandaHouseId = null;
+          p.verandaHouseName = '';
+          p.verandaMode = null;
+          p.indoorHouseId = homePlan.houseId;
+          p.indoorHouseName = homePlan.houseName;
+          p.indoorMode = isNight ? 'night' : ((context.snowIntensity || 0) > 0.25 ? 'snow' : 'rain');
+          nightSeated = Boolean(slot.seated || isNight);
+          const restBreath = Math.sin(elapsed * 0.78 + p.phase);
+          pitch = (nightSeated ? 0.10 : 0.03) + restBreath * 0.015;
+          armL = nightSeated ? -0.18 : -0.10;
+          armR = nightSeated ? -0.18 : -0.14;
+          headTargetYaw = Math.sin(elapsed * 0.38 + p.phase) * 0.12;
+          headTargetPitch = (nightSeated ? 0.14 : -0.02) + Math.max(0, restBreath) * 0.05;
+          bob = restBreath * 0.006;
+          p.rainChatting = porchRainIndoors;
+          p.speaking = false;
+          p.activity = 'rest';
+        }
+      } else if (needDoorExit) {
+        const exitPlan = hi.getVillagerHousePlan(p.indoorHouseIdx);
+        p.indoorDoorTransit = true;
+        if (p.indoorStage === 'in-room' || p.indoorStage === 'to-spot') {
+          p.indoorStage = 'exit-portal';
+        } else if (p.indoorStage === 'on-veranda' || p.indoorStage === 'to-veranda' || p.indoorStage === 'to-portal') {
+          p.indoorStage = 'exit-outer';
+        } else if (p.indoorStage === 'to-outer') {
+          p.indoorStage = null;
+          p.indoorHouseIdx = -1;
+          p.indoorHouseId = null;
+          p.indoorHouseName = '';
+          p.indoorMode = null;
+          p.verandaHouseId = null;
+          p.verandaHouseName = '';
+          p.verandaMode = null;
+          p.indoorDoorTransit = false;
+        }
+        const moveSpd = Math.max(0.78, p.speed || 0.85);
+        if (p.indoorStage === 'exit-portal') {
+          hi.ensureDoorOpenForVillager?.(p.indoorHouseIdx, px, pz);
+          const dx = exitPlan.portal.x - x, dz = exitPlan.portal.z - z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.24) {
+            const step = Math.min(dist, moveSpd * dt);
+            x += (dx / dist) * step;
+            z += (dz / dist) * step;
+            yaw = Math.atan2(dx, dz);
+            walkingMove = true;
+            pitch = 0.04;
+          } else {
+            p.indoorStage = 'exit-outer';
+          }
+        }
+        if (p.indoorStage === 'exit-outer') {
+          if (p.indoorHouseId) hi.ensureDoorOpenForVillager?.(p.indoorHouseIdx, px, pz);
+          const dx = exitPlan.outer.x - x, dz = exitPlan.outer.z - z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.30) {
+            const step = Math.min(dist, moveSpd * dt);
+            x += (dx / dist) * step;
+            z += (dz / dist) * step;
+            yaw = Math.atan2(dx, dz);
+            walkingMove = true;
+            pitch = 0.05;
+          } else {
+            p.indoorStage = null;
+            p.indoorHouseIdx = -1;
+            p.indoorHouseId = null;
+            p.indoorHouseName = '';
+            p.indoorMode = null;
+            p.verandaHouseId = null;
+            p.verandaHouseName = '';
+            p.verandaMode = null;
+            p.indoorDoorTransit = false;
+            p.nightReturning = true;
+          }
+        }
+      } else if (nh) {
         p.nightReturning = true;
         const dx = nh.x - x, dz = nh.z - z;
         const dHome = Math.hypot(dx, dz);
@@ -679,8 +1285,8 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
       } else if (p.mode === 'road') {
         if (raining && !p.shelter && !p.delivery && p.x !== undefined && greetK < 0.01 && elapsed >= (p.shelterRetry || 0)) {
           p.shelterRetry = elapsed + 1;
-          const target = findShelter(p);
-          if (target) p.shelter = { x: p.x, z: p.z, target, phase: 'out' };
+          const target = findShelter(p, context);
+          if (target) p.shelter = { x: p.x, z: p.z, target, phase: target.houseIdx !== undefined ? 'to-outer' : 'out' };
         }
         if (p.greetT > 0 && p.poseReady) {
           const a = road.at(p.at);
@@ -689,7 +1295,7 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
           yaw = Math.atan2(b.x - a.x, b.z - a.z);
         } else {
           if (!p.shelter && !p.delivery) {
-            const yieldTarget = computeRoadLaneYield(p, i, context);
+            const yieldTarget = computeRoadLaneYield(p, i, px, pz, context);
             const nextYield = p.yieldOffset + (yieldTarget - p.yieldOffset) * Math.min(1, dt * 4.2);
             const ra0 = road.at(p.at);
             const candLx = ra0.x - ra0.nx * (0.9 + nextYield);
@@ -705,7 +1311,7 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
           const base0Z = a0.z - a0.nz * (0.9 + p.yieldOffset);
           let speedScale = 1;
           if (!p.shelter && !p.delivery && !p.nightReturning) {
-            speedScale = updateParametricAvoidance(p, i, base0X, base0Z, fdx / fdl, fdz / fdl, p.speed, dt, context);
+            speedScale = updateParametricAvoidance(p, i, base0X, base0Z, fdx / fdl, fdz / fdl, p.speed, dt, px, pz, context);
             paused = !raining && !isNight && !p.shelter && p.pauseT > 0 && p.greetT <= 0;
           }
           if (p.greetT <= 0 && !paused && !p.shelter && !p.delivery && lifeClock >= p.ackUntil) {
@@ -751,7 +1357,7 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
           const fdx = -Math.sin(p.ang), fdz = Math.cos(p.ang);
           let speedScale = 1;
           if (!p.nightReturning) {
-            speedScale = updateParametricAvoidance(p, i, base0X, base0Z, fdx, fdz, p.speed, dt, context);
+            speedScale = updateParametricAvoidance(p, i, base0X, base0Z, fdx, fdz, p.speed, dt, px, pz, context);
             paused = !raining && !isNight && !p.shelter && p.pauseT > 0 && p.greetT <= 0;
           }
           if (p.greetT <= 0 && !paused && lifeClock >= p.ackUntil) p.ang += (p.speed * speedScale / p.radius) * dt;
@@ -792,9 +1398,16 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
           const express = 0.72 + 0.28 * Math.sin(w * 0.55);
           armR = p.speaking ? -0.34 - Math.sin(w * 1.7) * 0.21 * express : (raining ? -0.16 - Math.max(0, Math.sin(w * 0.8)) * 0.10 : -0.09);
           armL = p.speaking ? -0.14 - Math.cos(w * 1.4) * 0.10 * express : -0.08 + Math.sin(w * 1.1 + 1.7) * 0.06;
+          rollR = p.speaking ? 0.06 + Math.max(0, Math.sin(w * 1.7)) * 0.14 * express : 0;
+          rollL = p.speaking ? -0.04 - Math.max(0, Math.cos(w * 1.4)) * 0.08 * express : 0;
+          torsoTwist = p.speaking ? Math.sin(w * 0.85) * 0.09 * express : Math.sin(w * 0.35) * 0.03;
+          torsoRoll = Math.sin(w * 0.42 + 0.8) * 0.028;
+          elbowFlexR = p.speaking ? 0.072 + Math.max(0, Math.sin(w * 1.7)) * 0.025 : 0.048;
+          elbowFlexL = p.speaking ? 0.056 : 0.044;
           headTargetYaw = p.speaking ? Math.sin(w * 0.9) * 0.22 : (p.speakerDir || 0);
           headTargetPitch = p.speaking ? Math.sin(w * 1.7) * 0.04 : (raining ? -0.06 + Math.sin(w * 1.3 + p.phase) * 0.06 : Math.max(0, Math.sin(w * 2.1 + p.phase)) * 0.075);
-          pitch = p.speaking ? 0.04 : 0.025;
+          headTargetRoll = p.speaking ? Math.sin(w * 0.9 + 0.6) * 0.06 : Math.sin(w * 0.55) * 0.045;
+          pitch = p.speaking ? 0.045 : 0.025;
           bob = Math.sin(w * 0.9) * 0.012;
         }
       } else if (sitBase) {
@@ -809,9 +1422,12 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
           if (p.nightReturning && dBack <= 0.20) p.nightReturning = false;
           const w = elapsed * 0.8 + p.phase;
           armR = -0.22 + Math.sin(w * 0.5) * 0.04; armL = -0.18 - Math.cos(w * 0.4) * 0.03;
+          elbowFlexL = 0.074; elbowFlexR = 0.078;
+          torsoRoll = Math.sin(w * 0.32) * 0.018;
           headTargetYaw = Math.sin(w * 0.45 + 0.7) * 0.36;
           headTargetPitch = (twilightView ? -0.13 : -0.02) + Math.sin(w * 0.7) * 0.05;
-          pitch = 0.09;
+          headTargetRoll = Math.sin(w * 0.45) * 0.035;
+          pitch = 0.09 + Math.sin(w * 0.65) * 0.014;
           bob = Math.sin(w) * 0.01;
         }
       } else if (p.mode === 'work') {
@@ -833,6 +1449,11 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
           pitch = (0.58 + Math.sin(w * 0.8) * 0.07) * working;
           armR = (-0.75 - Math.sin(w * 1.9) * 0.16) * working;
           armL = (-0.65 - Math.cos(w * 1.7) * 0.14) * working;
+          torsoTwist = Math.sin(w * 0.95) * 0.11 * working;
+          torsoRoll = Math.cos(w * 0.8) * 0.035 * working;
+          kneeFlexL = 0.058 * working; kneeFlexR = 0.046 * working;
+          elbowFlexL = 0.068 * working + 0.036 * (1 - working);
+          elbowFlexR = 0.074 * working + 0.036 * (1 - working);
           bob = -0.04 * working + Math.abs(Math.sin(w * 0.9)) * 0.015 * working;
           headTargetYaw = Math.sin(w * 0.45) * 0.18;
           headTargetPitch = 0.16 * working;
@@ -841,18 +1462,29 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
           armR = (-1.12 - Math.sin(w * 1.3) * 0.08) * working;
           rollR = 0.52 * working;
           armL = -0.14 * working;
+          torsoTwist = -0.09 * working;
+          torsoRoll = -0.04 * working;
+          elbowFlexR = 0.105 * working + 0.04 * (1 - working);
+          elbowFlexL = 0.052;
           headTargetYaw = Math.sin(elapsed * 0.95 + p.phase) * 0.45;
           headTargetPitch = twilightView ? -0.12 : -0.04;
+          headTargetRoll = -0.06 * working;
         } else {
           pitch = (0.42 + Math.sin(w) * 0.12) * working + 0.03 * p.rainRest;
           armR = (-0.62 - Math.sin(w) * 0.20) * working - 0.08 * p.rainRest;
           armL = (-0.48 - Math.sin(w + 0.6) * 0.15) * working - 0.08 * p.rainRest;
+          torsoTwist = Math.sin(w - 0.25) * 0.14 * working;
+          torsoRoll = Math.cos(w) * 0.04 * working;
+          kneeFlexL = (0.032 + Math.max(0, Math.sin(w)) * 0.028) * working;
+          kneeFlexR = (0.024 + Math.max(0, Math.sin(w)) * 0.022) * working;
+          elbowFlexL = 0.062 * working + 0.04 * (1 - working);
+          elbowFlexR = (0.072 + Math.max(0, -Math.sin(w)) * 0.025) * working + 0.04 * (1 - working);
           bob = Math.abs(Math.sin(w)) * 0.02 * working;
           headTargetYaw = working < 0.3 ? Math.sin(elapsed * 0.8 + p.phase) * 0.42 : Math.sin(w * 0.5) * 0.10;
           headTargetPitch = working > 0.5 ? 0.08 * working : (twilightView ? -0.12 : 0.02);
         }
       }
-      const sit = (sitBase && !walkingMove && !nh) || nightSeated;
+      const sit = (sitBase && !walkingMove && !nh && !p.verandaHouseId && !p.indoorHouseId) || nightSeated;
       if (paused) {
         legL = legR = bob = 0;
         pitch = 0.02;
@@ -885,107 +1517,238 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
       if (p.mode !== 'talk') p.rainChatting = false;
       if (p.shelter) {
         const sh = p.shelter;
-        if (!raining) sh.phase = 'back';
-        else if (sh.phase === 'back') sh.phase = 'out';
-        const dest = sh.phase === 'back' ? sh : sh.target;
-        const dx = dest.x - p.x, dz = dest.z - p.z, distance = Math.hypot(dx, dz);
-        const step = p.greetT <= 0 ? Math.min(distance, dt * p.speed) : 0;
-        x = p.x + (distance ? dx / distance * step : 0);
-        z = p.z + (distance ? dz / distance * step : 0);
-        if (distance > 0.02 && step > 0) {
-          yaw = Math.atan2(dx, dz);
-        } else if (sh.phase === 'out') {
-          shelteredIdle = true;
-          legL = legR = 0;
-          // 檐下避雨交谈与望雨：邻人同避一檐时侧身闲话，独处时抬眼望檐溜轻拂衣袖
-          let peer = null, peerD = 3.8;
-          for (let k = 0; k < n; k++) {
-            if (k === i) continue;
-            const o = list[k];
-            if (o.x === undefined || o.z === undefined) continue;
-            const od = Math.hypot(o.x - x, o.z - z);
-            if (od > 0.12 && od < peerD) { peer = o; peerD = od; }
-          }
-          const rw = elapsed * 1.45 + p.phase;
-          if (peer && !isNight) {
-            p.rainChatting = true;
-            const toPeer = Math.atan2(peer.x - x, peer.z - z);
-            const outYaw = sh.target.outYaw ?? toPeer;
-            yaw = angleLerp(outYaw, toPeer, 0.72);
-            const turnTalk = Math.sin(elapsed * 0.85 + i * 1.7) > -0.15;
-            p.speaking = p.greetT <= 0 && turnTalk;
-            p.activity = turnTalk ? 'talk' : 'listen';
-            armR = turnTalk ? -0.38 - Math.sin(rw * 1.6) * 0.18 : -0.14 + Math.sin(rw * 0.9) * 0.05;
-            armL = p.basket ? -0.08 : (turnTalk ? -0.18 - Math.cos(rw * 1.3) * 0.10 : -0.10);
-            pitch = 0.035 + Math.sin(rw * 0.8) * 0.015;
-            bob = Math.sin(rw * 0.95) * 0.010;
-            headTargetYaw = Math.sin(rw * 0.75) * 0.16;
-            headTargetPitch = turnTalk ? Math.sin(rw * 1.5) * 0.04 : (-0.06 + Math.max(0, Math.sin(rw * 1.9)) * 0.07);
+        const isIndoorShelter = sh.target && sh.target.houseIdx !== undefined && Boolean(hi);
+        if (isIndoorShelter) {
+          const isVerandaShelter = Boolean(sh.target.veranda);
+          if (!raining) {
+            if (sh.phase === 'in-room' || sh.phase === 'to-spot') sh.phase = isVerandaShelter ? 'exit-outer' : 'exit-portal';
+            else if (sh.phase === 'to-portal') sh.phase = 'exit-outer';
+            else if (sh.phase === 'to-outer') sh.phase = 'back';
           } else {
-            yaw = sh.target.outYaw ?? yaw;
-            armR = -0.24 - Math.max(0, Math.sin(rw * 0.9)) * 0.16;
-            armL = p.basket ? -0.06 : -0.10 + Math.cos(rw * 0.7) * 0.05;
-            pitch = 0.02;
-            bob = Math.sin(rw * 0.7) * 0.006;
-            headTargetYaw = Math.sin(rw * 0.55) * 0.24;
-            headTargetPitch = -0.11 + Math.sin(rw * 0.8) * 0.05;
+            if (sh.phase === 'back') sh.phase = 'to-outer';
+            else if (sh.phase === 'exit-outer') sh.phase = isVerandaShelter ? 'to-spot' : 'to-portal';
+            else if (sh.phase === 'exit-portal') sh.phase = 'to-spot';
+          }
+          const spd = Math.max(0.78, p.speed || 0.88);
+          let dest = sh;
+          if (sh.phase === 'to-outer' || sh.phase === 'exit-outer') dest = sh.target.outer;
+          else if (sh.phase === 'to-portal' || sh.phase === 'exit-portal') dest = sh.target.portal;
+          else if (sh.phase === 'to-spot' || sh.phase === 'in-room') dest = sh.target;
+          if (sh.phase === 'to-portal' || sh.phase === 'to-spot' || sh.phase === 'exit-portal' || sh.phase === 'exit-outer') {
+            p.indoorDoorTransit = true;
+            if (!isVerandaShelter) hi.ensureDoorOpenForVillager?.(sh.target.houseIdx, px, pz);
+          }
+          const dx = dest.x - p.x, dz = dest.z - p.z, distance = Math.hypot(dx, dz);
+          const step = p.greetT <= 0 ? Math.min(distance, dt * spd) : 0;
+          x = p.x + (distance ? dx / distance * step : 0);
+          z = p.z + (distance ? dz / distance * step : 0);
+          if (sh.phase === 'to-outer' && distance <= 0.34) {
+            if (isVerandaShelter) {
+              sh.phase = 'to-spot';
+            } else {
+              hi.ensureDoorOpenForVillager?.(sh.target.houseIdx, px, pz);
+              sh.phase = 'to-portal';
+            }
+          } else if (sh.phase === 'to-portal' && distance <= 0.24) {
+            sh.phase = 'to-spot';
+          } else if (sh.phase === 'to-spot' && distance <= 0.20) {
+            sh.phase = 'in-room';
+          } else if (sh.phase === 'exit-portal' && distance <= 0.24) {
+            sh.phase = 'exit-outer';
+          } else if (sh.phase === 'exit-outer' && distance <= 0.32) {
+            p.indoorHouseId = null;
+            p.indoorHouseName = '';
+            p.indoorMode = null;
+            p.verandaHouseId = null;
+            p.verandaHouseName = '';
+            p.verandaMode = null;
+            sh.phase = 'back';
+          }
+          if (sh.phase === 'in-room' && distance <= 0.22) {
+            shelteredIdle = true;
+            legL = legR = 0;
+            const weatherMode = (context.snowIntensity || 0) > 0.25 ? 'snow' : 'rain';
+            if (isVerandaShelter) {
+              p.indoorHouseId = null;
+              p.indoorHouseName = '';
+              p.indoorMode = null;
+              p.verandaHouseId = sh.target.houseId;
+              p.verandaHouseName = sh.target.houseName;
+              p.verandaMode = weatherMode;
+            } else {
+              p.verandaHouseId = null;
+              p.verandaHouseName = '';
+              p.verandaMode = null;
+              p.indoorHouseId = sh.target.houseId;
+              p.indoorHouseName = sh.target.houseName;
+              p.indoorMode = weatherMode;
+            }
+            let peer = null, peerD = isVerandaShelter ? 4.2 : 3.2;
+            for (let k = 0; k < n; k++) {
+              if (k === i) continue;
+              const o = list[k];
+              const sameSpot = isVerandaShelter
+                ? (o && o.verandaHouseId === p.verandaHouseId)
+                : (o && o.indoorHouseId === p.indoorHouseId);
+              if (!sameSpot || o.x === undefined || o.z === undefined) continue;
+              const od = Math.hypot(o.x - x, o.z - z);
+              if (od > 0.12 && od < peerD) { peer = o; peerD = od; }
+            }
+            const rw = elapsed * 1.35 + p.phase;
+            if (peer && !isNight) {
+              p.rainChatting = true;
+              const toPeer = Math.atan2(peer.x - x, peer.z - z);
+              yaw = angleLerp(sh.target.spot?.yaw ?? toPeer, toPeer, isVerandaShelter ? 0.45 : 0.72);
+              const turnTalk = Math.sin(elapsed * 0.85 + i * 1.7) > -0.15;
+              p.speaking = p.greetT <= 0 && turnTalk;
+              p.activity = turnTalk ? 'talk' : 'listen';
+              armR = turnTalk ? -0.34 - Math.sin(rw * 1.5) * 0.15 : -0.14;
+              armL = p.basket ? -0.08 : -0.14;
+              pitch = 0.03 + Math.sin(rw * 0.8) * 0.014;
+              bob = Math.sin(rw * 0.9) * 0.008;
+              headTargetYaw = Math.sin(rw * 0.7) * 0.15;
+              headTargetPitch = turnTalk ? Math.sin(rw * 1.4) * 0.04 : 0.02;
+            } else {
+              yaw = sh.target.spot?.yaw ?? sh.target.outYaw ?? yaw;
+              armR = -0.20 - Math.max(0, Math.sin(rw * 0.85)) * 0.10;
+              armL = p.basket ? -0.06 : -0.14;
+              pitch = 0.04;
+              bob = Math.sin(rw * 0.7) * 0.006;
+              headTargetYaw = Math.sin(rw * 0.5) * 0.22;
+              headTargetPitch = -0.04 + Math.sin(rw * 0.75) * 0.04;
+            }
+          } else if (distance > 0.02 && step > 0) {
+            yaw = Math.atan2(dx, dz);
+          } else {
+            legL = legR = armL = armR = bob = pitch = 0;
+          }
+          if (sh.phase === 'back' && distance <= step + 0.001) {
+            p.shelter = null;
+            p.indoorHouseId = null;
+            p.indoorHouseName = '';
+            p.indoorMode = null;
+            p.verandaHouseId = null;
+            p.verandaHouseName = '';
+            p.verandaMode = null;
+            errandArrived = true;
           }
         } else {
-          legL = legR = armL = armR = bob = pitch = 0;
+          if (!raining) sh.phase = 'back';
+          else if (sh.phase === 'back') sh.phase = 'out';
+          const dest = sh.phase === 'back' ? sh : sh.target;
+          const dx = dest.x - p.x, dz = dest.z - p.z, distance = Math.hypot(dx, dz);
+          const step = p.greetT <= 0 ? Math.min(distance, dt * p.speed) : 0;
+          x = p.x + (distance ? dx / distance * step : 0);
+          z = p.z + (distance ? dz / distance * step : 0);
+          if (distance > 0.02 && step > 0) {
+            yaw = Math.atan2(dx, dz);
+          } else if (sh.phase === 'out') {
+            shelteredIdle = true;
+            legL = legR = 0;
+            // 檐下避雨交谈与望雨：邻人同避一檐时侧身闲话，独处时抬眼望檐溜轻拂衣袖
+            let peer = null, peerD = 3.8;
+            for (let k = 0; k < n; k++) {
+              if (k === i) continue;
+              const o = list[k];
+              if (o.x === undefined || o.z === undefined) continue;
+              const od = Math.hypot(o.x - x, o.z - z);
+              if (od > 0.12 && od < peerD) { peer = o; peerD = od; }
+            }
+            const rw = elapsed * 1.45 + p.phase;
+            if (peer && !isNight) {
+              p.rainChatting = true;
+              const toPeer = Math.atan2(peer.x - x, peer.z - z);
+              const outYaw = sh.target.outYaw ?? toPeer;
+              yaw = angleLerp(outYaw, toPeer, 0.72);
+              const turnTalk = Math.sin(elapsed * 0.85 + i * 1.7) > -0.15;
+              p.speaking = p.greetT <= 0 && turnTalk;
+              p.activity = turnTalk ? 'talk' : 'listen';
+              armR = turnTalk ? -0.38 - Math.sin(rw * 1.6) * 0.18 : -0.14 + Math.sin(rw * 0.9) * 0.05;
+              armL = p.basket ? -0.08 : (turnTalk ? -0.18 - Math.cos(rw * 1.3) * 0.10 : -0.10);
+              pitch = 0.035 + Math.sin(rw * 0.8) * 0.015;
+              bob = Math.sin(rw * 0.95) * 0.010;
+              headTargetYaw = Math.sin(rw * 0.75) * 0.16;
+              headTargetPitch = turnTalk ? Math.sin(rw * 1.5) * 0.04 : (-0.06 + Math.max(0, Math.sin(rw * 1.9)) * 0.07);
+            } else {
+              yaw = sh.target.outYaw ?? yaw;
+              armR = -0.24 - Math.max(0, Math.sin(rw * 0.9)) * 0.16;
+              armL = p.basket ? -0.06 : -0.10 + Math.cos(rw * 0.7) * 0.05;
+              pitch = 0.02;
+              bob = Math.sin(rw * 0.7) * 0.006;
+              headTargetYaw = Math.sin(rw * 0.55) * 0.24;
+              headTargetPitch = -0.11 + Math.sin(rw * 0.8) * 0.05;
+            }
+          } else {
+            legL = legR = armL = armR = bob = pitch = 0;
+          }
+          if (sh.phase === 'back' && distance <= step + 0.001) { p.shelter = null; errandArrived = true; }
         }
-        if (sh.phase === 'back' && distance <= step + 0.001) { p.shelter = null; errandArrived = true; }
       }
-      // 胶囊防穿模兜底：移动中的行人与牛畜、动物及其他行人保持平滑净距，绝不穿透躯干或牛首牛角。
-      const canSeparate = p.greetT <= 0 && !sit && !shelteredIdle && !errandArrived &&
+      // 胶囊防穿模兜底：移动中的行人与牛畜、动物、玩家及其他行人保持平滑净距，两轮松弛避免二次挤压穿模。
+      const canSeparate = p.greetT <= 0 && !sit && !shelteredIdle && !errandArrived && !p.indoorDoorTransit &&
         (p.mode === 'road' || p.mode === 'circle' || walkingMove || Boolean(p.delivery && p.delivery.phase !== 'wait') || Boolean(p.shelter && !shelteredIdle));
       if (canSeparate) {
-        const rP = (p.basket ? 0.34 : 0.30) * p.s;
-        for (let src = 0; src < 2; src++) {
-          const arr = src === 0 ? context.animals : context.extraAnimals;
-          if (!arr) continue;
-          for (let j = 0; j < arr.length; j++) {
-            const b = arr[j];
-            if (!b || b.kind === 'bird' || !Number.isFinite(b.x) || !Number.isFinite(b.z)) continue;
-            if (Math.abs(b.x - x) > 3.2 || Math.abs(b.z - z) > 3.2) continue;
-            const cp = readAnimalCapsule(b);
-            capsuleGap(x, z, 0, 0, 0, rP + 0.015, b.x, b.z, b.yaw || 0, cp.rear, cp.front, cp.radius, _gap);
-            if (_gap.overlap <= 1e-4) continue;
-            if (tryDisplacePerson(x, z, _gap.nx * _gap.overlap, _gap.nz * _gap.overlap, context, _sepPos)) {
-              x = _sepPos.x; z = _sepPos.z;
+        const rP = personBodyRadius(p);
+        const rTightP = Math.max(0.29 * p.s, rP - 0.01);
+        for (let sepPass = 0; sepPass < 2; sepPass++) {
+          let sepMoved = false;
+          for (let src = 0; src < 2; src++) {
+            const arr = src === 0 ? context.animals : context.extraAnimals;
+            if (!arr) continue;
+            for (let j = 0; j < arr.length; j++) {
+              const b = arr[j];
+              if (!b || !(Math.abs(b.x - x) <= 3.2 && Math.abs(b.z - z) <= 3.2)) continue;
+              if (!isEntityActive(b, true) || b.kind === 'bird') continue;
+              const cp = readAnimalCapsule(b);
+              capsuleGap(x, z, 0, 0, 0, rP + 0.015, b.x, b.z, b.yaw || 0, cp.rear, cp.front, cp.radius, _gap);
+              if (_gap.overlap <= 1e-4) continue;
+              if (tryDisplacePerson(x, z, _gap.nx * _gap.overlap, _gap.nz * _gap.overlap, context, _sepPos)) {
+                x = _sepPos.x; z = _sepPos.z;
+                sepMoved = true;
+              }
             }
           }
-        }
-        if (!p.delivery) {
-          const rTightP = 0.29 * p.s;
+          if (hasPlayerObstacle(px, pz, p.y, context) && Math.abs(px - x) <= 1.5 && Math.abs(pz - z) <= 1.5) {
+            capsuleGap(x, z, 0, 0, 0, rP, px, pz, 0, 0, 0, PLAYER_ENTITY_RADIUS, _gap);
+            if (_gap.overlap > 1e-4) {
+              if (tryDisplacePerson(x, z, _gap.nx * _gap.overlap, _gap.nz * _gap.overlap, context, _sepPos)) {
+                x = _sepPos.x; z = _sepPos.z;
+                sepMoved = true;
+              }
+            }
+          }
           for (let j = 0; j < n; j++) {
             if (j === i) continue;
             const q = list[j];
-            if (q.x === undefined || q.z === undefined) continue;
+            if (!q || !(Math.abs(q.x - x) <= 1.3 && Math.abs(q.z - z) <= 1.3)) continue;
+            if (!isEntityActive(q, false)) continue;
             if (p.socialGroup !== undefined && p.socialGroup === q.socialGroup) continue;
-            if (Math.abs(q.x - x) > 1.2 || Math.abs(q.z - z) > 1.2) continue;
-            const rTightQ = 0.29 * (q.s || 1);
+            const rTightQ = Math.max(0.29 * (q.s || 1), personBodyRadius(q) - 0.01);
             capsuleGap(x, z, 0, 0, 0, rTightP, q.x, q.z, 0, 0, 0, rTightQ, _gap);
             if (_gap.overlap <= 1e-4) continue;
-            const qAnchored = q.greetT > 0 || q.mode === 'sit' || q.mode === 'talk' || q.mode === 'work' || Boolean(q.shelter && q.shelter.phase === 'out');
+            const qAnchored = q.greetT > 0 || q.pauseT > 0 || lifeClock < q.ackUntil || q.mode === 'sit' || q.mode === 'talk' || q.mode === 'work' || Boolean(q.shelter && q.shelter.phase === 'out');
             const share = (qAnchored || j < i) ? 1.0 : 0.65;
             if (tryDisplacePerson(x, z, _gap.nx * (_gap.overlap * share), _gap.nz * (_gap.overlap * share), context, _sepPos)) {
               x = _sepPos.x; z = _sepPos.z;
+              sepMoved = true;
             }
           }
           const extraActors = context.extraActors;
           if (extraActors) {
             for (let j = 0; j < extraActors.length; j++) {
               const q = extraActors[j];
-              if (!q || !Number.isFinite(q.x) || !Number.isFinite(q.z)) continue;
-              if (Math.abs(q.x - x) > 1.2 || Math.abs(q.z - z) > 1.2) continue;
-              const rTightQ = 0.27 * (q.s || q.scale || 1);
+              if (!q || !(Math.abs(q.x - x) <= 1.3 && Math.abs(q.z - z) <= 1.3)) continue;
+              if (!isEntityActive(q, false) || isAnimalExtra(q)) continue;
+              const rTightQ = Math.max(0.27 * (q.s || q.scale || 1), personBodyRadius(q) - 0.01);
               capsuleGap(x, z, 0, 0, 0, rTightP, q.x, q.z, 0, 0, 0, rTightQ, _gap);
               if (_gap.overlap <= 1e-4) continue;
               if (tryDisplacePerson(x, z, _gap.nx * _gap.overlap, _gap.nz * _gap.overlap, context, _sepPos)) {
                 x = _sepPos.x; z = _sepPos.z;
+                sepMoved = true;
               }
             }
           }
+          if (!sepMoved) break;
         }
         if (hasParamAnchor) {
           p.avoidX = x - paramAnchorX;
@@ -999,29 +1762,53 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
         }
       }
       // 以实际位移推进步态：停下、问候和檐下等待不再原地踏步。
+      let gaitWave = 0;
       if ((p.mode === 'road' || p.mode === 'circle' || walkingMove) && !nightSeated) {
         const distance = p.poseReady ? Math.hypot(x - p.x, z - p.z) : 0;
         const speed = dt > 0 ? distance / dt : 0;
         const nomSpeed = p.speed || 0.75;
         const moving = p.greetT > 0 || paused || lifeClock < p.ackUntil ? 0 : Math.min(1, speed / Math.max(0.1, nomSpeed));
         p.motion += (moving - p.motion) * (1 - Math.exp(-8 * dt));
+        if (moving === 0 && p.motion < 1e-7) p.motion = 0;
         p.gait += Math.min(distance, Math.max(0, dt) * nomSpeed * 2) * (p.role === 'child' ? 6.5 : 5.4) / p.s;
-        const wave = Math.sin(p.gait), reach = (p.role === 'child' ? 0.28 : p.basket ? 0.19 : 0.25) * p.motion;
+        const wave = Math.sin(p.gait);
+        gaitWave = wave;
+        const reach = (p.role === 'child' ? 0.28 : p.basket ? 0.19 : 0.25) * p.motion;
         legL = wave * reach; legR = -legL;
-        footLiftL = Math.max(0, Math.cos(p.gait)) * 0.065 * p.motion;
-        footLiftR = Math.max(0, -Math.cos(p.gait)) * 0.065 * p.motion;
-        const gaitArmL = -wave * (p.role === 'child' ? 0.38 : 0.23) * p.motion;
+        const swingL = Math.max(0, Math.cos(p.gait));
+        const swingR = Math.max(0, -Math.cos(p.gait));
+        footLiftL = swingL * 0.066 * p.motion;
+        footLiftR = swingR * 0.066 * p.motion;
+        kneeFlexL = (swingL * 0.145 + Math.max(0, -wave) * 0.032) * p.motion;
+        kneeFlexR = (swingR * 0.145 + Math.max(0, wave) * 0.032) * p.motion;
+        // 手臂自然滞后于步频 ~0.22 rad，前摆微屈肘、肩胯反向扭转与重心轻移
+        const armWave = Math.sin(p.gait - 0.22);
+        const gaitArmL = -armWave * (p.role === 'child' ? 0.42 : 0.26) * p.motion;
         const gaitArmR = -gaitArmL;
+        const gaitBob = (0.5 - 0.5 * Math.cos(p.gait * 2 - 0.35)) * (p.role === 'child' ? 0.018 : 0.013) * p.motion;
+        const gaitTwist = -wave * (p.role === 'child' ? 0.13 : 0.105) * p.motion;
+        const gaitRoll = Math.cos(p.gait) * (p.role === 'child' ? 0.044 : 0.032) * p.motion;
+        const gaitElbowL = 0.038 + Math.max(0, -armWave) * 0.042 * p.motion;
+        const gaitElbowR = 0.038 + Math.max(0, armWave) * 0.042 * p.motion;
+        const idleBreath = Math.sin(elapsed * 1.45 + p.phase) * 0.006 * (1 - p.motion);
         if (shelteredIdle) {
           armL = armL * (1 - p.motion) + (p.basket ? gaitArmL * 0.25 : gaitArmL);
           armR = armR * (1 - p.motion) + gaitArmR;
-          bob = bob * (1 - p.motion) + Math.sin(p.gait * 2) * 0.009 * p.motion;
+          bob = bob * (1 - p.motion) + gaitBob;
           pitch = pitch * (1 - p.motion) + pitch * p.motion;
+          torsoTwist = torsoTwist * (1 - p.motion) + gaitTwist;
+          torsoRoll = torsoRoll * (1 - p.motion) + gaitRoll;
+          elbowFlexL = elbowFlexL * (1 - p.motion) + (p.basket ? 0.068 : gaitElbowL);
+          elbowFlexR = elbowFlexR * (1 - p.motion) + gaitElbowR;
         } else {
           armL = p.basket ? gaitArmL * 0.25 : gaitArmL;
           armR = gaitArmR - ((p.peerNodEnv || 0) > 0.02 ? 0.26 * p.peerNodEnv : 0);
-          bob = Math.sin(p.gait * 2) * 0.009 * p.motion;
-          pitch *= p.motion;
+          bob = gaitBob + idleBreath;
+          pitch = pitch * p.motion + 0.015 * (1 - p.motion);
+          torsoTwist = gaitTwist;
+          torsoRoll = gaitRoll + Math.sin(elapsed * 0.7 + p.phase) * 0.016 * (1 - p.motion);
+          elbowFlexL = p.basket ? 0.068 : gaitElbowL;
+          elbowFlexR = gaitElbowR + ((p.peerNodEnv || 0) > 0.02 ? 0.038 * p.peerNodEnv : 0);
         }
       }
       if (p.basket) rollL = -0.24; // 提篮手略向外张，让篮沿离开衣摆。
@@ -1053,12 +1840,20 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
         rollR = -0.34;
         if (!p.basket) { armL = -0.64; rollL = 0.34; }
       }
+      if (sit) {
+        kneeFlexL = 0.165;
+        kneeFlexR = 0.165;
+      }
       if (greetK > 0.001) {
         // 秦汉拱手揖礼：双手拢于胸前相抱，微躬颔首致意；童子作欢快小揖。
         yaw = angleLerp(yaw, p.greetYaw, greetK);
         legL *= 1 - greetK;
         legR *= 1 - greetK;
         bob *= 1 - greetK;
+        torsoTwist *= 1 - greetK;
+        torsoRoll *= 1 - greetK;
+        elbowFlexL = elbowFlexL * (1 - greetK) + (p.basket ? 0.068 : 0.088) * greetK;
+        elbowFlexR = elbowFlexR * (1 - greetK) + 0.090 * greetK;
         if (p.role === 'elder') {
           const bow = sit ? 0.22 : 0.28;
           pitch = pitch * (1 - greetK) + bow * greetK;
@@ -1102,88 +1897,158 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
       } else if (p.greetT > 0) {
         headTargetYaw = 0;
         headTargetPitch = p.role === 'elder' ? 0.14 : p.role === 'child' ? 0.10 + Math.sin(elapsed * 5.2 + p.phase) * 0.04 : 0.12;
+        headTargetRoll = 0;
       }
-      const headLerp = 1 - Math.exp(-5.0 * Math.max(0, dt));
+      // 姿态平滑阻尼：行/停/揖礼/劳作/闲话切换丝滑自然，膝屈跟进干脆零滞后
+      const poseLerp = p.poseReady ? (1 - Math.exp(-9.5 * Math.max(0, dt))) : 1;
+      const limbFlexLerp = p.poseReady ? (1 - Math.exp(-18.0 * Math.max(0, dt))) : 1;
+      const headLerp = p.poseReady ? (1 - Math.exp(-5.5 * Math.max(0, dt))) : 1;
       p.headYaw += (headTargetYaw - p.headYaw) * headLerp;
       p.headPitch += (headTargetPitch - p.headPitch) * headLerp;
-      const headYawAbs = yaw + p.headYaw;
-      const headPitchAbs = pitch * 0.45 + p.headPitch;
+      p.headRoll += (headTargetRoll - p.headRoll) * headLerp;
+      p.curPitch += (pitch - p.curPitch) * poseLerp;
+      p.curArmL += (armL - p.curArmL) * poseLerp;
+      p.curArmR += (armR - p.curArmR) * poseLerp;
+      p.curRollL += (rollL - p.curRollL) * poseLerp;
+      p.curRollR += (rollR - p.curRollR) * poseLerp;
+      p.curBob += (bob - p.curBob) * poseLerp;
+      p.curTorsoTwist += (torsoTwist - p.curTorsoTwist) * poseLerp;
+      p.curTorsoRoll += (torsoRoll - p.curTorsoRoll) * poseLerp;
+      p.curKneeL += (kneeFlexL - p.curKneeL) * limbFlexLerp;
+      p.curKneeR += (kneeFlexR - p.curKneeR) * limbFlexLerp;
+      p.curElbowL += (elbowFlexL - p.curElbowL) * limbFlexLerp;
+      p.curElbowR += (elbowFlexR - p.curElbowR) * limbFlexLerp;
+
+      const sPitch = p.curPitch;
+      const sArmL = p.curArmL;
+      const sArmR = p.curArmR;
+      const sRollL = p.curRollL;
+      const sRollR = p.curRollR;
+      const sBob = p.curBob;
+      const torsoYaw = yaw + p.curTorsoTwist;
+      const sTorsoRoll = p.curTorsoRoll;
+      const headYawAbs = yaw + p.curTorsoTwist * 0.45 + p.headYaw;
+      const headPitchAbs = sPitch * 0.45 + p.headPitch;
+      const headRollAbs = -sTorsoRoll * 0.40 + p.headRoll;
       const s = p.s, isElder = p.role === 'elder', isChild = p.role === 'child', isFemale = !!p.female;
-      const bodyWidth = isChild ? 1.10 : isElder ? 1.06 : p.role === 'worker' ? 1.08 : p.basket ? 0.95 : isFemale ? 0.94 : 1;
-      const bodyHeight = isChild ? 0.90 : isElder ? 0.95 : 1;
-      const armScale = s * (isChild ? 0.90 : isElder ? 0.94 : 1);
-      const headScale = s * (isChild ? 1.15 : isElder ? 1.03 : isFemale ? 0.98 : 1);
-      const hasWalkSurface = typeof field.walkSurface === 'function';
-      const groundAt = (gx, gz) => (hasWalkSurface ? field.walkSurface(gx, gz) : field.sample(gx, gz));
-      const gy = groundAt(x, z);
-      const hipY = gy + (sit ? 0.46 : isChild ? 0.68 : 0.748) * s + bob;
-      const centerY = hipY + 0.285 * s * bodyHeight;
-      const hipOff = 0.092 * s * bodyWidth, shOff = 0.188 * s * bodyWidth;
-      const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
-      const axX = cy, axZ = -sy;
-      // 肩与颈从衣身的同一个倾斜坐标系取点，弯腰时不再脱开肩窝。
-      const shoulderY = centerY + cp * 0.150 * s * bodyHeight;
-      const shoulderF = sp * 0.150 * s * bodyHeight;
-      const shoulderX = x + sy * shoulderF, shoulderZ = z + cy * shoulderF;
-      const headY = centerY + cp * 0.420 * s * bodyHeight;
-      const headF = sp * 0.420 * s * bodyHeight;
-      setPart(torsoMesh, i, x, centerY, z, yaw, pitch, s * bodyWidth, s * bodyHeight, s);
-      setPart(trimMesh, i, x, centerY, z, yaw, pitch, s * bodyWidth, s * bodyHeight, s);
-      const head = isElder ? elderMesh : isChild ? childMesh : isFemale ? femaleMesh : headMesh;
-      setPart(head, p.headIndex, x + sy * headF, headY, z + cy * headF, headYawAbs, headPitchAbs, headScale, headScale, headScale);
-      if (p.hatIndex >= 0) setPart(hatMesh, p.hatIndex, x + sy * headF, headY, z + cy * headF, headYawAbs, headPitchAbs, headScale, headScale, headScale);
-      const armPitchL = armL + pitch * 0.3, armPitchR = armR + pitch * 0.3;
-      setPart(armLMesh, i, shoulderX - axX * shOff, shoulderY, shoulderZ - axZ * shOff, yaw, armPitchL, s, armScale, s, rollL - 0.08);
-      setPart(armRMesh, i, shoulderX + axX * shOff, shoulderY, shoulderZ + axZ * shOff, yaw, armPitchR, s, armScale, s, rollR + 0.08);
-      setPart(cuffMesh, i * 2, shoulderX - axX * shOff, shoulderY, shoulderZ - axZ * shOff, yaw, armPitchL, s, armScale, s, rollL - 0.08);
-      setPart(cuffMesh, i * 2 + 1, shoulderX + axX * shOff, shoulderY, shoulderZ + axZ * shOff, yaw, armPitchR, s, armScale, s, rollR + 0.08);
-      handAt(i * 2, shoulderX - axX * shOff, shoulderY, shoulderZ - axZ * shOff, yaw, armPitchL, rollL - 0.08, 0.525 * armScale / s, s);
-      handAt(i * 2 + 1, shoulderX + axX * shOff, shoulderY, shoulderZ + axZ * shOff, yaw, armPitchR, rollR + 0.08, 0.525 * armScale / s, s);
-      for (let side = 0; side < 2; side++) {
-        const sign = side ? 1 : -1;
-        const forward = (sit ? 0.31 : side ? legR : legL) * s;
-        const hx = x + axX * hipOff * sign, hz = z + axZ * hipOff * sign;
-        const fx = hx + sy * forward, fz = hz + cy * forward;
-        const lift = (side ? footLiftR : footLiftL) * s;
-        const gMid = groundAt(fx, fz);
-        const gToe = groundAt(fx + sy * 0.11 * s, fz + cy * 0.11 * s);
-        const gHeel = groundAt(fx - sy * 0.07 * s, fz - cy * 0.07 * s);
-        const slopePitch = Math.max(-0.18, Math.min(0.18, -Math.atan2(gToe - gHeel, 0.18 * s)));
-        const shoePitch = slopePitch - lift * 0.85;
-        const sinSP = Math.sin(shoePitch), cosSP = Math.cos(shoePitch);
-        const reqToe = gToe + 0.11 * s * sinSP;
-        const reqHeel = gHeel - 0.07 * s * sinSP;
-        // 鞋底局部最低点 -0.012，踝口 +0.052；鞋随坡度贴地微仰，腿的末端准确锁合旋转后踝口。
-        const baseG = hasWalkSurface ? Math.max(gMid, reqToe, reqHeel) : gMid;
-        const footY = baseG + (hasWalkSurface ? 0.014 : 0.0135) * s + lift;
-        const ankleFwd = forward - 0.052 * s * sinSP;
-        const ankleY = footY + 0.052 * s * cosSP;
-        const drop = Math.max(0.08 * s, hipY - ankleY);
-        const legPitch = -Math.atan2(ankleFwd, drop);
-        const legLength = Math.hypot(ankleFwd, drop);
-        setPart(side ? legRMesh : legLMesh, i, hx, hipY, hz, yaw, legPitch, s, legLength, s);
-        setPart(shoeMesh, i * 2 + side, fx, footY, fz, yaw, shoePitch, s, s, s);
+      let gy;
+      if (p._gx === x && p._gz === z && Number.isFinite(p._gy)) {
+        gy = p._gy;
+      } else {
+        gy = groundAt(x, z);
+        p._gx = x; p._gz = z; p._gy = gy;
       }
-      if (p.basket) {
-        // 提梁最高点在篮局部 -0.067，直接跟随左手，不再悬在肩旁。
-        handMesh.getMatrixAt(i * 2, _dummy.matrix);
-        const e = _dummy.matrix.elements;
-        setPart(basketMesh, p.bi, e[12], e[13] + 0.067 * s, e[14], yaw, 0, s, s, s);
-      }
-      if (sitBase && p.si !== undefined) {
-        const seatX = sit ? x : (p.homeSpotX ?? x);
-        const seatZ = sit ? z : (p.homeSpotZ ?? z);
-        const seatYaw = sit ? yaw : (p.baseYaw || 0);
-        const stX = seatX - Math.sin(seatYaw) * 0.04 * s;
-        const stZ = seatZ - Math.cos(seatYaw) * 0.04 * s;
-        const stY = groundAt(stX, stZ);
-        setPart(stoolMesh, p.si, stX, stY, stZ, seatYaw, 0, s, s, s);
-        if (stX < stMinX) stMinX = stX; if (stX > stMaxX) stMaxX = stX;
-        if (stY < stMinY) stMinY = stY; if (stY > stMaxY) stMaxY = stY;
-        if (stZ < stMinZ) stMinZ = stZ; if (stZ > stMaxZ) stMaxZ = stZ;
+      const distPlayerSq = hasPlayerPos ? (px - x) * (px - x) + (pz - z) * (pz - z) : 0;
+      const skipVisual = groupHidden || (
+        !needsVisualSync && p.poseReady && hasPlayerPos &&
+        distPlayerSq > 62 * 62 && p.greetT <= 0 && ((visualTick + i) & 1) === 1
+      );
+      let headY = gy + 1.45 * s;
+      if (!skipVisual) {
+        const bodyWidth = isChild ? 1.10 : isElder ? 1.06 : p.role === 'worker' ? 1.08 : p.basket ? 0.95 : isFemale ? 0.94 : 1;
+        const bodyHeight = isChild ? 0.90 : isElder ? 0.95 : 1;
+        const armScale = s * (isChild ? 0.90 : isElder ? 0.94 : 1);
+        const headScale = s * (isChild ? 1.15 : isElder ? 1.03 : isFemale ? 0.98 : 1);
+        const hipY = gy + (sit ? 0.46 : isChild ? 0.68 : 0.748) * s + sBob;
+        const centerY = hipY + 0.285 * s * bodyHeight;
+        const hipOff = 0.092 * s * bodyWidth;
+        const cy = Math.cos(yaw), sy = Math.sin(yaw);
+        const axX = cy, axZ = -sy;
+        // 精确复用衣身变换矩阵提取双肩与颈项锚点，在扭转/侧倾/前俯叠加下肩窝仍严丝合缝零误差。
+        _dummy.position.set(x, centerY, z);
+        _dummy.rotation.set(sPitch, torsoYaw, sTorsoRoll, 'YXZ');
+        _dummy.scale.set(s * bodyWidth, s * bodyHeight, s);
+        _dummy.updateMatrix();
+        _torsoMat.copy(_dummy.matrix);
+        torsoMesh.setMatrixAt(i, _torsoMat);
+        trimMesh.setMatrixAt(i, _torsoMat);
+        _shL.set(-0.188, 0.150, 0).applyMatrix4(_torsoMat);
+        _shR.set(0.188, 0.150, 0).applyMatrix4(_torsoMat);
+        _hdP.set(0, 0.420, 0).applyMatrix4(_torsoMat);
+        headY = _hdP.y;
+        const head = isElder ? elderMesh : isChild ? childMesh : isFemale ? femaleMesh : headMesh;
+        setPart(head, p.headIndex, _hdP.x, _hdP.y, _hdP.z, headYawAbs, headPitchAbs, headScale, headScale, headScale, headRollAbs);
+        if (p.hatIndex >= 0) setPart(hatMesh, p.hatIndex, _hdP.x, _hdP.y, _hdP.z, headYawAbs, headPitchAbs, headScale, headScale, headScale, headRollAbs);
+        const armPitchL = sArmL + sPitch * 0.3, armPitchR = sArmR + sPitch * 0.3;
+        const armRollL = sRollL - 0.08 + sTorsoRoll * 0.35;
+        const armRollR = sRollR + 0.08 + sTorsoRoll * 0.35;
+        setPart(armLMesh, i, _shL.x, _shL.y, _shL.z, torsoYaw, armPitchL, s, armScale, s, armRollL);
+        setPart(armRMesh, i, _shR.x, _shR.y, _shR.z, torsoYaw, armPitchR, s, armScale, s, armRollR);
+        setPart(cuffMesh, i * 2, _shL.x, _shL.y, _shL.z, torsoYaw, armPitchL, s, armScale, s, armRollL);
+        setPart(cuffMesh, i * 2 + 1, _shR.x, _shR.y, _shR.z, torsoYaw, armPitchR, s, armScale, s, armRollR);
+        handAt(i * 2, _shL.x, _shL.y, _shL.z, torsoYaw, armPitchL, armRollL, 0.525 * armScale / s, s);
+        handAt(i * 2 + 1, _shR.x, _shR.y, _shR.z, torsoYaw, armPitchR, armRollR, 0.525 * armScale / s, s);
+
+        // 写入逐实例柔性关节与衣摆风动属性（零新增 draw call）
+        const hemStride = gaitWave * p.motion * (sit ? 0 : 1);
+        const hemSway = Math.sin(elapsed * 1.6 + p.phase) * (0.28 + 0.72 * p.motion);
+        torsoFlex.setXY(i, hemStride, hemSway);
+        trimFlex.setXY(i, hemStride, hemSway);
+        armLFlex.setXY(i, p.curElbowL, -p.curElbowL * 0.28);
+        armRFlex.setXY(i, p.curElbowR, p.curElbowR * 0.28);
+        cuffFlex.setXY(i * 2, p.curElbowL, -p.curElbowL * 0.28);
+        cuffFlex.setXY(i * 2 + 1, p.curElbowR, p.curElbowR * 0.28);
+        legLFlex.setXY(i, p.curKneeL, -p.curKneeL * 0.08);
+        legRFlex.setXY(i, p.curKneeR, p.curKneeR * 0.08);
+
+        const detailedFoot = !hasPlayerPos || distPlayerSq <= 32 * 32;
+        for (let side = 0; side < 2; side++) {
+          const sign = side ? 1 : -1;
+          const forward = (sit ? 0.31 : side ? legR : legL) * s;
+          const hx = x + axX * hipOff * sign, hz = z + axZ * hipOff * sign;
+          const fx = hx + sy * forward, fz = hz + cy * forward;
+          const lift = (side ? footLiftR : footLiftL) * s;
+          let gMid = gy, gToe = gy, gHeel = gy;
+          if (detailedFoot) {
+            gMid = groundAt(fx, fz);
+            gToe = groundAt(fx + sy * 0.11 * s, fz + cy * 0.11 * s);
+            gHeel = groundAt(fx - sy * 0.07 * s, fz - cy * 0.07 * s);
+          }
+          const slopePitch = detailedFoot ? Math.max(-0.18, Math.min(0.18, -Math.atan2(gToe - gHeel, 0.18 * s))) : 0;
+          const swingFootPitch = lift > 0.002 * s ? (side ? -gaitWave : gaitWave) * 0.12 * p.motion : 0;
+          const shoePitch = Math.max(-0.22, Math.min(0.22, slopePitch - lift * 0.85 + swingFootPitch));
+          const sinSP = Math.sin(shoePitch), cosSP = Math.cos(shoePitch);
+          const reqToe = gToe + 0.11 * s * sinSP;
+          const reqHeel = gHeel - 0.07 * s * sinSP;
+          // 鞋底局部最低点 -0.012，踝口 +0.052；鞋随坡度贴地微仰，腿的末端准确锁合旋转后踝口。
+          const baseG = hasWalkSurface ? Math.max(gMid, reqToe, reqHeel) : gMid;
+          const footY = baseG + (hasWalkSurface ? 0.014 : 0.0135) * s + lift;
+          const ankleFwd = forward + 0.052 * s * sinSP;
+          const ankleY = footY + 0.052 * s * cosSP;
+          const drop = Math.max(0.08 * s, hipY - ankleY);
+          const legPitch = -Math.atan2(ankleFwd, drop);
+          const legLength = Math.hypot(ankleFwd, drop);
+          setPart(side ? legRMesh : legLMesh, i, hx, hipY, hz, yaw, legPitch, s, legLength, s);
+          setPart(shoeMesh, i * 2 + side, fx, footY, fz, yaw, shoePitch, s, s, s);
+        }
+        if (p.basket) {
+          // 提梁最高点在篮局部 -0.067，直接跟随左手，不再悬在肩旁。
+          handMesh.getMatrixAt(i * 2, _dummy.matrix);
+          const e = _dummy.matrix.elements;
+          setPart(basketMesh, p.bi, e[12], e[13] + 0.067 * s, e[14], yaw, 0, s, s, s);
+        }
+        if (sitBase && p.si !== undefined) {
+          const sitOutside = sit && !p.indoorHouseId && !p.verandaHouseId;
+          const seatX = sitOutside ? x : (p.homeSpotX ?? x);
+          const seatZ = sitOutside ? z : (p.homeSpotZ ?? z);
+          const seatYaw = sitOutside ? yaw : (p.baseYaw || 0);
+          const stX = seatX - Math.sin(seatYaw) * 0.04 * s;
+          const stZ = seatZ - Math.cos(seatYaw) * 0.04 * s;
+          let stY;
+          if (p._stX === stX && p._stZ === stZ && Number.isFinite(p._stY)) {
+            stY = p._stY;
+          } else {
+            stY = groundAt(stX, stZ);
+            p._stX = stX; p._stZ = stZ; p._stY = stY;
+          }
+          setPart(stoolMesh, p.si, stX, stY, stZ, seatYaw, 0, s, s, s);
+          if (stX < stMinX) stMinX = stX; if (stX > stMaxX) stMaxX = stX;
+          if (stY < stMinY) stMinY = stY; if (stY > stMaxY) stMaxY = stY;
+          if (stZ < stMinZ) stMinZ = stZ; if (stZ > stMaxZ) stMaxZ = stZ;
+        }
       }
       p.poseReady = true;
-      p.x = x; p.z = z; p.yaw = yaw;
+      p.x = x; p.y = gy; p.z = z; p.yaw = yaw;
       if (x < allMinX) allMinX = x; if (x > allMaxX) allMaxX = x;
       if (gy < allMinY) allMinY = gy; if (gy > allMaxY) allMaxY = gy;
       if (z < allMinZ) allMinZ = z; if (z > allMaxZ) allMaxZ = z;
@@ -1251,6 +2116,9 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
       stoolMesh.boundingSphere.center.set((stMinX + stMaxX) * 0.5, (stMinY + stMaxY) * 0.5 + 0.3, (stMinZ + stMaxZ) * 0.5);
       stoolMesh.boundingSphere.radius = Math.hypot(stMaxX - stMinX, stMaxY - stMinY, stMaxZ - stMinZ) * 0.5 + 1.2;
     }
+    initializedPoses = true;
+    if (groupHidden) return;
+    needsVisualSync = false;
     for (const mesh of group.children) {
       if (mesh.count > 0) {
         mesh.instanceMatrix.clearUpdateRanges();
@@ -1258,6 +2126,7 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
         mesh.instanceMatrix.needsUpdate = true;
       }
     }
+    for (let k = 0; k < flexAttrs.length; k++) flexAttrs[k].needsUpdate = true;
   }
   update(0.016, 0);
   return { group, update, greet, count: n, list, setRain(on) { raining = !!on; } };

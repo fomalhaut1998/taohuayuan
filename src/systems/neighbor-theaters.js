@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createCommunityActors } from './community-actors.js';
 import { habitatSurface } from '../world/habitat-details.js';
 import { livingStep, sightClear, capsuleProfile, capsuleGap } from './living-behavior.js';
+import { PLAYER_ENTITY_RADIUS, personBodyRadius, animalCapsuleOf, isEntityActive, isPlayerOnFoot } from './entity-collision.js';
 
 const TAU = Math.PI * 2;
 
@@ -112,10 +113,10 @@ export function createNeighborTheaters(options = {}) {
     const candAz = sharedHouse.doorZ - tz * 0.46;
     const candBx = sharedHouse.doorX + tx * 0.46;
     const candBz = sharedHouse.doorZ + tz * 0.46;
-    const ax = isDryClear(candAx, candAz, 0.14) ? candAx : sharedHouse.doorX - tx * 0.22;
-    const az = isDryClear(candAx, candAz, 0.14) ? candAz : sharedHouse.doorZ - tz * 0.22;
-    const bx = isDryClear(candBx, candBz, 0.14) ? candBx : sharedHouse.doorX + tx * 0.22;
-    const bz = isDryClear(candBx, candBz, 0.14) ? candBz : sharedHouse.doorZ + tz * 0.22;
+    const ax = isDryClear(candAx, candAz, 0.14) ? candAx : (isDryClear(sharedHouse.doorX - tx * 0.38, sharedHouse.doorZ - tz * 0.38, 0.10) ? sharedHouse.doorX - tx * 0.38 : sharedHouse.doorX - tx * 0.28);
+    const az = isDryClear(candAx, candAz, 0.14) ? candAz : (isDryClear(sharedHouse.doorX - tx * 0.38, sharedHouse.doorZ - tz * 0.38, 0.10) ? sharedHouse.doorZ - tz * 0.38 : sharedHouse.doorZ - tz * 0.28);
+    const bx = isDryClear(candBx, candBz, 0.14) ? candBx : (isDryClear(sharedHouse.doorX + tx * 0.38, sharedHouse.doorZ + tz * 0.38, 0.10) ? sharedHouse.doorX + tx * 0.38 : sharedHouse.doorX + tx * 0.28);
+    const bz = isDryClear(candBx, candBz, 0.14) ? candBz : (isDryClear(sharedHouse.doorX + tx * 0.38, sharedHouse.doorZ + tz * 0.38, 0.10) ? sharedHouse.doorZ + tz * 0.38 : sharedHouse.doorZ + tz * 0.28);
     eaveSpotA = { x: ax, y: surface(ax, az), z: az, outYaw };
     eaveSpotB = { x: bx, y: surface(bx, bz), z: bz, outYaw };
   }
@@ -254,55 +255,64 @@ export function createNeighborTheaters(options = {}) {
   const _ntCap = { rear: 0, front: 0, radius: 0.3, mass: 1 };
   const _ntGap = { dist: 0, minDist: 0, gap: 0, overlap: 0, nx: 0, nz: 1, s: 0, t: 0 };
 
-  function minEntityGapAt(actor, tx, tz) {
+  function minEntityGapAt(actor, tx, tz, playerState = null) {
     let minGap = 99;
-    const rA = 0.29 * (actor.s || 1);
+    const rA = personBodyRadius(actor);
     const qhAnimals = qinHanHomestead?.getAnimalObstacles?.();
     if (qhAnimals) {
       for (let i = 0; i < qhAnimals.length; i++) {
         const b = qhAnimals[i];
-        if (!b || !Number.isFinite(b.x) || !Number.isFinite(b.z)) continue;
+        if (!isEntityActive(b, true)) continue;
         if (Math.abs(b.x - tx) > 3.6 || Math.abs(b.z - tz) > 3.6) continue;
-        capsuleGap(tx, tz, 0, 0, 0, rA, b.x, b.z, b.yaw || 0, b.rear || 0, b.front || 0, b.radius || 0.35, _ntGap);
+        const cp = animalCapsuleOf(b, _ntCap);
+        capsuleGap(tx, tz, 0, 0, 0, rA, b.x, b.z, b.yaw || 0, cp.rear, cp.front, cp.radius, _ntGap);
         if (_ntGap.gap < minGap) minGap = _ntGap.gap;
       }
     }
     if (livingObstacles) {
-      const animals = livingObstacles.animals;
-      if (animals) {
-        for (let i = 0; i < animals.length; i++) {
-          const b = animals[i];
-          if (!b || b.kind === 'bird' || !Number.isFinite(b.x) || !Number.isFinite(b.z)) continue;
+      for (let src = 0; src < 2; src++) {
+        const arr = src === 0 ? livingObstacles.animals : livingObstacles.extraAnimals;
+        if (!arr) continue;
+        for (let i = 0; i < arr.length; i++) {
+          const b = arr[i];
+          if (!isEntityActive(b, true) || b.kind === 'bird') continue;
           if (Math.abs(b.x - tx) > 3.6 || Math.abs(b.z - tz) > 3.6) continue;
-          const rB = b.capRadius !== undefined ? b.capRadius : capsuleProfile(b.kind, b.scale, _ntCap).radius;
-          const rearB = b.capRear !== undefined ? b.capRear : _ntCap.rear;
-          const frontB = b.capFront !== undefined ? b.capFront : _ntCap.front;
-          capsuleGap(tx, tz, 0, 0, 0, rA, b.x, b.z, b.yaw || 0, rearB, frontB, rB, _ntGap);
+          const cp = animalCapsuleOf(b, _ntCap);
+          capsuleGap(tx, tz, 0, 0, 0, rA, b.x, b.z, b.yaw || 0, cp.rear, cp.front, cp.radius, _ntGap);
           if (_ntGap.gap < minGap) minGap = _ntGap.gap;
         }
       }
-      const people = livingObstacles.people;
-      if (people) {
-        for (let i = 0; i < people.length; i++) {
-          const p = people[i];
-          if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.z)) continue;
+      for (let src = 0; src < 2; src++) {
+        const groupList = src === 0 ? livingObstacles.people : livingObstacles.extraActors;
+        if (!groupList) continue;
+        for (let i = 0; i < groupList.length; i++) {
+          const p = groupList[i];
+          if (!isEntityActive(p, false) || p === actor || p.id === actor.id) continue;
+          if (src === 1 && (p.kind === 'buffalo' || p.kind === 'ox' || p.kind === 'deer' || p.kind === 'goat')) continue;
           if (Math.abs(p.x - tx) > 2.2 || Math.abs(p.z - tz) > 2.2) continue;
-          const rP = 0.28 * (p.s || 1);
+          const rP = personBodyRadius(p);
           capsuleGap(tx, tz, 0, 0, 0, rA, p.x, p.z, 0, 0, 0, rP, _ntGap);
           if (_ntGap.gap < minGap) minGap = _ntGap.gap;
         }
       }
     }
+    if (isPlayerOnFoot(playerState) && Math.abs(playerState.x - tx) <= 2.4 && Math.abs(playerState.z - tz) <= 2.4) {
+      const yOk = !Number.isFinite(playerState.y) || !Number.isFinite(actor.y) || (playerState.y < actor.y + 1.65 && playerState.y + 1.72 > actor.y + 0.08);
+      if (yOk) {
+        capsuleGap(tx, tz, 0, 0, 0, rA, playerState.x, playerState.z, 0, 0, 0, PLAYER_ENTITY_RADIUS, _ntGap);
+        if (_ntGap.gap < minGap) minGap = _ntGap.gap;
+      }
+    }
     for (let i = 0; i < actors.length; i++) {
       const peer = actors[i];
       if (!peer || peer === actor || !Number.isFinite(peer.x) || !Number.isFinite(peer.z)) continue;
-      const d = Math.hypot(peer.x - tx, peer.z - tz) - 0.54;
+      const d = Math.hypot(peer.x - tx, peer.z - tz) - (rA + personBodyRadius(peer));
       if (d < minGap) minGap = d;
     }
     return minGap;
   }
 
-  function moveToward(actor, gx, gz, maxSpeed, step) {
+  function moveToward(actor, gx, gz, maxSpeed, step, playerState = null) {
     const dx = gx - actor.x;
     const dz = gz - actor.z;
     const dist = Math.hypot(dx, dz);
@@ -324,10 +334,10 @@ export function createNeighborTheaters(options = {}) {
     let nx = actor.x + ux * move;
     let nz = actor.z + uz * move;
     let chosenYaw = Math.atan2(dx, dz);
-    const curGap = minEntityGapAt(actor, actor.x, actor.z);
-    const nextGap = minEntityGapAt(actor, nx, nz);
+    const curGap = minEntityGapAt(actor, actor.x, actor.z, playerState);
+    const nextGap = minEntityGapAt(actor, nx, nz, playerState);
     const entityCrowded = nextGap < 0.26 && nextGap < curGap - 1e-4;
-    // Steer smoothly around house walls, pond edges, cattle or villagers when walking across the village
+    // Steer smoothly around house walls, pond edges, cattle, villagers or player when walking across the village
     if ((dist > 0.55 && !isDryClear(nx, nz, 0.14)) || entityCrowded) {
       let bestScore = -999;
       let found = false;
@@ -338,7 +348,7 @@ export function createNeighborTheaters(options = {}) {
         const cx = actor.x + rx * move;
         const cz = actor.z + rz * move;
         if (!isDryClear(cx, cz, 0.14)) continue;
-        const cGap = minEntityGapAt(actor, cx, cz);
+        const cGap = minEntityGapAt(actor, cx, cz, playerState);
         if (cGap < 0.02 && cGap < curGap) continue;
         const score = Math.min(0.6, cGap) * 2.2 + ca * 0.55;
         if (score > bestScore) {
@@ -355,26 +365,32 @@ export function createNeighborTheaters(options = {}) {
         nz = actor.z;
       }
     }
-    // Soft separation if cattle walked directly into a transiting/herding actor
+    // Soft separation if cattle or player walked directly into a transiting/herding actor
     if (dist > 0.06) {
-      const rA = 0.30 * (actor.s || 1);
+      const rA = personBodyRadius(actor);
       const qhAnimals = qinHanHomestead?.getAnimalObstacles?.();
-      for (let src = 0; src < 2; src++) {
-        const arr = src === 0 ? qhAnimals : livingObstacles?.animals;
+      for (let src = 0; src < 3; src++) {
+        const arr = src === 0 ? qhAnimals : (src === 1 ? livingObstacles?.animals : livingObstacles?.extraAnimals);
         if (!arr) continue;
         for (let i = 0; i < arr.length; i++) {
           const b = arr[i];
-          if (!b || b.kind === 'bird' || !Number.isFinite(b.x) || !Number.isFinite(b.z)) continue;
+          if (!isEntityActive(b, true) || b.kind === 'bird') continue;
           if (Math.abs(b.x - nx) > 3.2 || Math.abs(b.z - nz) > 3.2) continue;
-          const rB = b.capRadius !== undefined ? b.capRadius : (b.radius !== undefined ? b.radius : capsuleProfile(b.kind, b.scale, _ntCap).radius);
-          const rearB = b.capRear !== undefined ? b.capRear : (b.rear || 0);
-          const frontB = b.capFront !== undefined ? b.capFront : (b.front || 0);
-          capsuleGap(nx, nz, 0, 0, 0, rA + 0.02, b.x, b.z, b.yaw || 0, rearB, frontB, rB, _ntGap);
+          const cp = animalCapsuleOf(b, _ntCap);
+          capsuleGap(nx, nz, 0, 0, 0, rA + 0.02, b.x, b.z, b.yaw || 0, cp.rear, cp.front, cp.radius, _ntGap);
           if (_ntGap.overlap > 1e-4) {
             const sx = nx + _ntGap.nx * _ntGap.overlap;
             const sz = nz + _ntGap.nz * _ntGap.overlap;
             if (isDryClear(sx, sz, 0.14)) { nx = sx; nz = sz; }
           }
+        }
+      }
+      if (isPlayerOnFoot(playerState) && Math.abs(playerState.x - nx) <= 1.6 && Math.abs(playerState.z - nz) <= 1.6) {
+        capsuleGap(nx, nz, 0, 0, 0, rA + 0.02, playerState.x, playerState.z, 0, 0, 0, PLAYER_ENTITY_RADIUS, _ntGap);
+        if (_ntGap.overlap > 1e-4) {
+          const sx = nx + _ntGap.nx * _ntGap.overlap;
+          const sz = nz + _ntGap.nz * _ntGap.overlap;
+          if (isDryClear(sx, sz, 0.14)) { nx = sx; nz = sz; }
         }
       }
     }
@@ -499,8 +515,8 @@ export function createNeighborTheaters(options = {}) {
 
     // Smooth root travel (brisk rain-hurry trot when scurrying to shelter, paused while greeting player)
     const speed = theaterState === 'rain-eave-chat' ? 3.2 : 1.35;
-    const mvA = aWell.greetUntil > simTime ? { moving: false, travelYaw: aWell.yaw } : moveToward(aWell, goalA.x, goalA.z, speed, step);
-    const mvB = aHerd.greetUntil > simTime ? { moving: false, travelYaw: aHerd.yaw } : moveToward(aHerd, goalB.x, goalB.z, speed, step);
+    const mvA = aWell.greetUntil > simTime ? { moving: false, travelYaw: aWell.yaw } : moveToward(aWell, goalA.x, goalA.z, speed, step, playerState);
+    const mvB = aHerd.greetUntil > simTime ? { moving: false, travelYaw: aHerd.yaw } : moveToward(aHerd, goalB.x, goalB.z, speed, step, playerState);
 
     for (let i = 0; i < 6; i++) hideProp(i);
     wellBucketHeight = 0;

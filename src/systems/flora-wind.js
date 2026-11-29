@@ -455,6 +455,8 @@ export function createFloraWind({ flora, village, scatter, leisureGrove, hinterl
     });
   }
 
+  const liveAppearance = typeof sky?.getAppearanceState === 'function' ? sky.getAppearanceState() : null;
+
   function syncWindVector() {
     let dx = 0.848;
     let dz = 0.530;
@@ -493,17 +495,53 @@ export function createFloraWind({ flora, village, scatter, leisureGrove, hinterl
       const rawRain = Number.isFinite(directRain) ? directRain : Number(app?.rainIntensity);
       if (Number.isFinite(rawRain)) rain = Math.max(0, Math.min(1, rawRain));
 
-      const sd = sky.sunDir;
-      if (Array.isArray(sd) && sd.length >= 3 && sd.every(Number.isFinite)) {
-        sharedSunDir.value.set(sd[0], sd[1], sd[2]);
-        if (sharedSunDir.value.lengthSq() > 1e-6) sharedSunDir.value.normalize();
-        else sharedSunDir.value.copy(SUN_PRESETS[timeId]);
-      } else if (sd && Number.isFinite(sd.x) && Number.isFinite(sd.y) && Number.isFinite(sd.z)) {
-        sharedSunDir.value.set(sd.x, sd.y, sd.z);
-        if (sharedSunDir.value.lengthSq() > 1e-6) sharedSunDir.value.normalize();
-        else sharedSunDir.value.copy(SUN_PRESETS[timeId]);
+      const hasLiveWeights = Boolean(
+        liveAppearance &&
+        Number.isFinite(liveAppearance.day) &&
+        Number.isFinite(liveAppearance.dawn) &&
+        Number.isFinite(liveAppearance.dusk) &&
+        Number.isFinite(liveAppearance.night)
+      );
+
+      if (hasLiveWeights && liveAppearance.sunDir?.isVector3 && liveAppearance.sunDir.lengthSq() > 1e-6) {
+        sharedSunDir.value.copy(liveAppearance.sunDir).normalize();
       } else {
-        sharedSunDir.value.copy(SUN_PRESETS[timeId]);
+        const sd = sky.sunDir;
+        if (Array.isArray(sd) && sd.length >= 3 && sd.every(Number.isFinite)) {
+          sharedSunDir.value.set(sd[0], sd[1], sd[2]);
+          if (sharedSunDir.value.lengthSq() > 1e-6) sharedSunDir.value.normalize();
+          else sharedSunDir.value.copy(SUN_PRESETS[timeId]);
+        } else if (sd && Number.isFinite(sd.x) && Number.isFinite(sd.y) && Number.isFinite(sd.z)) {
+          sharedSunDir.value.set(sd.x, sd.y, sd.z);
+          if (sharedSunDir.value.lengthSq() > 1e-6) sharedSunDir.value.normalize();
+          else sharedSunDir.value.copy(SUN_PRESETS[timeId]);
+        } else {
+          sharedSunDir.value.copy(SUN_PRESETS[timeId]);
+        }
+      }
+
+      sharedWindVec.value.set(dx * gain, dz * gain);
+      if (hasLiveWeights) {
+        const wDay = liveAppearance.day;
+        const wDawn = liveAppearance.dawn;
+        const wDusk = liveAppearance.dusk;
+        const wNight = liveAppearance.night;
+        const cDay = TRANS_COLOR_PRESETS.day;
+        const cDawn = TRANS_COLOR_PRESETS.dawn;
+        const cDusk = TRANS_COLOR_PRESETS.dusk;
+        const cNight = TRANS_COLOR_PRESETS.night;
+        sharedTransColor.value.setRGB(
+          cDay.r * wDay + cDawn.r * wDawn + cDusk.r * wDusk + cNight.r * wNight,
+          cDay.g * wDay + cDawn.g * wDawn + cDusk.g * wDusk + cNight.g * wNight,
+          cDay.b * wDay + cDawn.b * wDawn + cDusk.b * wDusk + cNight.b * wNight
+        );
+        const baseAmt =
+          TRANS_AMT_PRESETS.day * wDay +
+          TRANS_AMT_PRESETS.dawn * wDawn +
+          TRANS_AMT_PRESETS.dusk * wDusk +
+          TRANS_AMT_PRESETS.night * wNight;
+        sharedTransAmt.value = baseAmt * (1 - rain * 0.65);
+        return;
       }
     } else {
       sharedSunDir.value.copy(SUN_PRESETS.day);

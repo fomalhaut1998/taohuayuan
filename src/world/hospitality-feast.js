@@ -191,6 +191,7 @@ export function createHospitalityFeast(options = {}) {
   const jarFl = surface(x + 0.95, z + 0.46);
   baker.beam([x + 0.95, jarFl, z + 0.46], [x + 0.95, jarFl + 0.34, z + 0.46], 0.18, P.jar, 0.12, 8);
   baker.beam([x + 0.95, jarFl + 0.34, z + 0.46], [x + 0.95, jarFl + 0.42, z + 0.46], 0.10, P.matTrim, 0.11, 8);
+  addCollider(x + 0.95, z + 0.46, 0.20, 0.20, jarFl, jarFl + 0.44, 'feast-jar');
 
   // Sculpted Qin-Han spouted ceramic wine ewer (长嘴执壶) with arched loop handle & domed stopper
   baker.beam(pt(0.28, topY, 0.20), pt(0.28, topY + 0.055, 0.20), 0.068, P.jar, 0.098, 8);

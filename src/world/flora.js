@@ -879,6 +879,7 @@ export function createFlora(cfg, field, distanceToRiver, curve, spawn, nearFn) {
   for (let v = 0; v < farVariants; v++) farBuckets.push([]);
   for (let i = 0; i < far.length; i++) farBuckets[i % farVariants].push(far[i]);
   // 所有变体共用一份材质，省一次 shader 编译
+  const blockers = [];
   const farMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   const isc = farCfg.instanceScale || [0.85, 1.2];
   const tint = farCfg.instanceTint ?? 0.08;
@@ -895,6 +896,7 @@ export function createFlora(cfg, field, distanceToRiver, curve, spawn, nearFn) {
       dummy.scale.set(sc, sc * (0.92 + rand() * 0.2), sc);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
+      blockers.push({ x: s[0], z: s[2], hw: 0.22 * sc, hd: 0.22 * sc, rot: 0, minY: s[1] - 0.15, maxY: s[1] + 2.4 * sc, source: 'flora-peach' });
       // 逐棵只做极轻的明度扰动，色相层次交给顶点色
       const b2 = 1 + (rand() - 0.5) * tint;
       mesh.setColorAt(i, color.setRGB(b2, b2, b2));
@@ -927,6 +929,7 @@ export function createFlora(cfg, field, distanceToRiver, curve, spawn, nearFn) {
       dummy.scale.set(sc, sc * (0.95 + rand() * 0.15), sc);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
+      blockers.push({ x: s[0], z: s[2], hw: 0.24 * sc, hd: 0.24 * sc, rot: 0, minY: s[1] - 0.15, maxY: s[1] + 2.5 * sc, source: 'flora-peach' });
       // 只做明度微调，色相还交给顶点色
       const b = 0.9 + rand() * 0.2;
       mesh.setColorAt(i, color.setRGB(b, b, b));
@@ -937,5 +940,5 @@ export function createFlora(cfg, field, distanceToRiver, curve, spawn, nearFn) {
     group.add(mesh);
   }
 
-  return { group: group, count: spots.length, nearCount: near.length, spots: spots, nearSpots: near };
+  return { group: group, count: spots.length, nearCount: near.length, spots: spots, nearSpots: near, blockers: blockers };
 }

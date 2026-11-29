@@ -410,7 +410,9 @@ export function createTwilightWater(mesh, sky, options = {}) {
     // line and lets shore silhouettes stand up in clear daylight. Dawn keeps a
     // partial wash; dusk/night keep their legacy pigment exactly.
     const noon = inkWater.noon ?? {};
-    const dayBase = sky?.timeId === 'day' ? 1 : sky?.timeId === 'dawn' ? 0.35 : 0;
+    const dayBase = (live && Number.isFinite(live.day) && Number.isFinite(live.dawn))
+      ? (live.day + live.dawn * 0.35)
+      : (sky?.timeId === 'day' ? 1 : sky?.timeId === 'dawn' ? 0.35 : 0);
     const day = unit(dayBase * (1 - rain * 0.7));
     uniforms.uInkDayWeight.value = day;
     uniforms.uInkReflParams.value.set(

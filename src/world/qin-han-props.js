@@ -360,6 +360,7 @@ export function buildQinHanStatic(options) {
         baker.beam([sx, sy - 0.04, sz], [sx, sy + 0.40, sz], 0.20, P.bark, 0.18, 5);
         blk([sx + 0.06 * c, sy + 0.58, sz - 0.06 * s], [0.04, 0.36, 0.04], P.wood, m.rot || 0);
         blk([sx + 0.03 * c, sy + 0.44, sz - 0.03 * s], [0.11, 0.08, 0.032], P.iron, (m.rot || 0) + 0.35);
+        addBlocker(sx, sz, 0.22, 0.22, m.rot || 0, sy - 0.1, sy + 0.44, 'chopping-stump');
         addTarget('chopping-axe', sx, sy + 0.55, sz, 5.5);
       }
       anchors.woodpiles.push({
@@ -392,6 +393,7 @@ export function buildQinHanStatic(options) {
       const pg = surface(pBase[0], pBase[2]);
       revolved([pBase[0], pg - 0.02, pBase[2]], [[0.14, 0], [0.11, 0.11]], P.stone, 4, wyaw + 0.4, false, true);
       rod([pBase[0], pg + 0.06, pBase[2]], [pBase[0], wy + h, pBase[2]], 0.052, P.bark, 0.046, 5);
+      addBlocker(pBase[0], pBase[2], 0.12, 0.12, wyaw, pg - 0.1, wy + h, 'weaving-post');
       // 檐角斜撑
       rod(wp(px, h - 0.42, pz), wp(px - Math.sign(px) * 0.40, h - 0.02, pz), 0.028, P.darkWood, 0.026, 3);
     }
@@ -474,6 +476,8 @@ export function buildQinHanStatic(options) {
     disc([rMid[0], basinG + 0.11, rMid[2]], 0.21, P.indigo, 6, wyaw);
 
     addBlocker(wx, wz, 1.05, 0.85, wyaw, wy - 0.3, wy + 2.1, 'weaving-loom');
+    addBlocker(vatC[0], vatC[2], 0.42, 0.42, wyaw, vatG - 0.1, vatG + 0.62, 'indigo-vat');
+    addBlocker(rMid[0], rMid[2], 0.96, 0.22, wyaw, basinG - 0.1, wy + 1.50, 'dye-rack');
     addTarget('oblique-loom', wx, wy + 0.85, wz, 5.5);
     addTarget('indigo-vat', vatC[0], vatG + 0.65, vatC[2], 5.5);
 
@@ -615,7 +619,9 @@ export function buildQinHanStatic(options) {
       rod(eMid, e1, 0.013, P.redClay, 0.012, 3);
     }
 
-    addBlocker(px, pz, 1.05, 0.95, pyaw, py - 0.3, py + 1.8, 'clay-kiln');
+    const tblC = pp(-0.40, 0, 1.08);
+    addBlocker(kilnBase[0], kilnBase[2], 1.12, 1.12, pyaw, py - 0.2, py + 1.85, 'clay-kiln');
+    addBlocker(tblC[0], tblC[2], 1.02, 0.28, pyaw, py - 0.1, py + 0.59, 'pottery-table');
     addTarget('clay-li-dou', douC[0], douC[1] + 0.2, douC[2], 5.5);
     anchors.pottery = { x: px, y: py, z: pz };
   }
@@ -640,6 +646,7 @@ export function buildQinHanStatic(options) {
         const pg = surface(pBase[0], pBase[2]);
         revolved([pBase[0], pg - 0.02, pBase[2]], [[0.12, 0], [0.10, 0.09]], P.stone, 4, hyaw + 0.4, false, true);
         rod([pBase[0], pg + 0.05, pBase[2]], [pBase[0], hy + 1.88, pBase[2]], 0.050, P.bark, 0.044, 5);
+        addBlocker(pBase[0], pBase[2], 0.12, 0.12, hyaw, pg - 0.1, hy + 1.9, 'field-hut-post');
       }
       // 顶部四方围枋 + 四角斜撑 + 后背低矮竹靠栏
       rod(hp(-1.02, 1.84, -0.88), hp(1.02, 1.84, -0.88), 0.040, P.darkWood, 0.040, 4);
@@ -688,7 +695,7 @@ export function buildQinHanStatic(options) {
       rod(plp(-0.34, 0.30, 0.58), plp(0, 0.37, 0.60), 0.028, P.wood, 0.032, 4);
       rod(plp(0, 0.37, 0.60), plp(0.34, 0.30, 0.58), 0.032, P.wood, 0.028, 4);
 
-      addBlocker(hx, hz, 0.15, 0.15, hyaw, hy - 0.3, hy + 2.2, 'field-hut-post-core');
+      addBlocker(plBase[0], plBase[2], 0.34, 0.62, hyaw + 0.5, plY - 0.1, plY + 0.36, 'wooden-plow');
       addTarget('field-hut', hx, hy + 0.9, hz, 5.5);
       addTarget('wooden-plow', plBase[0], plY + 0.4, plBase[2], 5.5);
 
@@ -804,6 +811,9 @@ export function buildQinHanStatic(options) {
       const fp = tp(0.24, 0.265, -0.18);
       revolved(fp, [[0.075, 0], [0.125, 0.08], [0.115, 0.15], [0.068, 0.185], [0.082, 0.205]], P.grayClay, 6, rot);
       rod([fp[0] - 0.06, fp[1] + 0.21, fp[2] - 0.04], [fp[0] + 0.16, fp[1] + 0.22, fp[2] + 0.10], 0.010, P.bambooOld, 0.008, 3);
+      const tbl = tp(0, 0, -0.18);
+      addBlocker(fx, fz, 0.54, 0.54, 0, fy - 0.1, fy + 0.30, 'hearth-ring');
+      addBlocker(tbl[0], tbl[2], 0.41, 0.25, rot, tbl[1] - 0.1, tbl[1] + 0.27, 'hearth-table');
       addTarget('clay-fou', fp[0], fp[1] + 0.18, fp[2], 5.5);
 
       anchors.hearth = { x: fx, y: fy, z: fz };

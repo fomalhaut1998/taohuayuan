@@ -4,6 +4,7 @@ export const MODAL_BODY_CLASSES = Object.freeze([
   'scroll-studio-open',
   'traveler-guide-open',
   'quest-open',
+  'settings-open',
   'ink-epilogue-open'
 ]);
 
@@ -12,6 +13,7 @@ const MODAL_DIALOG_IDS = Object.freeze([
   'scroll-dialog',
   'traveler-guide',
   'quest-dialog',
+  'settings-dialog',
   'field-guide'
 ]);
 
@@ -19,7 +21,8 @@ const CLASS_TO_DIALOG_ID = Object.freeze({
   'field-guide-open': 'field-guide',
   'scroll-studio-open': 'scroll-dialog',
   'traveler-guide-open': 'traveler-guide',
-  'quest-open': 'quest-dialog'
+  'quest-open': 'quest-dialog',
+  'settings-open': 'settings-dialog'
 });
 
 const EDITABLE_SELECTOR = 'input, textarea, select, [contenteditable="true"], [contenteditable=""]';
@@ -119,6 +122,7 @@ export function isModalBusy(doc, opts = {}) {
     if (!ignored?.has('scroll-studio-open') && runtime.scrollStudio?.isOpen?.()) return true;
     if (!ignored?.has('traveler-guide-open') && runtime.travelerGuide?.isGuideOpen?.()) return true;
     if (!ignored?.has('quest-open') && runtime.questSystem?.isOpen?.()) return true;
+    if (!ignored?.has('settings-open') && runtime.settings?.isOpen?.()) return true;
     if (includeCruise && !ignored?.has('cruise-active') && runtime.travelerGuide?.cruiseActive) return true;
   }
 

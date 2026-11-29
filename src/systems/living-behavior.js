@@ -120,7 +120,16 @@ export function capsuleProfile(kind, scale, out = _profileOut) {
     out.rear = -0.36 * k; out.front = 0.54 * k; out.radius = 0.45 * k; out.mass = 12;
   } else if (kind === 'dog') {
     const k = scale || 1;
-    out.rear = -0.14 * k; out.front = 0.26 * k; out.radius = 0.25 * k; out.mass = 1.8;
+    out.rear = -0.14 * k; out.front = 0.30 * k; out.radius = 0.25 * k; out.mass = 1.8;
+  } else if (kind === 'goat') {
+    const k = scale || 1;
+    out.rear = -0.14 * k; out.front = 0.28 * k; out.radius = 0.24 * k; out.mass = 2.4;
+  } else if (kind === 'deer') {
+    const k = scale || 1;
+    out.rear = -0.20 * k; out.front = 0.36 * k; out.radius = 0.32 * k; out.mass = 4.2;
+  } else if (kind === 'rooster') {
+    const k = scale || 1;
+    out.rear = -0.08 * k; out.front = 0.12 * k; out.radius = 0.26 * k; out.mass = 1.1;
   } else if (kind === 'henBrood') {
     const k = scale || 1;
     out.rear = -0.36 * k; out.front = 0.08 * k; out.radius = 0.36 * k; out.mass = 1.4;

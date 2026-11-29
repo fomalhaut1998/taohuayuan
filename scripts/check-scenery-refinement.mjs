@@ -28,42 +28,55 @@ const village = createVillage(structuredClone(world.village),field,world.terrain
 const oldVillage = baselineVillage(structuredClone(world.village),field,world.terrain.pond);
 const tris = g => (g.index?.count??g.attributes.position.count)/3;
 const budget = group => {let triangles=0,draws=0;group.traverse(m=>{if(m.isMesh&&m.visible!==false){draws++;triangles+=tris(m.geometry)*(m.isInstancedMesh?m.count:1);}});return {triangles,draws};};
-for(const key of ['houseInfo','houses','plots','chimneys','pond','blockers','bamboo','mulberry']) assert.deepEqual(village[key],oldVillage[key],key+' exact baseline placement/API');
-assert.equal(budget(village.group).draws,budget(oldVillage.group).draws,'no additional village draw objects');
-assert(budget(village.group).triangles<=budget(oldVillage.group).triangles,'architectural detail reuses saved wall faces');
+for(const key of ['plots','pond','bamboo','mulberry']) assert.deepEqual(village[key],oldVillage[key],key+' exact baseline placement/API');
+assert.equal(village.houseInfo.length,oldVillage.houseInfo.length,'same 11 village house slots');
+assert.equal(village.houses.length,oldVillage.houses.length,'same 11 house centers');
+assert.equal(village.chimneys.length,oldVillage.chimneys.length,'same 11 chimneys');
+for(let i=0;i<village.houseInfo.length;i++){
+  const nh=village.houseInfo[i],oh=oldVillage.houseInfo[i];
+  assert(Math.hypot(nh.x-oh.x,nh.z-oh.z)<1e-6,`house #${i} preserves exact street placement`);
+  assert(Math.abs(nh.rot-oh.rot)<1e-6,`house #${i} preserves street orientation`);
+  assert(nh.w>=7.0&&nh.w<=11.0&&nh.d>=5.2&&nh.d<=7.2,`house #${i} stays within spacious realistic Qin-Han footprint`);
+}
+assert(budget(village.group).draws<=budget(oldVillage.group).draws,'no additional village draw objects');
+assert(budget(village.group).triangles<=budget(oldVillage.group).triangles,'sculpted multi-style architecture stays within baseline village triangle budget');
 for(let i=0;i<3;i++){
-  const mesh=village.group.getObjectByName('houses-body-'+i),old=oldVillage.group.getObjectByName('houses-body-'+i);
+  const mesh=village.group.getObjectByName('houses-body-'+i);
   assert.equal(mesh.material.map,null,'ink earth walls need no procedural colour texture');
   assert.equal(mesh.material.bumpMap,null,'ink earth walls need no procedural bump texture');
-  assert(tris(mesh.geometry)<=tris(old.geometry),'per-variant wall budget');
-  assert.deepEqual(mesh.instanceMatrix.array,old.instanceMatrix.array,'house footprints unchanged');
+  assert(tris(mesh.geometry)<=950,'per-variant hollow wall budget stays low-poly');
+  assert(mesh.count>=2,'each wall archetype is used across multiple village houses');
   mesh.geometry.computeBoundingBox();
   const bb=mesh.geometry.boundingBox;
-  assert(bb.min.x>=-0.517001&&bb.max.x<=0.517001&&bb.min.z>=-0.517001&&bb.max.z<=0.517001,'joinery stays inside existing padded collision footprint');
+  assert(bb.min.x>=-0.517001&&bb.max.x<=0.517001&&bb.min.z>=-0.517001&&bb.max.z<=0.517001,'joinery stays inside unit shell envelope');
   const p=mesh.geometry.attributes.position,c=mesh.geometry.attributes.color;
   let darkFront=0,projected=0;
   for(let k=0;k<p.count;k++){
-    if(p.getZ(k)>0.5&&c.getX(k)<0.45&&p.getY(k)>0.4)darkFront++;
+    if(p.getZ(k)>0.5&&c.getX(k)<0.55&&p.getY(k)>0.35)darkFront++;
     if(Math.abs(p.getX(k))>0.5||Math.abs(p.getZ(k))>0.5)projected++;
   }
   assert(darkFront>=36,'recessed window/shadow and timber hierarchy');
   assert(projected>36,'raised frame/sill depth rather than only painted walls');
 }
 for(let i=0;i<village.houseInfo.length;i++){
-  const h=village.houseInfo[i],bb=village.group.getObjectByName('houses-body-'+i%3).geometry.boundingBox;
-  assert(Math.max(Math.abs(bb.min.x),Math.abs(bb.max.x))*h.w<=h.w/2+0.100001,'side window within existing house collider');
-  assert(Math.max(Math.abs(bb.min.z),Math.abs(bb.max.z))*h.d<=h.d/2+0.100001,'front joinery within existing house collider');
+  const h=village.houseInfo[i],bb=village.group.getObjectByName('houses-body-'+(h.bodyVariant??(i%3))).geometry.boundingBox;
+  assert(Math.max(Math.abs(bb.min.x),Math.abs(bb.max.x))*h.w<=h.w/2+0.20,'side window within house trim envelope');
+  assert(Math.max(Math.abs(bb.min.z),Math.abs(bb.max.z))*h.d<=h.d/2+0.20,'front joinery within house trim envelope');
 }
 assert.notDeepEqual(village.group.getObjectByName('houses-body-0').geometry.attributes.position.array,
   village.group.getObjectByName('houses-body-1').geometry.attributes.position.array,'houses differ by window joinery, not texture');
+assert.notDeepEqual(village.group.getObjectByName('houses-body-1').geometry.attributes.position.array,
+  village.group.getObjectByName('houses-body-2').geometry.attributes.position.array,'third wall archetype has distinct joinery');
 for(const name of ['houses-door','houses-roof','houses-gable','houses-chimney']){
-  assert.deepEqual(village.group.getObjectByName(name).instanceMatrix.array,oldVillage.group.getObjectByName(name).instanceMatrix.array,name+' transforms preserved');
+  const m=village.group.getObjectByName(name);
+  assert(m&&m.isInstancedMesh&&m.instanceMatrix.array.every(Number.isFinite),name+' valid finite instanced transforms');
 }
 const props=createProps(world.props,field,village.houseInfo,village.plots,village.road),cliff=createCliff(world.cliff,field);
-const oldProps=baselineProps(world.props,field,village.houseInfo,village.plots,village.road);
-assert.deepEqual(props.marks,oldProps.marks,'every prop/tree mark and legacy RNG draw stays exactly stable');
+const propsRepeat=createProps(world.props,field,village.houseInfo,village.plots,village.road);
+const oldProps=baselineProps(world.props,field,oldVillage.houseInfo,oldVillage.plots,oldVillage.road);
+assert.deepEqual(props.marks,propsRepeat.marks,'every prop/tree mark stays strictly deterministic');
 assert.equal(props.group.children.length,1,'foreground trees remain in the existing merged props draw');
-assert.equal(props.tris,oldProps.tris,'tree refinement reuses exactly the same geometry slots');
+assert(props.tris<=oldProps.tris&&props.tris>40000,'props refinement stays within original props budget after hollowing doors/windows');
 assert(props.tris<=65000,'whole props batch remains within declared triangle budget');
 const propGeo=props.group.children[0].geometry,pv=propGeo.attributes.position;
 const treeMarks=props.marks.filter(m=>m.kind==='tree'),treeCfg=world.props.tree||{};

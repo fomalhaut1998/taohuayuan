@@ -322,6 +322,11 @@ try {
     assert.ok(touchSrc.includes(hiddenSel), `touch-controls.js hides ${hiddenSel} under ui-hidden`);
   }
   assert.ok(/body\.touch-active\.ui-hidden\s+#touch-stick\s*\{[^}]*opacity:\s*0\.[45]/s.test(touchSrc), 'touch-controls.js dims #touch-stick slightly when resting under ui-hidden');
+  assert.ok(touchSrc.includes('body.touch-active.talk-replies-open #talk'), 'touch-controls.js docks interactive #talk at the bottom during mobile dialogue');
+  assert.ok(touchSrc.includes('body.touch-active.talk-replies-open #quest-tracker'), 'touch-controls.js tucks #quest-tracker and #minimap during portrait mobile dialogue');
+  assert.ok(touchSrc.includes('body.touch-active #view .view__fly-key'), 'touch-controls.js hides keyboard shortcut keycap inside #view-fly');
+  assert.ok(/@media\s*\(max-width:\s*600px\)\s*\{[\s\S]*?#talk-line\s*\{[^}]*calc\(12\.5px/s.test(styleCss), 'style.css scales down #talk-line typography on mobile viewports');
+  assert.ok(styleCss.includes('.talk-close'), 'style.css styles #talk-close dismiss control');
 
   // 2. Player analog touch speed, touch sprint, clickable #view, pointer-lock bypass on coarse
   const env = makeMockEnv({ coarse: true, width: 390, height: 844 });
@@ -352,7 +357,7 @@ try {
   assert.equal(pointerLockRequested, 0, 'touch-active skips canvas.requestPointerLock');
 
   // Tapping #view toggles third/first person, but ignores #view-fly child
-  assert.equal(player.state.view, 'third', 'defaults to third-person view');
+  assert.equal(player.state.view, 'third', 'defaults to third-person view per Brief §5');
   assert.equal(viewNameEl.textContent, '第三人称', 'view label defaults to 第三人称');
   assert.equal(viewEl.classList.contains('view--third'), true, '#view carries view--third class by default');
   viewEl.dispatch('click');
@@ -644,6 +649,44 @@ try {
   assert.ok(tc.getStats().stick.z > 0.5, 'stick stays active after multi-touch #prompt tap');
   stickZone.dispatch('touchend', { changedTouches: [{ identifier: 40, clientX: 60, clientY: 625 }] });
   player.clearInput();
+
+  // 7B. Interactive dialogue toggles body.talk-replies-open, exposes #talk-close dismiss button, and resets held stick
+  const talkEl = env.doc.getElementById('talk');
+  let dirClosed = 0;
+  interaction.setDialogueDirector({
+    isOpenFor: () => false,
+    getPromptHint: () => null,
+    beginOrAdvance: (t) => ({
+      key: t.key,
+      who: '问讯村人（田老哥）',
+      meta: '夏木阴阴 · 芒种 · 午初 · 晴空朗润',
+      line: '真是奇事！山外竟还寻得到溪头桃林吗？',
+      replies: [
+        { index: 0, label: '问山中先世避乱之事' },
+        { index: 1, label: '赞这鸡黍饮食与谷中风物' }
+      ],
+      hasMore: true
+    }),
+    getActiveSession: () => null,
+    chooseReply: () => null,
+    close() { dirClosed++; }
+  });
+  interaction.update(5, 10, cam);
+  stickZone.dispatch('touchstart', { changedTouches: [{ identifier: 42, clientX: 60, clientY: 660 }] });
+  stickZone.dispatch('touchmove', { changedTouches: [{ identifier: 42, clientX: 60, clientY: 625 }] });
+  assert.ok(tc.getStats().stick.z > 0.5, 'stick held before opening interactive dialogue');
+  promptEl.dispatch('click');
+  assert.equal(talkEl.classList.contains('has-replies'), true, 'interactive villager dialogue adds has-replies');
+  assert.equal(env.body.classList.contains('talk-replies-open'), true, 'interactive villager dialogue sets body.talk-replies-open');
+  tc.update(0.2);
+  assert.equal(tc.getStats().stick.z, 0, 'entering interactive dialogue resets held touch stick');
+  const talkCloseBtn = env.doc.getElementById('talk-close');
+  assert.ok(talkCloseBtn && talkCloseBtn.hidden === false, '#talk-close is visible during interactive dialogue');
+  talkCloseBtn.dispatch('click');
+  assert.equal(talkEl.classList.contains('show'), false, 'clicking #talk-close hides #talk');
+  assert.equal(env.body.classList.contains('talk-replies-open'), false, 'clicking #talk-close clears body.talk-replies-open');
+  assert.equal(dirClosed >= 1, true, 'clicking #talk-close notifies dialogue director');
+  interaction.setDialogueDirector(null);
 
   const discovery = createDiscovery({
     world,

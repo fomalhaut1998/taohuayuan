@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { isSkyAppearanceMaterial } from '../systems/scene-appearance.js';
 
-const STATIC_ROOTS = new Set(['flora', 'scatter', 'village', 'hinterland', 'cliff', 'fallen-petals', 'exterior-exploration', 'habitat-details', 'pond-life', 'waterworks', 'leisure-grove', 'valley-borderlands', 'qianmo-paths', 'outer-wilds', 'deep-hollows']);
+const STATIC_ROOTS = new Set(['flora', 'scatter', 'village', 'house-interiors', 'hinterland', 'cliff', 'fallen-petals', 'exterior-exploration', 'habitat-details', 'pond-life', 'waterworks', 'leisure-grove', 'valley-borderlands', 'qianmo-paths', 'outer-wilds', 'deep-hollows']);
 const managedSources = new WeakSet();
 // Only audited, fully baked, opaque single-material batches; never arbitrary meshes.
-const STATIC_MESH_NAME = /^(terrain|ground-patch|houses-tiles|village-props|village-scenes-(solid|botanical|ground)|village-life-(solid|botanical|ground)|exterior-exploration-(solid|botanical|ground)|habitat-details-(solid|botanical|ground)|pond-life-(surface|underwater|shore)|waterworks-(static|water|stone-v-weir|mortar-grain|axle-frames)|leisure-grove-(solid|foliage)|valley-borderlands-(solid|ground|water)|qianmo-paths-(ground|solid)|qin-han-static|qin-han-completion-static|easter-eggs-static|outer-wilds-static|outer-wilds-exterior-static|deep-hollows-static|wuling-outskirts-(ext|int)-(solid|foliage)|seasonal-road-(ext-)?(spring|summer|autumn|winter)|phenology-(spring|summer|autumn)-vignette)$/;
+const STATIC_MESH_NAME = /^(terrain|ground-patch|houses-tiles|house-interiors-static|village-props|village-scenes-(solid|botanical|ground)|village-life-(solid|botanical|ground)|exterior-exploration-(solid|botanical|ground)|habitat-details-(solid|botanical|ground)|pond-life-(surface|underwater|shore)|waterworks-(static|water|stone-v-weir|mortar-grain|axle-frames)|leisure-grove-(solid|foliage)|valley-borderlands-(solid|ground|water)|qianmo-paths-(ground|solid)|qin-han-static|qin-han-completion-static|easter-eggs-static|outer-wilds-static|outer-wilds-exterior-static|deep-hollows-static|wuling-outskirts-(ext|int)-(solid|foliage)|seasonal-road-(ext-)?(spring|summer|autumn|winter)|phenology-(spring|summer|autumn)-vignette)$/;
 const DYNAMIC_NAME = /^(people|person|fauna|fish|boats?|petals|rain|interaction|mysteries|player)(-|$)/;
 
 /**
@@ -51,10 +51,34 @@ export function optimizeStaticVisibility(scene, options = {}) {
   const getMaxDistance = typeof options.getMaxDistance === 'function' ? options.getMaxDistance : null;
   const getLod = typeof options.getLod === 'function' ? options.getLod : null;
   const cliffPortal = options.cliffPortal || null;
+  const cullSchedule = options.cullSchedule || null;
+  const useGuardBand = Boolean(cullSchedule && Number(cullSchedule.guardPos) > 0);
+  const guardPos = useGuardBand ? Math.max(0.25, Number(cullSchedule.guardPos) || 1.45) : 0;
+  const guardAngle = useGuardBand ? Math.max(0.01, Number(cullSchedule.guardAngle) || 0.068) : 0;
+  const guardCohorts = useGuardBand ? Math.max(1, Math.min(8, Math.floor(Number(cullSchedule.cohorts) || 4))) : 1;
+  const hardPosSq = (guardPos * 0.90) * (guardPos * 0.90);
+  const softPosSq = (guardPos * 0.25) * (guardPos * 0.25);
+  const tunnelGuardPos = Math.min(guardPos, 0.72);
+  const tunnelHardPosSq = (tunnelGuardPos * 0.86) * (tunnelGuardPos * 0.86);
+  const tunnelSoftPosSq = (tunnelGuardPos * 0.26) * (tunnelGuardPos * 0.26);
+  const cosHard = Math.cos(guardAngle * 0.90);
+  const cosSoft = Math.cos(guardAngle * 0.28);
+  const hardFovDiff = guardAngle * 0.85;
+  const softFovDiff = guardAngle * 0.25;
+  let scheduleTick = 0;
+  let camFx = 0, camFy = 0, camFz = -1;
+  let camUx = 0, camUy = 1, camUz = 0;
+  let camP0 = 0, camP5 = 0, camHalfFovY = 0, camAspect = 1;
   if (!Number.isFinite(cellSize) || cellSize <= 0) throw new RangeError('Visibility cell size must be finite and positive');
   if (!Number.isFinite(margin) || margin < 0) throw new RangeError('Visibility margin must be finite and nonnegative');
   let cullCamX = 0, cullCamY = 0, cullCamZ = 0, cullMaxDistSq = Infinity;
   let cullPortalMode = 0, cullPortalCx = 0, cullPortalCz = 0, cullPortalRInSq = 0, cullPortalROutSq = 0, cullPortalFlankZ = 0;
+  let cullPortalUx = 0, cullPortalUz = 1, cullPortalSlitDotU = 0;
+  let cullTunnelHideExt = false, prevTunnelHideExt = false;
+  let portalOuterHidden = false, portalTunnelExtHidden = false;
+  let wLx = 0, wLz = 0, wLd = 0, wLox = 0, wLoz = 2;
+  let wRx = 0, wRz = 0, wRd = 0, wRox = 0, wRoz = 2;
+  let wSmaxX = 0, wSmaxZ = 2, wSminX = 0, wSminZ = 2;
   let p0x = 0, p0y = 0, p0z = 0, p0w = 0, p0ox = 0, p0oy = 1, p0oz = 2;
   let p1x = 0, p1y = 0, p1z = 0, p1w = 0, p1ox = 0, p1oy = 1, p1oz = 2;
   let p2x = 0, p2y = 0, p2z = 0, p2w = 0, p2ox = 0, p2oy = 1, p2oz = 2;
@@ -63,7 +87,9 @@ export function optimizeStaticVisibility(scene, options = {}) {
   let p5x = 0, p5y = 0, p5z = 0, p5w = 0, p5ox = 0, p5oy = 1, p5oz = 2;
   const hiddenMaterial = new THREE.MeshBasicMaterial({ visible: false });
   const frustum = new THREE.Frustum();
+  const guardFrustum = new THREE.Frustum();
   const projection = new THREE.Matrix4();
+  const guardProjection = new THREE.Matrix4();
   const instance = new THREE.Matrix4();
   const combined = new THREE.Matrix4();
   const localBox = new THREE.Box3();
@@ -152,6 +178,12 @@ export function optimizeStaticVisibility(scene, options = {}) {
         proxy: new THREE.InstancedMesh(source.geometry, source.material, capacity)
       } : createPages(source);
       entry.extraMargin = options.extraMargin ? (Number(options.extraMargin(source)) || 0) : 0;
+      entry.cullValid = false;
+      entry.cullX = 0; entry.cullY = 0; entry.cullZ = 0;
+      entry.cullFx = 0; entry.cullFy = 0; entry.cullFz = -1;
+      entry.cullUx = 0; entry.cullUy = 1; entry.cullUz = 0;
+      entry.cullP0 = 0; entry.cullP5 = 0; entry.cullHalfFovY = 0; entry.cullAspect = 1;
+      entry.cullPortal = 999; entry.cullTunnelExt = false;
       let keepHorizon = source.name === 'terrain';
       for (let p = source; p && !keepHorizon; p = p.parent) if (p.name === 'cliff') keepHorizon = true;
       entry.keepHorizon = keepHorizon;
@@ -317,6 +349,7 @@ export function optimizeStaticVisibility(scene, options = {}) {
 
   function chunkPortalAcceptsAll(cb) {
     if (cullPortalMode === 0 || cb[1] >= 24) return true;
+    if (cullPortalMode === 2) return false;
     if (cullPortalMode < 0) {
       if (cb[5] <= cullPortalFlankZ + 8) return true;
       const adx0 = cullPortalCx - cb[0], adx1 = cullPortalCx - cb[3];
@@ -355,15 +388,26 @@ export function optimizeStaticVisibility(scene, options = {}) {
     if (cullPortalMode !== 0) {
       const maxY = bounds[offset + 4];
       if (maxY < 24) {
-        const minX = bounds[offset], minZ = bounds[offset + 2], maxX = bounds[offset + 3], maxZ = bounds[offset + 5];
-        if (cullPortalMode < 0) {
-          const rdx = cullPortalCx < minX ? minX - cullPortalCx : (cullPortalCx > maxX ? cullPortalCx - maxX : 0);
-          const rdz = cullPortalCz < minZ ? minZ - cullPortalCz : (cullPortalCz > maxZ ? cullPortalCz - maxZ : 0);
-          if (rdx * rdx + rdz * rdz > cullPortalROutSq && minZ > cullPortalFlankZ + 8) return false;
+        if (cullPortalMode === 2) {
+          const sMax = bounds[offset + wSmaxX] * cullPortalUx + bounds[offset + wSmaxZ] * cullPortalUz - cullPortalSlitDotU;
+          if (sMax < -22.5) {
+            if (wLx * bounds[offset + wLox] + wLz * bounds[offset + wLoz] < wLd) return false;
+            if (wRx * bounds[offset + wRox] + wRz * bounds[offset + wRoz] < wRd) return false;
+          } else if (cullTunnelHideExt) {
+            const sMin = bounds[offset + wSminX] * cullPortalUx + bounds[offset + wSminZ] * cullPortalUz - cullPortalSlitDotU;
+            if (sMin > 14.5) return false;
+          }
         } else {
-          const maxRx = Math.max(Math.abs(minX - cullPortalCx), Math.abs(maxX - cullPortalCx));
-          const maxRz = Math.max(Math.abs(minZ - cullPortalCz), Math.abs(maxZ - cullPortalCz));
-          if (maxRx * maxRx + maxRz * maxRz < cullPortalRInSq || maxZ < cullPortalFlankZ - 12) return false;
+          const minX = bounds[offset], minZ = bounds[offset + 2], maxX = bounds[offset + 3], maxZ = bounds[offset + 5];
+          if (cullPortalMode < 0) {
+            const rdx = cullPortalCx < minX ? minX - cullPortalCx : (cullPortalCx > maxX ? cullPortalCx - maxX : 0);
+            const rdz = cullPortalCz < minZ ? minZ - cullPortalCz : (cullPortalCz > maxZ ? cullPortalCz - maxZ : 0);
+            if (rdx * rdx + rdz * rdz > cullPortalROutSq && minZ > cullPortalFlankZ + 8) return false;
+          } else {
+            const maxRx = Math.max(Math.abs(minX - cullPortalCx), Math.abs(maxX - cullPortalCx));
+            const maxRz = Math.max(Math.abs(minZ - cullPortalCz), Math.abs(maxZ - cullPortalCz));
+            if (maxRx * maxRx + maxRz * maxRz < cullPortalRInSq || maxZ < cullPortalFlankZ - 12) return false;
+          }
         }
       }
     }
@@ -399,7 +443,9 @@ export function optimizeStaticVisibility(scene, options = {}) {
       entry.world.copy(source.matrixWorld);
     }
     if (!entry.prevPages || entry.prevPages.length !== entry.pages.length) entry.prevPages = new Uint8Array(entry.pages.length);
-    let visible = 0, changed = false;
+    const prevVisible = (positionChanged || worldChanged || entry.visiblePages < 0) ? 0 : entry.visiblePages;
+    let visible = 0;
+    let firstChanged = (positionChanged || worldChanged || entry.visiblePages < 0) ? 0 : Infinity;
     const chunks = entry.chunks;
     const b = entry.bounds;
     const prevPages = entry.prevPages;
@@ -445,7 +491,9 @@ export function optimizeStaticVisibility(scene, options = {}) {
           for (let k = 0; k < items.length; k++) {
             const idx = items[k];
             prevPages[idx] = 1;
-            if (entry.indices[visible] !== idx) changed = true;
+            if (visible >= prevVisible || entry.indices[visible] !== idx) {
+              if (visible < firstChanged) firstChanged = visible;
+            }
             entry.indices[visible++] = idx;
           }
         } else {
@@ -460,7 +508,9 @@ export function optimizeStaticVisibility(scene, options = {}) {
             }
             prevPages[idx] = 1;
             any = true;
-            if (entry.indices[visible] !== idx) changed = true;
+            if (visible >= prevVisible || entry.indices[visible] !== idx) {
+              if (visible < firstChanged) firstChanged = visible;
+            }
             entry.indices[visible++] = idx;
           }
           chunk.wasActive = any;
@@ -472,30 +522,79 @@ export function optimizeStaticVisibility(scene, options = {}) {
         const lim = prevPages[i] ? entry.keepDistSq : entry.maxDistSq;
         if (!intersectsBounds(b, offset) || !passesExtraCulling(b, offset, entry.keepHorizon, lim)) { prevPages[i] = 0; continue; }
         prevPages[i] = 1;
-        if (entry.indices[visible] !== i) changed = true;
+        if (visible >= prevVisible || entry.indices[visible] !== i) {
+          if (visible < firstChanged) firstChanged = visible;
+        }
         entry.indices[visible++] = i;
       }
     }
-    if (visible !== entry.visiblePages) changed = true;
-    if (changed) {
-      let offset = 0;
-      const index = entry.proxy.geometry.index;
-      for (let i = 0; i < visible; i++) {
-        const indices = entry.pages[entry.indices[i]].indices;
-        index.array.set(indices, offset); offset += indices.length;
+    const listChanged = firstChanged < visible || visible !== entry.visiblePages;
+    if (listChanged) {
+      let startOffset = 0;
+      const copyStart = firstChanged < visible ? firstChanged : visible;
+      for (let i = 0; i < copyStart; i++) {
+        startOffset += entry.pages[entry.indices[i]].indices.length;
       }
-      if (offset > 0) {
-        index.clearUpdateRanges();
-        index.addUpdateRange(0, offset);
-        index.needsUpdate = true;
+      let offset = startOffset;
+      if (copyStart < visible) {
+        const index = entry.proxy.geometry.index;
+        for (let i = copyStart; i < visible; i++) {
+          const indices = entry.pages[entry.indices[i]].indices;
+          index.array.set(indices, offset); offset += indices.length;
+        }
+        if (offset > startOffset) {
+          index.clearUpdateRanges();
+          index.addUpdateRange(startOffset, offset - startOffset);
+          index.needsUpdate = true;
+        }
       }
       entry.proxy.geometry.setDrawRange(0, offset);
       entry.indexCount = offset;
     }
     entry.visiblePages = visible;
+    stampEntryCull(entry);
     stats.visiblePages += visible;
     stats.trianglesBefore += entry.capacity / 3;
     stats.trianglesAfter += entry.indexCount / 3;
+  }
+
+  function isEntryFresh(entry, e, camUnchanged) {
+    if (camUnchanged) return true;
+    if (!useGuardBand || !entry.cullValid) return false;
+    if (entry.cullAspect !== camAspect) return false;
+    const portalChanged = entry.cullPortal !== cullPortalMode || entry.cullTunnelExt !== cullTunnelHideExt;
+    if (portalChanged) {
+      const smoothTunnelExit = entry.cullPortal === 2 && (cullPortalMode === 0 || cullPortalMode === -1) && entry.cullTunnelExt === cullTunnelHideExt;
+      if (!smoothTunnelExit) return false;
+      return (e % guardCohorts) !== (scheduleTick % guardCohorts);
+    }
+    const fovDiff = Math.abs(camHalfFovY - entry.cullHalfFovY);
+    if (fovDiff > hardFovDiff) return false;
+    const dx = cullCamX - entry.cullX;
+    const dy = cullCamY - entry.cullY;
+    const dz = cullCamZ - entry.cullZ;
+    const d2 = dx * dx + dy * dy + dz * dz;
+    const dotF = camFx * entry.cullFx + camFy * entry.cullFy + camFz * entry.cullFz;
+    const dotU = camUx * entry.cullUx + camUy * entry.cullUy + camUz * entry.cullUz;
+    const hPosSq = cullPortalMode === 2 ? tunnelHardPosSq : hardPosSq;
+    if (d2 > hPosSq || dotF < cosHard || dotU < cosHard) return false;
+    const sPosSq = cullPortalMode === 2 ? tunnelSoftPosSq : softPosSq;
+    if ((e % guardCohorts) === (scheduleTick % guardCohorts) && (d2 > sPosSq || dotF < cosSoft || dotU < cosSoft || fovDiff > softFovDiff)) {
+      return false;
+    }
+    return true;
+  }
+
+  function stampEntryCull(entry) {
+    entry.cullValid = true;
+    entry.cullX = cullCamX; entry.cullY = cullCamY; entry.cullZ = cullCamZ;
+    entry.cullFx = camFx; entry.cullFy = camFy; entry.cullFz = camFz;
+    entry.cullUx = camUx; entry.cullUy = camUy; entry.cullUz = camUz;
+    entry.cullP0 = camP0; entry.cullP5 = camP5;
+    entry.cullHalfFovY = camHalfFovY;
+    entry.cullAspect = camAspect;
+    entry.cullPortal = cullPortalMode;
+    entry.cullTunnelExt = cullTunnelHideExt;
   }
 
   function update(camera) {
@@ -503,36 +602,161 @@ export function optimizeStaticVisibility(scene, options = {}) {
     if (rendering) throw new Error('Static visibility does not support nested rendering');
     // Main world uses one perspective camera. Leave XR/array cameras untouched.
     if (!camera || camera.isArrayCamera || (!camera.isPerspectiveCamera && !camera.isOrthographicCamera)) return false;
-    scene.updateMatrixWorld(true);
+    scene.updateMatrixWorld(false);
     camera.updateWorldMatrix(true, false);
     projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     const camElements = camera.matrixWorld.elements;
     cullCamX = camElements[12]; cullCamY = camElements[13]; cullCamZ = camElements[14];
+    camFx = -camElements[8]; camFy = -camElements[9]; camFz = -camElements[10];
+    camUx = camElements[4]; camUy = camElements[5]; camUz = camElements[6];
+    const pm = camera.projectionMatrix.elements;
+    camP0 = pm[0]; camP5 = pm[5];
+    const absP5Now = Math.max(1e-4, Math.abs(camP5));
+    const absP0Now = Math.max(1e-4, Math.abs(camP0));
+    camHalfFovY = Math.atan(1 / absP5Now);
+    camAspect = Math.round((absP5Now / absP0Now) * 10000) / 10000;
     const maxDist = getMaxDistance ? Number(getMaxDistance(camera)) : Infinity;
     cullMaxDistSq = Number.isFinite(maxDist) && maxDist > 0 ? maxDist * maxDist : Infinity;
     cullPortalMode = 0;
+    cullTunnelHideExt = false;
     if (cliffPortal && cullCamY < 18) {
-      const slitDist = Math.hypot(cullCamX - cliffPortal.slit.x, cullCamZ - cliffPortal.slit.z);
+      const slitX = cliffPortal.slit.x;
+      const slitZ = cliffPortal.slit.z;
+      const slitDist = Math.hypot(cullCamX - slitX, cullCamZ - slitZ);
+      cullPortalCx = cliffPortal.center[0]; cullPortalCz = cliffPortal.center[1];
+      const camR = Math.hypot(cullCamX - cullPortalCx, cullCamZ - cullPortalCz);
+      const radius = cliffPortal.radius;
+      const arcFrom = Number.isFinite(cliffPortal.arcFrom) ? cliffPortal.arcFrom : 0.55;
+      cullPortalFlankZ = Number.isFinite(cliffPortal.flankZ) ? cliffPortal.flankZ : (cullPortalCz + Math.sin(arcFrom) * radius);
       if (slitDist > 26) {
-        cullPortalCx = cliffPortal.center[0]; cullPortalCz = cliffPortal.center[1];
-        const camR = Math.hypot(cullCamX - cullPortalCx, cullCamZ - cullPortalCz);
-        const radius = cliffPortal.radius;
-        const arcFrom = Number.isFinite(cliffPortal.arcFrom) ? cliffPortal.arcFrom : 0.55;
-        cullPortalFlankZ = Number.isFinite(cliffPortal.flankZ) ? cliffPortal.flankZ : (cullPortalCz + Math.sin(arcFrom) * radius);
-        if (camR < radius - 22 || cullCamZ < cullPortalFlankZ - 14) {
+        if (camR < radius - 14 || cullCamZ < cullPortalFlankZ - 14) {
           cullPortalMode = -1;
-          cullPortalROutSq = (radius + 20) * (radius + 20);
+          cullPortalROutSq = (radius + 14) * (radius + 14);
+          portalOuterHidden = false;
+          portalTunnelExtHidden = true;
         } else if (camR > radius + 22 && cullCamZ > cullPortalFlankZ + 12) {
           cullPortalMode = 1;
           const rIn = Math.max(0, radius - 20);
           cullPortalRInSq = rIn * rIn;
+          portalOuterHidden = true;
+          portalTunnelExtHidden = false;
+        } else {
+          portalOuterHidden = false;
+          portalTunnelExtHidden = false;
+        }
+      } else if (Number.isFinite(cliffPortal.slit?.angle)) {
+        const ang = cliffPortal.slit.angle;
+        const ux = Math.cos(ang);
+        const uz = Math.sin(ang);
+        const tx = -uz;
+        const tz = ux;
+        const sCam = (cullCamX - slitX) * ux + (cullCamZ - slitZ) * uz;
+        const latCam = (cullCamX - slitX) * tx + (cullCamZ - slitZ) * tz;
+        const slitGround = Number.isFinite(cliffPortal.slit.ground) ? cliffPortal.slit.ground : 2.0;
+        if (cullCamY < slitGround + 7.5) {
+          const outerThresh = portalOuterHidden ? 8.0 : 10.0;
+          if (camR > radius + 4 && cullCamZ > cullPortalFlankZ + 12 && sCam > outerThresh) {
+            portalOuterHidden = true;
+            portalTunnelExtHidden = false;
+            cullPortalMode = 1;
+            const rIn = Math.max(0, radius - 20);
+            cullPortalRInSq = rIn * rIn;
+          } else {
+            portalOuterHidden = false;
+            const fwdX = -camElements[8];
+            const fwdZ = -camElements[10];
+            const lookOutDot = fwdX * ux + fwdZ * uz;
+            const extSThresh = portalTunnelExtHidden ? 10.5 : 9.5;
+            const extDotThresh = portalTunnelExtHidden ? 0.15 : 0.05;
+            portalTunnelExtHidden =
+              (sCam < extSThresh && Math.abs(latCam) < 4.5 && lookOutDot < extDotThresh) ||
+              (sCam < -23.5 && lookOutDot < extDotThresh);
+            cullTunnelHideExt = portalTunnelExtHidden;
+
+            if (sCam <= 10.5 && sCam >= -23.6 && Math.abs(latCam) < 4.5) {
+              const sEval = useGuardBand ? Math.max(-24.4, sCam - 0.45) : sCam;
+              const ds1 = sEval - (-24.8);
+              let mMin = (-2.55 - latCam) / ds1;
+              let mMax = (3.10 - latCam) / ds1;
+              if (sEval > -20.2) {
+                const ds1b = sEval - (-21.0);
+                const a1b = (-1.18 - latCam) / ds1b;
+                const b1b = (2.28 - latCam) / ds1b;
+                if (a1b > mMin) mMin = a1b;
+                if (b1b < mMax) mMax = b1b;
+              }
+              if (sEval > -16.0) {
+                const ds2 = sEval - (-17.0);
+                const a2 = (-0.64 - latCam) / ds2;
+                const b2 = (2.08 - latCam) / ds2;
+                if (a2 > mMin) mMin = a2;
+                if (b2 < mMax) mMax = b2;
+              }
+              if (sEval > -10.5) {
+                const ds2b = sEval - (-11.5);
+                const a2b = (-0.84 - latCam) / ds2b;
+                const b2b = (1.80 - latCam) / ds2b;
+                if (a2b > mMin) mMin = a2b;
+                if (b2b < mMax) mMax = b2b;
+              }
+              if (sEval > -5.5) {
+                const ds3 = sEval - (-6.5);
+                const a3 = (-1.28 - latCam) / ds3;
+                const b3 = (1.32 - latCam) / ds3;
+                if (a3 > mMin) mMin = a3;
+                if (b3 < mMax) mMax = b3;
+              }
+              if (mMin >= mMax) {
+                const mid = (mMin + mMax) * 0.5;
+                mMin = mid - 0.08;
+                mMax = mid + 0.08;
+              }
+              mMin -= 0.022;
+              mMax += 0.022;
+              if (mMax - mMin < 5.0) {
+                cullPortalMode = 2;
+                cullPortalUx = ux;
+                cullPortalUz = uz;
+                cullPortalSlitDotU = slitX * ux + slitZ * uz;
+                wSmaxX = ux >= 0 ? 3 : 0;
+                wSmaxZ = uz >= 0 ? 5 : 2;
+                wSminX = ux >= 0 ? 0 : 3;
+                wSminZ = uz >= 0 ? 2 : 5;
+                wLx = tx + mMin * ux;
+                wLz = tz + mMin * uz;
+                const wPadL = useGuardBand ? tunnelGuardPos * Math.hypot(wLx, wLz) : 0;
+                wLd = wLx * cullCamX + wLz * cullCamZ - wPadL;
+                wLox = wLx >= 0 ? 3 : 0;
+                wLoz = wLz >= 0 ? 5 : 2;
+                wRx = -tx - mMax * ux;
+                wRz = -tz - mMax * uz;
+                const wPadR = useGuardBand ? tunnelGuardPos * Math.hypot(wRx, wRz) : 0;
+                wRd = wRx * cullCamX + wRz * cullCamZ - wPadR;
+                wRox = wRx >= 0 ? 3 : 0;
+                wRoz = wRz >= 0 ? 5 : 2;
+              } else if (cullTunnelHideExt) {
+                cullPortalMode = -1;
+                cullPortalROutSq = (radius + 14) * (radius + 14);
+              }
+            } else if (cullTunnelHideExt) {
+              cullPortalMode = -1;
+              cullPortalROutSq = (radius + 14) * (radius + 14);
+            }
+          }
+        } else {
+          portalOuterHidden = false;
+          portalTunnelExtHidden = false;
         }
       }
+    } else {
+      portalOuterHidden = false;
+      portalTunnelExtHidden = false;
     }
     const pe = projection.elements;
     let camUnchanged = hasCache &&
       cullCamX === prevCamX && cullCamY === prevCamY && cullCamZ === prevCamZ &&
       cullMaxDistSq === prevMaxDistSq && cullPortalMode === prevPortalMode &&
+      cullTunnelHideExt === prevTunnelHideExt &&
       (cullPortalMode === 0 || (
         cullPortalCx === prevPortalCx && cullPortalCz === prevPortalCz &&
         cullPortalRInSq === prevPortalRInSq && cullPortalROutSq === prevPortalROutSq &&
@@ -544,16 +768,37 @@ export function optimizeStaticVisibility(scene, options = {}) {
       }
     }
     if (!camUnchanged) {
+      scheduleTick++;
       for (let i = 0; i < 16; i++) prevProj[i] = pe[i];
       prevCamX = cullCamX; prevCamY = cullCamY; prevCamZ = cullCamZ;
       prevMaxDistSq = cullMaxDistSq;
       prevPortalMode = cullPortalMode;
+      prevTunnelHideExt = cullTunnelHideExt;
       prevPortalCx = cullPortalCx; prevPortalCz = cullPortalCz;
       prevPortalRInSq = cullPortalRInSq; prevPortalROutSq = cullPortalROutSq;
       prevPortalFlankZ = cullPortalFlankZ;
       hasCache = true;
       frustum.setFromProjectionMatrix(projection, camera.coordinateSystem);
-      const planes = frustum.planes;
+      let planes = frustum.planes;
+      if (useGuardBand && camera.isPerspectiveCamera) {
+        const absP5 = Math.max(1e-4, Math.abs(camP5));
+        const absP0 = Math.max(1e-4, Math.abs(camP0));
+        const aspect = absP5 / absP0;
+        const halfY = Math.atan(1 / absP5);
+        const halfX = Math.atan(Math.tan(halfY) * aspect);
+        const tanYFromY = Math.tan(Math.min(1.48, halfY + guardAngle));
+        const tanYFromX = Math.tan(Math.min(1.48, halfX + guardAngle)) / aspect;
+        const guardTanY = Math.max(tanYFromY, tanYFromX);
+        guardProjection.copy(camera.projectionMatrix);
+        const ge = guardProjection.elements;
+        ge[5] = 1 / guardTanY;
+        ge[0] = ge[5] / aspect;
+        guardProjection.multiply(camera.matrixWorldInverse);
+        guardFrustum.setFromProjectionMatrix(guardProjection, camera.coordinateSystem);
+        const posPad = cullPortalMode === 2 ? tunnelGuardPos : guardPos;
+        planes = guardFrustum.planes;
+        for (let i = 0; i < 6; i++) planes[i].constant += posPad;
+      }
       let pl = planes[0], n = pl.normal;
       p0x = n.x; p0y = n.y; p0z = n.z; p0w = pl.constant;
       p0ox = n.x >= 0 ? 3 : 0; p0oy = n.y >= 0 ? 4 : 1; p0oz = n.z >= 0 ? 5 : 2;
@@ -573,6 +818,7 @@ export function optimizeStaticVisibility(scene, options = {}) {
       p5x = n.x; p5y = n.y; p5z = n.z; p5w = pl.constant;
       p5ox = n.x >= 0 ? 3 : 0; p5oy = n.y >= 0 ? 4 : 1; p5oz = n.z >= 0 ? 5 : 2;
     }
+    const distGuardPad = useGuardBand ? (cullPortalMode === 2 ? tunnelGuardPos : guardPos) : 0;
     stats.instances = stats.visibleInstances = stats.trianglesBefore = stats.trianglesAfter = stats.visiblePages = 0;
     for (let e = 0; e < entries.length; e++) {
       const entry = entries[e], source = entry.source, proxy = entry.proxy;
@@ -585,7 +831,13 @@ export function optimizeStaticVisibility(scene, options = {}) {
       let entryMaxDistSq;
       if (getMaxDistance) {
         const md = Number(getMaxDistance(camera, source));
-        entryMaxDistSq = Number.isFinite(md) && md > 0 ? md * md : Infinity;
+        if (Number.isFinite(md) && md > 0) {
+          const mdEff = md + distGuardPad;
+          entryMaxDistSq = mdEff * mdEff;
+        } else entryMaxDistSq = Infinity;
+      } else if (cullMaxDistSq < Infinity && distGuardPad > 0) {
+        const mdEff = Math.sqrt(cullMaxDistSq) + distGuardPad;
+        entryMaxDistSq = mdEff * mdEff;
       } else entryMaxDistSq = cullMaxDistSq;
       const sameDist = entryMaxDistSq === entry.maxDistSq;
       entry.maxDistSq = entryMaxDistSq;
@@ -607,7 +859,7 @@ export function optimizeStaticVisibility(scene, options = {}) {
         }
         const wasHidden = entry.wasHidden;
         entry.wasHidden = false;
-        updatePages(entry, camUnchanged, sameDist, wasHidden);
+        updatePages(entry, isEntryFresh(entry, e, camUnchanged), sameDist, wasHidden);
         continue;
       }
       if (source.count > entry.capacity || source.geometry !== proxy.geometry || !!source.instanceColor !== !!proxy.instanceColor) throw new Error('Static visibility topology/capacity changed; recreate helper');
@@ -624,7 +876,7 @@ export function optimizeStaticVisibility(scene, options = {}) {
       const lod = entry.lod;
       const lodColorDirty = lod && lod.syncGeometry && source.geometry.attributes.color && source.geometry.attributes.color.version !== lod.colorAttrVersion;
       const lodInstanceColorChanged = lod && source.instanceColor && lod.colorVersion !== source.instanceColor.version;
-      if (camUnchanged && sameDist && !wasHidden && !entry.dirty && !boundsDirty && !colorChanged && !lodColorDirty && !lodInstanceColorChanged && proxy.count >= 0 && (!lod || (!lod.dirty && lod.proxy.count >= 0))) {
+      if (isEntryFresh(entry, e, camUnchanged) && sameDist && !wasHidden && !entry.dirty && !boundsDirty && !colorChanged && !lodColorDirty && !lodInstanceColorChanged && proxy.count >= 0 && (!lod || (!lod.dirty && lod.proxy.count >= 0))) {
         stats.instances += source.count;
         stats.trianglesBefore += source.count * entry.triangleCount;
         if (lod) {
@@ -663,8 +915,11 @@ export function optimizeStaticVisibility(scene, options = {}) {
         }
         if (!lod.prevLod || lod.prevLod.length !== source.count) lod.prevLod = new Uint8Array(source.count);
         const prevLod = lod.prevLod;
+        const prevCount = entry.dirty ? 0 : proxy.count;
+        const prevLodCount = lod.dirty ? 0 : lp.count;
         let visible = 0, lodVisible = 0;
-        let changed = entry.dirty, lodChanged = lod.dirty;
+        let firstChanged = entry.dirty ? 0 : Infinity;
+        let lodFirstChanged = lod.dirty ? 0 : Infinity;
         if (chunks) {
           for (let c = 0; c < chunks.length; c++) {
             const chunk = chunks[c];
@@ -702,7 +957,9 @@ export function optimizeStaticVisibility(scene, options = {}) {
                   const idx = items[k];
                   prev[idx] = 1;
                   prevLod[idx] = 0;
-                  if (entry.indices[visible] !== idx) changed = true;
+                  if (visible >= prevCount || entry.indices[visible] !== idx) {
+                    if (visible < firstChanged) firstChanged = visible;
+                  }
                   entry.indices[visible++] = idx;
                 }
                 continue;
@@ -713,7 +970,9 @@ export function optimizeStaticVisibility(scene, options = {}) {
                   const idx = items[k];
                   prev[idx] = 1;
                   prevLod[idx] = 1;
-                  if (lod.indices[lodVisible] !== idx) lodChanged = true;
+                  if (lodVisible >= prevLodCount || lod.indices[lodVisible] !== idx) {
+                    if (lodVisible < lodFirstChanged) lodFirstChanged = lodVisible;
+                  }
                   lod.indices[lodVisible++] = idx;
                 }
                 continue;
@@ -739,10 +998,14 @@ export function optimizeStaticVisibility(scene, options = {}) {
               const useFar = prevLod[idx] ? (d2 > lod.stayFarSq) : (d2 > lod.stayNearSq);
               prevLod[idx] = useFar ? 1 : 0;
               if (useFar) {
-                if (lod.indices[lodVisible] !== idx) lodChanged = true;
+                if (lodVisible >= prevLodCount || lod.indices[lodVisible] !== idx) {
+                  if (lodVisible < lodFirstChanged) lodFirstChanged = lodVisible;
+                }
                 lod.indices[lodVisible++] = idx;
               } else {
-                if (entry.indices[visible] !== idx) changed = true;
+                if (visible >= prevCount || entry.indices[visible] !== idx) {
+                  if (visible < firstChanged) firstChanged = visible;
+                }
                 entry.indices[visible++] = idx;
               }
             }
@@ -766,63 +1029,97 @@ export function optimizeStaticVisibility(scene, options = {}) {
             const useFar = prevLod[i] ? (d2 > lod.stayFarSq) : (d2 > lod.stayNearSq);
             prevLod[i] = useFar ? 1 : 0;
             if (useFar) {
-              if (lod.indices[lodVisible] !== i) lodChanged = true;
+              if (lodVisible >= prevLodCount || lod.indices[lodVisible] !== i) {
+                if (lodVisible < lodFirstChanged) lodFirstChanged = lodVisible;
+              }
               lod.indices[lodVisible++] = i;
             } else {
-              if (entry.indices[visible] !== i) changed = true;
+              if (visible >= prevCount || entry.indices[visible] !== i) {
+                if (visible < firstChanged) firstChanged = visible;
+              }
               entry.indices[visible++] = i;
             }
           }
         }
-        if (visible !== proxy.count) changed = true;
-        if (lodVisible !== lp.count) lodChanged = true;
         const sourceMatrices = source.instanceMatrix.array;
         const sourceColors = source.instanceColor?.array;
-        if ((changed || colorChanged) && visible > 0) {
-          if (changed) {
+        if ((firstChanged < visible || colorChanged) && visible > 0) {
+          if (firstChanged < visible) {
             const matrices = proxy.instanceMatrix.array;
-            for (let i = 0; i < visible; i++) {
+            for (let i = firstChanged; i < visible; i++) {
               const dst = i * 16, src = entry.indices[i] * 16;
-              for (let k = 0; k < 16; k++) matrices[dst + k] = sourceMatrices[src + k];
+              matrices[dst] = sourceMatrices[src];
+              matrices[dst + 1] = sourceMatrices[src + 1];
+              matrices[dst + 2] = sourceMatrices[src + 2];
+              matrices[dst + 3] = sourceMatrices[src + 3];
+              matrices[dst + 4] = sourceMatrices[src + 4];
+              matrices[dst + 5] = sourceMatrices[src + 5];
+              matrices[dst + 6] = sourceMatrices[src + 6];
+              matrices[dst + 7] = sourceMatrices[src + 7];
+              matrices[dst + 8] = sourceMatrices[src + 8];
+              matrices[dst + 9] = sourceMatrices[src + 9];
+              matrices[dst + 10] = sourceMatrices[src + 10];
+              matrices[dst + 11] = sourceMatrices[src + 11];
+              matrices[dst + 12] = sourceMatrices[src + 12];
+              matrices[dst + 13] = sourceMatrices[src + 13];
+              matrices[dst + 14] = sourceMatrices[src + 14];
+              matrices[dst + 15] = sourceMatrices[src + 15];
             }
             proxy.instanceMatrix.clearUpdateRanges();
-            proxy.instanceMatrix.addUpdateRange(0, visible * 16);
+            proxy.instanceMatrix.addUpdateRange(firstChanged * 16, (visible - firstChanged) * 16);
             proxy.instanceMatrix.needsUpdate = true;
           }
           const colors = proxy.instanceColor?.array;
           if (colors && sourceColors) {
-            for (let i = 0; i < visible; i++) {
+            const cStart = colorChanged ? 0 : firstChanged;
+            for (let i = cStart; i < visible; i++) {
               const dst = i * 3, src = entry.indices[i] * 3;
               colors[dst] = sourceColors[src];
               colors[dst + 1] = sourceColors[src + 1];
               colors[dst + 2] = sourceColors[src + 2];
             }
             proxy.instanceColor.clearUpdateRanges();
-            proxy.instanceColor.addUpdateRange(0, visible * 3);
+            proxy.instanceColor.addUpdateRange(cStart * 3, (visible - cStart) * 3);
             proxy.instanceColor.needsUpdate = true;
           }
         }
-        if ((lodChanged || lodInstanceColorChanged) && lodVisible > 0) {
-          if (lodChanged) {
+        if ((lodFirstChanged < lodVisible || lodInstanceColorChanged) && lodVisible > 0) {
+          if (lodFirstChanged < lodVisible) {
             const matrices = lp.instanceMatrix.array;
-            for (let i = 0; i < lodVisible; i++) {
+            for (let i = lodFirstChanged; i < lodVisible; i++) {
               const dst = i * 16, src = lod.indices[i] * 16;
-              for (let k = 0; k < 16; k++) matrices[dst + k] = sourceMatrices[src + k];
+              matrices[dst] = sourceMatrices[src];
+              matrices[dst + 1] = sourceMatrices[src + 1];
+              matrices[dst + 2] = sourceMatrices[src + 2];
+              matrices[dst + 3] = sourceMatrices[src + 3];
+              matrices[dst + 4] = sourceMatrices[src + 4];
+              matrices[dst + 5] = sourceMatrices[src + 5];
+              matrices[dst + 6] = sourceMatrices[src + 6];
+              matrices[dst + 7] = sourceMatrices[src + 7];
+              matrices[dst + 8] = sourceMatrices[src + 8];
+              matrices[dst + 9] = sourceMatrices[src + 9];
+              matrices[dst + 10] = sourceMatrices[src + 10];
+              matrices[dst + 11] = sourceMatrices[src + 11];
+              matrices[dst + 12] = sourceMatrices[src + 12];
+              matrices[dst + 13] = sourceMatrices[src + 13];
+              matrices[dst + 14] = sourceMatrices[src + 14];
+              matrices[dst + 15] = sourceMatrices[src + 15];
             }
             lp.instanceMatrix.clearUpdateRanges();
-            lp.instanceMatrix.addUpdateRange(0, lodVisible * 16);
+            lp.instanceMatrix.addUpdateRange(lodFirstChanged * 16, (lodVisible - lodFirstChanged) * 16);
             lp.instanceMatrix.needsUpdate = true;
           }
           const colors = lp.instanceColor?.array;
           if (colors && sourceColors) {
-            for (let i = 0; i < lodVisible; i++) {
+            const cStart = lodInstanceColorChanged ? 0 : lodFirstChanged;
+            for (let i = cStart; i < lodVisible; i++) {
               const dst = i * 3, src = lod.indices[i] * 3;
               colors[dst] = sourceColors[src];
               colors[dst + 1] = sourceColors[src + 1];
               colors[dst + 2] = sourceColors[src + 2];
             }
             lp.instanceColor.clearUpdateRanges();
-            lp.instanceColor.addUpdateRange(0, lodVisible * 3);
+            lp.instanceColor.addUpdateRange(cStart * 3, (lodVisible - cStart) * 3);
             lp.instanceColor.needsUpdate = true;
           }
         }
@@ -832,13 +1129,16 @@ export function optimizeStaticVisibility(scene, options = {}) {
         lod.dirty = false;
         proxy.count = visible;
         lp.count = lodVisible;
+        stampEntryCull(entry);
         stats.instances += source.count;
         stats.visibleInstances += visible + lodVisible;
         stats.trianglesBefore += source.count * entry.triangleCount;
         stats.trianglesAfter += visible * entry.triangleCount + lodVisible * lod.triangleCount;
         continue;
       }
-      let visible = 0, changed = entry.dirty;
+      const prevCount = entry.dirty ? 0 : proxy.count;
+      let visible = 0;
+      let firstChanged = entry.dirty ? 0 : Infinity;
       if (chunks) {
         for (let c = 0; c < chunks.length; c++) {
           const chunk = chunks[c];
@@ -878,7 +1178,9 @@ export function optimizeStaticVisibility(scene, options = {}) {
             for (let k = 0; k < items.length; k++) {
               const idx = items[k];
               prev[idx] = 1;
-              if (entry.indices[visible] !== idx) changed = true;
+              if (visible >= prevCount || entry.indices[visible] !== idx) {
+                if (visible < firstChanged) firstChanged = visible;
+              }
               entry.indices[visible++] = idx;
             }
           } else {
@@ -893,7 +1195,9 @@ export function optimizeStaticVisibility(scene, options = {}) {
               }
               prev[idx] = 1;
               any = true;
-              if (entry.indices[visible] !== idx) changed = true;
+              if (visible >= prevCount || entry.indices[visible] !== idx) {
+                if (visible < firstChanged) firstChanged = visible;
+              }
               entry.indices[visible++] = idx;
             }
             chunk.wasActive = any;
@@ -905,15 +1209,16 @@ export function optimizeStaticVisibility(scene, options = {}) {
           const lim = prev[i] ? entry.keepDistSq : entry.maxDistSq;
           if (!intersectsBounds(b, offset) || !passesExtraCulling(b, offset, entry.keepHorizon, lim)) { prev[i] = 0; continue; }
           prev[i] = 1;
-          if (entry.indices[visible] !== i) changed = true;
+          if (visible >= prevCount || entry.indices[visible] !== i) {
+            if (visible < firstChanged) firstChanged = visible;
+          }
           entry.indices[visible++] = i;
         }
       }
-      if (visible !== proxy.count) changed = true;
-      if ((changed || colorChanged) && visible > 0) {
-        if (changed) {
+      if ((firstChanged < visible || colorChanged) && visible > 0) {
+        if (firstChanged < visible) {
           const matrices = proxy.instanceMatrix.array, sourceMatrices = source.instanceMatrix.array;
-          for (let i = 0; i < visible; i++) {
+          for (let i = firstChanged; i < visible; i++) {
             const dst = i * 16, src = entry.indices[i] * 16;
             matrices[dst] = sourceMatrices[src];
             matrices[dst + 1] = sourceMatrices[src + 1];
@@ -933,25 +1238,27 @@ export function optimizeStaticVisibility(scene, options = {}) {
             matrices[dst + 15] = sourceMatrices[src + 15];
           }
           proxy.instanceMatrix.clearUpdateRanges();
-          proxy.instanceMatrix.addUpdateRange(0, visible * 16);
+          proxy.instanceMatrix.addUpdateRange(firstChanged * 16, (visible - firstChanged) * 16);
           proxy.instanceMatrix.needsUpdate = true;
         }
         const colors = proxy.instanceColor?.array, sourceColors = source.instanceColor?.array;
         if (colors && sourceColors) {
-          for (let i = 0; i < visible; i++) {
+          const cStart = colorChanged ? 0 : firstChanged;
+          for (let i = cStart; i < visible; i++) {
             const dst = i * 3, src = entry.indices[i] * 3;
             colors[dst] = sourceColors[src];
             colors[dst + 1] = sourceColors[src + 1];
             colors[dst + 2] = sourceColors[src + 2];
           }
           proxy.instanceColor.clearUpdateRanges();
-          proxy.instanceColor.addUpdateRange(0, visible * 3);
+          proxy.instanceColor.addUpdateRange(cStart * 3, (visible - cStart) * 3);
           proxy.instanceColor.needsUpdate = true;
         }
       }
       entry.colorVersion = source.instanceColor?.version ?? -1;
       entry.dirty = false;
       proxy.count = visible;
+      stampEntryCull(entry);
       stats.instances += source.count;
       stats.visibleInstances += visible;
       stats.trianglesBefore += source.count * entry.triangleCount;
@@ -1007,6 +1314,47 @@ export function optimizeStaticVisibility(scene, options = {}) {
     return attachEntries(rootObj);
   }
 
+  function prewarm() {
+    if (disposed) throw new Error('Static visibility helper is disposed');
+    if (rendering) throw new Error('Static visibility does not support nested rendering');
+    scene.updateMatrixWorld(true);
+    let warmed = 0;
+    for (let e = 0; e < entries.length; e++) {
+      const entry = entries[e], source = entry.source;
+      if (entry.kind === 'pages') {
+        const geometry = source.geometry, position = geometry.attributes.position;
+        const positionChanged = entry.positionVersion !== position.version;
+        const worldChanged = !entry.world.equals(source.matrixWorld);
+        if (positionChanged || worldChanged) {
+          const expand = margin + (entry.extraMargin || 0);
+          for (let i = 0; i < entry.pages.length; i++) {
+            const page = entry.pages[i];
+            if (positionChanged) {
+              page.box.makeEmpty();
+              for (let j = 0; j < page.indices.length; j++) page.box.expandByPoint(point.fromBufferAttribute(position, page.indices[j]));
+            }
+            worldBox.copy(page.box).applyMatrix4(source.matrixWorld).expandByScalar(expand);
+            const b = entry.bounds, offset = i * 6;
+            b[offset] = worldBox.min.x; b[offset + 1] = worldBox.min.y; b[offset + 2] = worldBox.min.z;
+            b[offset + 3] = worldBox.max.x; b[offset + 4] = worldBox.max.y; b[offset + 5] = worldBox.max.z;
+          }
+          rebuildChunks(entry, entry.pages.length);
+          entry.positionVersion = position.version;
+          entry.world.copy(source.matrixWorld);
+          warmed++;
+        }
+      } else {
+        const boundsDirty = entry.count !== source.count || entry.matrixVersion !== source.instanceMatrix.version || entry.positionVersion !== source.geometry.attributes.position.version || !entry.world.equals(source.matrixWorld);
+        if (boundsDirty) {
+          rebuildBounds(entry);
+          if (entry.lod) entry.lod.dirty = true;
+          warmed++;
+        }
+      }
+    }
+    return warmed;
+  }
+
   function dispose() {
     if (disposed) return;
     if (rendering) throw new Error('Cannot dispose static visibility during rendering');
@@ -1031,5 +1379,5 @@ export function optimizeStaticVisibility(scene, options = {}) {
     disposed = true;
   }
 
-  return { update, render, scan, dispose, entries, getStats: () => stats };
+  return { update, render, scan, prewarm, dispose, entries, getStats: () => stats };
 }

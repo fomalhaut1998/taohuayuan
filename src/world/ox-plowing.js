@@ -720,8 +720,8 @@ export function createOxPlowing(ctx) {
     minY: initGroundY, maxY: initGroundY + 0.92, source: 'plowing-ox'
   };
   const oxObs = {
-    id: 'plow-ox', kind: 'buffalo', x: restSpot.x, z: restSpot.z,
-    yaw: restYaw, rear: -0.58, front: 0.68, radius: 0.48, mass: 1
+    id: 'plow-ox', kind: 'buffalo', x: restSpot.x, y: initGroundY, z: restSpot.z,
+    yaw: restYaw, rear: -0.58, front: 0.68, radius: 0.48, mass: 1, mode: 'work', owner: group
   };
   const oxState = {
     id: 'plowing-ox', kind: 'buffalo', x: restSpot.x, y: initGroundY, z: restSpot.z,
@@ -822,6 +822,9 @@ export function createOxPlowing(ctx) {
     batch.writePart(slotIdx, ax, ay, az, pitch, yaw, 0, 1, 1, len);
   }
 
+  let hasVisualFrame = false;
+  let visualFrame = 0;
+
   function update(dt, elapsed, sky, playerState) {
     const step = livingStep(dt);
     simTime += step;
@@ -869,10 +872,11 @@ export function createOxPlowing(ctx) {
       oxPose.x = bx; oxPose.z = bz; oxPose.yaw = byaw;
     }
 
-    // 玩家走近田头时，耕牛温和回眸并低哞一声应答（长冷却，绝不吵闹）
-    if (step > 0 && playerState && Number.isFinite(playerState.x) && Number.isFinite(playerState.z)) {
-      const pDist = Math.hypot(playerState.x - bx, playerState.z - bz);
-      if (pDist < 7.2) {
+    let pDist = Infinity;
+    if (playerState && Number.isFinite(playerState.x) && Number.isFinite(playerState.z)) {
+      pDist = Math.hypot(playerState.x - bx, playerState.z - bz);
+      // 玩家走近田头时，耕牛温和回眸并低哞一声应答（长冷却，绝不吵闹）
+      if (step > 0 && pDist < 7.2) {
         oxGlanceYaw = Math.atan2(playerState.x - bx, playerState.z - bz);
         oxGlanceTimer = Math.max(oxGlanceTimer, 1.4);
         if (proximityLowCooldown <= 0 && !w.storm) {
@@ -882,6 +886,24 @@ export function createOxPlowing(ctx) {
         }
       }
     }
+
+    if (hasVisualFrame && group.visible === false) {
+      oxBlocker.x = bx; oxBlocker.z = bz; oxBlocker.rot = byaw;
+      oxObs.x = bx; oxObs.z = bz; oxObs.yaw = byaw;
+      oxState.x = bx; oxState.z = bz; oxState.yaw = byaw;
+      return;
+    }
+    visualFrame++;
+    if (hasVisualFrame && Number.isFinite(pDist) && pDist > 65) {
+      const stride = pDist > 125 ? 4 : 2;
+      if ((visualFrame % stride) !== 0) {
+        oxBlocker.x = bx; oxBlocker.z = bz; oxBlocker.rot = byaw;
+        oxObs.x = bx; oxObs.z = bz; oxObs.yaw = byaw;
+        oxState.x = bx; oxState.z = bz; oxState.yaw = byaw;
+        return;
+      }
+    }
+    hasVisualFrame = true;
 
     const groundY = surface(bx, bz) + fieldLift + 0.034;
     const gaitPhase = simTime * STRIDE_FREQ;
@@ -1122,7 +1144,8 @@ export function createOxPlowing(ctx) {
     // 障碍/识物/交谈/阴影状态同步
     oxBlocker.x = bx; oxBlocker.z = bz; oxBlocker.rot = byaw;
     oxBlocker.minY = groundY; oxBlocker.maxY = groundY + 0.92 - restBlend * 0.24;
-    oxObs.x = bx; oxObs.z = bz; oxObs.yaw = byaw;
+    oxObs.x = bx; oxObs.y = groundY; oxObs.z = bz; oxObs.yaw = byaw;
+    oxObs.mode = mode === 'rest' ? 'rest' : 'work';
     oxState.x = bx; oxState.y = groundY; oxState.z = bz; oxState.yaw = byaw;
     farmerState.x = fx;
     farmerState.y = fGround;
@@ -1173,9 +1196,12 @@ export function createOxPlowing(ctx) {
     return { x: restSpot.x, y: initGroundY, z: restSpot.z, yaw: restYaw };
   }
 
-  function getInteractables() { return [oxState, farmerState]; }
-  function getVillagers() { return [farmerState]; }
-  function getAnimalObstacles() { return [oxObs]; }
+  const interactablesArr = [oxState, farmerState];
+  const villagersArr = [farmerState];
+  const animalObsArr = [oxObs];
+  function getInteractables() { return interactablesArr; }
+  function getVillagers() { return villagersArr; }
+  function getAnimalObstacles() { return animalObsArr; }
   function getStats() {
     const rs = rig.stats();
     return {

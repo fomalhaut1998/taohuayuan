@@ -192,6 +192,7 @@ export function createWorldClock({ sky, smoke, getPhenology, doc, win, onDawn, o
   let lastPhase = sky?.timeId || hourToPhase(hour);
   let dayCount = 1;
   let clockHudTimer = 0;
+  const naturalSolarTerms = new Set();
 
   const origSetTime = typeof sky?.setTime === 'function' ? sky.setTime.bind(sky) : null;
   const origCycleTime = typeof sky?.cycleTime === 'function' ? sky.cycleTime.bind(sky) : null;
@@ -429,17 +430,24 @@ export function createWorldClock({ sky, smoke, getPhenology, doc, win, onDawn, o
         if (!disabledByUrl && !isClockUiBlocked()) {
           const nextMod = formatModernEraTime(hour, dayCount, phenId);
           if (nextMod.solarTerm !== prevMod.solarTerm) {
+            naturalSolarTerms.add(nextMod.solarTerm);
             showClockToast(`节气更迭 · ${nextMod.solarTerm}　${nextMod.solarWhisper}`, 3600);
           } else {
             const pad2 = n => (n < 10 ? '0' + n : String(n));
             showClockToast(`历日新添 · 公元${nextMod.year}年${pad2(nextMod.month)}月${pad2(nextMod.day)}日 · ${nextMod.solarTerm}`, 2600);
+          }
+        } else {
+          const nextMod = formatModernEraTime(hour, dayCount, phenId);
+          if (nextMod.solarTerm !== prevMod.solarTerm) {
+            naturalSolarTerms.add(nextMod.solarTerm);
           }
         }
       }
       const nextPhase = hourToPhase(hour);
       if (nextPhase !== lastPhase) {
         const prev = lastPhase;
-        origSetTime?.(nextPhase);
+        const naturalDur = speedScale <= 1.5 ? 4.5 : (speedScale <= 5 ? 2.4 : 1.4);
+        origSetTime?.(nextPhase, { duration: naturalDur });
         lastPhase = sky?.timeId || nextPhase;
         if (lastPhase === 'dawn' || (prevHour < 5 && hour >= 5)) {
           onDawn?.(prev, lastPhase);
@@ -489,9 +497,19 @@ export function createWorldClock({ sky, smoke, getPhenology, doc, win, onDawn, o
     modernEl?.removeEventListener?.('click', toggleClockSpeed);
   }
 
+  function setDayCount(nextDay) {
+    const n = Math.max(1, Math.floor(Number(nextDay) || 1));
+    dayCount = n;
+    sky?.setLunarDay?.(dayCount);
+    syncHud(true);
+    return dayCount;
+  }
+
   return {
     update,
     setHour,
+    setDayCount,
+    isNaturalSolarTerm: (term) => naturalSolarTerms.has(term),
     setAuto(on) { sky?.setAuto ? sky.setAuto(on) : (auto = !!on); },
     setSpeed(s) { if (Number.isFinite(s) && s >= 0) { speedScale = s; syncHud(true); } },
     getState,

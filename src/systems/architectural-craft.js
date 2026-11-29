@@ -199,7 +199,7 @@ export function createArchitecturalCraft({
     const count = Math.min(ROOF_REF_SLOTS, info.length);
     for (let i = 0; i < count; i++) {
       const hi = info[i];
-      roofRefs[i].set(hi.x, (hi.gy ?? sampleGround(hi.x, hi.z)) + (hi.h ?? 3.0) - 0.16, hi.z, roofH);
+      roofRefs[i].set(hi.x, (hi.gy ?? sampleGround(hi.x, hi.z)) + (hi.h ?? 3.0) - 0.16, hi.z, hi.roofHeight ?? roofH);
     }
     uCraftRoofRefCount.value = count;
   }
@@ -869,12 +869,15 @@ if (uWarmRimStrength > 0.001) {
         const d = hi.d ?? 3.8;
         const gy = Number.isFinite(hi.gy) ? hi.gy : sampleGround(hi.x, hi.z);
         const rot = hi.rot ?? 0;
-        const localX = w * 0.36;
-        const localZ = d * 0.5 + 0.22;
-        const lanternY = gy + h - 0.22;
+        const porchD = hi.porchDepth || 0;
+        const localX = w * (porchD > 0 ? 0.34 : 0.36);
+        const localZ = porchD > 0 ? (d * 0.5 + porchD - 0.08) : (d * 0.5 + 0.22);
+        const lanternY = gy + h - (porchD > 0 ? 0.54 : 0.22);
+        const anchorY = gy + h - (porchD > 0 ? 0.34 : 0.03);
+        const anchorZ = porchD > 0 ? (d * 0.5 + porchD - 0.14) : (d * 0.5 - 0.02);
         const worldPos = ptRot(hi.x, 0, hi.z, rot, localX, lanternY, localZ);
-        const wallAnchor = ptRot(hi.x, 0, hi.z, rot, localX, gy + h - 0.03, d * 0.5 - 0.02);
-        const pivot = [worldPos[0], gy + h - 0.01, worldPos[2]];
+        const wallAnchor = ptRot(hi.x, 0, hi.z, rot, localX, anchorY, anchorZ);
+        const pivot = [worldPos[0], anchorY + 0.02, worldPos[2]];
         interior.push({
           id: `cottage-eave-${i}`,
           mount: 'bracket',
@@ -899,6 +902,30 @@ if (uWarmRimStrength > 0.001) {
           postHeight: 2.68
         });
       }
+    }
+
+    // 7B. #5 桃源简室书斋黛瓦柴门楼檐下素纸小门灯（挂于右侧门梁下，避开中轴通道，0 新增 draw calls）
+    const studyHouse = Array.isArray(village?.houseInfo) ? village.houseInfo[5] : null;
+    if (studyHouse && Number.isFinite(studyHouse.x) && Number.isFinite(studyHouse.z)) {
+      const sd = studyHouse.d ?? 6.2;
+      const sgy = Number.isFinite(studyHouse.gy) ? studyHouse.gy : sampleGround(studyHouse.x, studyHouse.z);
+      const srot = studyHouse.rot ?? 0;
+      const frontZ = sd * 0.5 + 3.65; // Matches qin-han-village-completion.js #5 gatehouse frontZ
+      const lx = 0.84;
+      const anchorY = sgy + 2.10;     // Matches gatehouse lower tie-beam (gateH 2.28 - 0.18)
+      const lanternY = sgy + 1.84;
+      const worldPos = ptRot(studyHouse.x, 0, studyHouse.z, srot, lx, lanternY, frontZ + 0.22);
+      const wallAnchor = ptRot(studyHouse.x, 0, studyHouse.z, srot, lx, anchorY, frontZ + 0.02);
+      const pivot = [worldPos[0], anchorY, worldPos[2]];
+      interior.push({
+        id: 'study-gate-lantern',
+        mount: 'bracket',
+        x: worldPos[0],
+        y: lanternY,
+        z: worldPos[2],
+        pivot,
+        wallAnchor
+      });
     }
 
     // 8. 外溪武陵渔舟渡口岸畔弯竹渔火灯柱（2.0m 高，择干爽岸坡立柱）
@@ -958,6 +985,7 @@ if (uWarmRimStrength > 0.001) {
     const fCol = [];
     const fPiv = [];
     const fSway = [];
+    const fPaper = [];
 
     const gPos = [];
     const gUv = [];
@@ -973,11 +1001,12 @@ if (uWarmRimStrength > 0.001) {
     const cPaperDay = new THREE.Color('#DDD0B4');
     const cPaperWarm = new THREE.Color('#E7D8B9');
 
-    function pushFrameTri(a, b, c, ca, cb, cc, piv, sa, sb, sc) {
+    function pushFrameTri(a, b, c, ca, cb, cc, piv, sa, sb, sc, pa = 0, pb = 0, pc = 0) {
       fPos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
       fCol.push(ca.r, ca.g, ca.b, cb.r, cb.g, cb.b, cc.r, cc.g, cc.b);
       for (let k = 0; k < 3; k++) fPiv.push(piv[0], piv[1], piv[2]);
       fSway.push(sa, sb, sc);
+      fPaper.push(pa, pb, pc);
     }
 
     function pushFrameTube(p0, p1, r0, r1, sides, col0, col1, piv, sway0, sway1) {
@@ -1104,10 +1133,10 @@ if (uWarmRimStrength > 0.001) {
         const pb0 = [cx + Math.cos(ang0) * rCap * pScale, botCapY + 0.008, cz + Math.sin(ang0) * rCap * pScale];
         const pb1 = [cx + Math.cos(ang1) * rCap * pScale, botCapY + 0.008, cz + Math.sin(ang1) * rCap * pScale];
 
-        pushFrameTri(pt0, pm0, pm1, cPaperDay, cPaperWarm, cPaperWarm, piv, swayTop, swayMid, swayMid);
-        pushFrameTri(pt0, pm1, pt1, cPaperDay, cPaperWarm, cPaperDay, piv, swayTop, swayMid, swayTop);
-        pushFrameTri(pm0, pb0, pb1, cPaperWarm, cPaperDay, cPaperDay, piv, swayMid, swayBot, swayBot);
-        pushFrameTri(pm0, pb1, pm1, cPaperWarm, cPaperDay, cPaperWarm, piv, swayMid, swayBot, swayMid);
+        pushFrameTri(pt0, pm0, pm1, cPaperDay, cPaperWarm, cPaperWarm, piv, swayTop, swayMid, swayMid, 0.64, 1.0, 1.0);
+        pushFrameTri(pt0, pm1, pt1, cPaperDay, cPaperWarm, cPaperDay, piv, swayTop, swayMid, swayTop, 0.64, 1.0, 0.64);
+        pushFrameTri(pm0, pb0, pb1, cPaperWarm, cPaperDay, cPaperDay, piv, swayMid, swayBot, swayBot, 1.0, 0.64, 0.64);
+        pushFrameTri(pm0, pb1, pm1, cPaperWarm, cPaperDay, cPaperWarm, piv, swayMid, swayBot, swayMid, 1.0, 0.64, 1.0);
       }
 
       // 4. 发光灯芯与柔和琥珀光晕（bamboo-lantern-glow）
@@ -1182,11 +1211,14 @@ if (uWarmRimStrength > 0.001) {
       warmPoolCount++;
     }
 
+    const uLanternGlow = { value: 0 };
+
     const frameGeo = new THREE.BufferGeometry();
     frameGeo.setAttribute('position', new THREE.Float32BufferAttribute(fPos, 3));
     frameGeo.setAttribute('color', new THREE.Float32BufferAttribute(fCol, 3));
     frameGeo.setAttribute('aLanternPivot', new THREE.Float32BufferAttribute(fPiv, 3));
     frameGeo.setAttribute('aLanternSway', new THREE.Float32BufferAttribute(fSway, 1));
+    frameGeo.setAttribute('aPaperGlow', new THREE.Float32BufferAttribute(fPaper, 1));
     frameGeo.computeVertexNormals();
     frameGeo.computeBoundingSphere();
 
@@ -1194,23 +1226,46 @@ if (uWarmRimStrength > 0.001) {
       vertexColors: true,
       side: THREE.DoubleSide
     });
-    chainBeforeCompile(frameMat, 'craft-lantern-frame-sway-v1', shader => {
+    chainBeforeCompile(frameMat, 'craft-lantern-frame-sway-v2', shader => {
       if (!shader.vertexShader.includes(BEGIN_VERTEX)) return;
       shader.uniforms.uSimTime = uCraftSimTime;
       shader.uniforms.uWind = uCraftWindVec;
+      shader.uniforms.uLanternGlow = uLanternGlow;
       shader.vertexShader =
         'attribute vec3 aLanternPivot;\n' +
         'attribute float aLanternSway;\n' +
+        'attribute float aPaperGlow;\n' +
         'uniform float uSimTime;\n' +
         'uniform vec2 uWind;\n' +
+        'varying float vPaperGlow;\n' +
+        'varying float vLanternFlicker;\n' +
         LANTERN_SWAY_GLSL +
         shader.vertexShader.replace(
           BEGIN_VERTEX,
           /* glsl */`
 #include <begin_vertex>
+vPaperGlow = aPaperGlow;
+float craftLanternSeed = aLanternPivot.x * 1.13 + aLanternPivot.z * 0.87;
+vLanternFlicker = 0.90 + 0.065 * sin(uSimTime * 5.7 + craftLanternSeed) + 0.035 * sin(uSimTime * 12.3 + craftLanternSeed * 2.1);
 transformed += craftLanternSwayOffset(aLanternPivot, aLanternSway, uSimTime, uWind);
 `
         );
+      if (shader.fragmentShader.includes('#include <emissivemap_fragment>')) {
+        shader.fragmentShader =
+          'uniform float uLanternGlow;\n' +
+          'varying float vPaperGlow;\n' +
+          'varying float vLanternFlicker;\n' +
+          shader.fragmentShader.replace(
+            '#include <emissivemap_fragment>',
+            /* glsl */`
+#include <emissivemap_fragment>
+if (vPaperGlow > 0.01 && uLanternGlow > 0.005) {
+  vec3 craftPaperWarm = mix(vec3(0.92, 0.48, 0.15), vec3(1.0, 0.80, 0.44), clamp((vPaperGlow - 0.55) * 2.1, 0.0, 1.0));
+  totalEmissiveRadiance += craftPaperWarm * (vPaperGlow * uLanternGlow * vLanternFlicker * 1.05);
+}
+`
+          );
+      }
     });
 
     const framesMesh = new THREE.Mesh(frameGeo, frameMat);
@@ -1228,7 +1283,7 @@ transformed += craftLanternSwayOffset(aLanternPivot, aLanternSway, uSimTime, uWi
       uniforms: {
         uSimTime: uCraftSimTime,
         uWind: uCraftWindVec,
-        uLanternGlow: { value: 0 }
+        uLanternGlow
       },
       vertexShader: /* glsl */`
         attribute vec2 aGlowUv;
@@ -1812,13 +1867,25 @@ transformed += craftLanternSwayOffset(aLanternPivot, aLanternSway, uSimTime, uWi
     const activeSky = resolveSkyArg(rest);
     if (activeSky) boundSky = activeSky;
 
-    const app = boundSky?.getAppearance?.();
+    const live = typeof boundSky?.getAppearanceState === 'function' ? boundSky.getAppearanceState() : null;
+    const app = live || boundSky?.getAppearance?.();
     curTimeId = boundSky?.timeId || app?.timeId || 'day';
     curWeatherId = boundSky?.weatherId || app?.weatherId || 'clear';
     curRain = Number.isFinite(boundSky?.rainIntensity)
       ? boundSky.rainIntensity
       : (curWeatherId === 'rain' ? 0.85 : 0);
     curPhenologyId = resolvePhenologyId(rest, boundSky);
+    const hasSmoothPhase = Boolean(
+      live &&
+      Number.isFinite(live.day) &&
+      Number.isFinite(live.dawn) &&
+      Number.isFinite(live.dusk) &&
+      Number.isFinite(live.night)
+    );
+    const wDay = hasSmoothPhase ? clamp(live.day, 0, 1) : (curTimeId === 'day' ? 1 : 0);
+    const wDawn = hasSmoothPhase ? clamp(live.dawn, 0, 1) : (curTimeId === 'dawn' ? 1 : 0);
+    const wDusk = hasSmoothPhase ? clamp(live.dusk, 0, 1) : (curTimeId === 'dusk' ? 1 : 0);
+    const wNight = hasSmoothPhase ? clamp(live.night, 0, 1) : (curTimeId === 'night' ? 1 : 0);
 
     const activeStep = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.1) : 0;
 
@@ -1851,13 +1918,10 @@ transformed += craftLanternSwayOffset(aLanternPivot, aLanternSway, uSimTime, uWi
     uCraftWetSheen.value = clamp(Math.max(curRain, postRainDew * 0.7), 0, 1);
 
     // 1. 竹编风灯亮度与显隐（晴朗白昼严格 0 draw！）
-    let lanternTarget = 0;
-    if (curTimeId === 'night') lanternTarget = 1.0;
-    else if (curTimeId === 'dusk') lanternTarget = 0.72;
-    else if (curTimeId === 'dawn') lanternTarget = 0.36;
-    else if (curWeatherId === 'rain' || curRain > 0.35) {
-      lanternTarget = 0.26 * clamp((Math.max(curRain, curWeatherId === 'rain' ? 0.75 : 0) - 0.25) / 0.55, 0, 1);
-    }
+    const dayRainLantern = (curWeatherId === 'rain' || curRain > 0.35)
+      ? 0.26 * clamp((Math.max(curRain, curWeatherId === 'rain' ? 0.75 : 0) - 0.25) / 0.55, 0, 1)
+      : 0;
+    const lanternTarget = wNight * 1.0 + wDusk * 0.72 + wDawn * 0.36 + wDay * dayRainLantern;
     curLanternGlow = lanternTarget;
     interiorLanternRig.glowMat.uniforms.uLanternGlow.value = curLanternGlow;
     exteriorLanternRig.glowMat.uniforms.uLanternGlow.value = curLanternGlow;
@@ -1872,21 +1936,16 @@ transformed += craftLanternSwayOffset(aLanternPivot, aLanternSway, uSimTime, uWi
     lanternMothsMesh.visible = mothGain > 0.01;
 
     // 2. 人物暖色火光轮廓边缘光 + 晴夜屋脊月华银边 + 暮夜纸窗檐下暖晕（白昼严格 0，不改变白昼任何像素！）
-    let rimTarget = 0;
-    if (curTimeId === 'night') rimTarget = 0.72;
-    else if (curTimeId === 'dusk') rimTarget = 0.42;
-    else if (curTimeId === 'dawn') rimTarget = 0.24;
+    const rimTarget = wNight * 0.72 + wDusk * 0.42 + wDawn * 0.24;
     uWarmRimStrength.value = rimTarget;
-    uMoonSilverStrength.value = curTimeId === 'night' ? (0.62 * clamp(1.0 - curRain * 1.15, 0.08, 1.0)) : 0;
-    uWindowWarmBounce.value = curTimeId === 'night' ? 0.75 : (curTimeId === 'dusk' ? 0.42 : 0);
+    uMoonSilverStrength.value = wNight * (0.62 * clamp(1.0 - curRain * 1.15, 0.08, 1.0));
+    uWindowWarmBounce.value = wNight * 0.75 + wDusk * 0.42;
     if (rimTarget > 0.001) {
       syncWarmSources();
     }
 
     // 3. 夏夜荷塘双生流萤（仅暮/夜可见，夏初新荷 1.28x 增益，暴雨敛迹，昼/晓严格隐藏）
-    let ffBase = 0;
-    if (curTimeId === 'night') ffBase = 1.0;
-    else if (curTimeId === 'dusk') ffBase = 0.55;
+    const ffBase = wNight * 1.0 + wDusk * 0.55;
     const summerBoost = curPhenologyId === 'summer' ? 1.28 : 1.0;
     const rainSuppress = clamp(1.0 - curRain * 1.38, 0, 1);
     curFireflyGain = ffBase * summerBoost * rainSuppress;
@@ -1898,12 +1957,11 @@ transformed += craftLanternSwayOffset(aLanternPivot, aLanternSway, uSimTime, uWi
     }
 
     // 4. 晓雾草尖朝露微芒（晓 1.0 + 雨后初霁微光 0.35；晴昼/暮/夜严格隐藏）
-    let dewTarget = 0;
-    if (curTimeId === 'dawn') {
-      dewTarget = 1.0 * clamp(1.0 - curRain * 0.80, 0.18, 1.0);
-    } else if (curTimeId === 'day' && postRainDew > 0.04 && curRain < 0.25 && curWeatherId !== 'rain') {
-      dewTarget = 0.35 * postRainDew;
-    }
+    const dawnDew = clamp(1.0 - curRain * 0.80, 0.18, 1.0);
+    const dayPostRainDew = (postRainDew > 0.04 && curRain < 0.25 && curWeatherId !== 'rain')
+      ? 0.35 * postRainDew
+      : 0;
+    const dewTarget = wDawn * dawnDew + wDay * dayPostRainDew;
     curDewGain = dewTarget;
     dewMat.uniforms.uDewGain.value = curDewGain;
     morningDewMesh.visible = curDewGain > 0.01;

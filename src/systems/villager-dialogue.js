@@ -1,6 +1,9 @@
 // Rich contextual multi-turn villager dialogue director for Taohuayuan.
+// Data-driven via src/data/dialogue-trees.json + persistent villager memory (taohua.kin.v1).
 // Strictly preserves Act 1/2 lore and excludes all Act 3 spoilers.
 import wildsEggsCfg from '../data/wilds-easter-eggs.json' with { type: 'json' };
+import dialogueTrees from '../data/dialogue-trees.json' with { type: 'json' };
+import { createKinMemory } from './kin-memory.js';
 
 const SURNAMES = ['田', '周', '苏', '柳', '沈', '陆', '季', '辛', '陶', '徐', '范', '程', '蔡', '贺'];
 const APPEL_ELDER = ['老丈', '阿翁', '长者', '阿伯'];
@@ -9,129 +12,14 @@ const APPEL_MAN = ['三哥', '大叔', '阿兄', '老哥'];
 const APPEL_CHILD = ['小哥儿', '阿毛', '丫头', '小娃'];
 const TRAITS = ['敦厚和气', '健谈爽朗', '勤谨沉稳', '爱听外事', '语调慢热'];
 
-// 二十四节气农事与村俗语库（严格承接晋时田园风物，不含任何第三幕剧透）
-const SOLAR_TERM_LORE = {
-  小寒: {
-    greet: '小寒天冷，山中落了薄雪，各家火塘早早添旺了松柴哩。',
-    farming: '小寒进腊月，水田早已封霜歇犁，大伙趁农闲修整木锄曲犁、补好竹匾鱼筌，给牛栏厚铺干稻草挡寒。',
-    closing: '小寒虽冷，屋里火塘温着醪酒芋艿，老少围坐闲话，倒比外面暖和得多。'
-  },
-  大寒: {
-    greet: '大寒岁暮风紧，檐下薄雪映日，村舍炊烟飘得最暖和。',
-    farming: '大寒是岁末最冷的辰光，田亩休养地力，家家晒好腊肉腌菜、筛净留种的金粟，静候东风解冻开春。',
-    closing: '大寒一过便近立春，熬过这几日寒气，溪畔柳梢很快就要返青啰。'
-  },
-  立春: {
-    greet: '今岁刚交立春，东风解了溪边薄冻，柳条都暗暗抽出嫩芽啦。',
-    farming: '立春过后地气回暖，村人先把农具搬到院里上松脂油、修好田埂沟渠，再拣出饱满谷种晾晒备耕。',
-    closing: '一年之计在于春，立春迎得暖风来，往后田畴桑竹便日日有生机。'
-  },
-  雨水: {
-    greet: '雨水时节空气润得很，山涧泉水渐活，竹筒车转得越发轻快。',
-    farming: '雨水贵如油，田里引山泉润透冬泥，老农开始套牛浅耕备墒，妇人也忙着清扫蚕室、晾晒桑筐。',
-    closing: '春雨润物无声，田土吃饱了水，今年春苗准保长势喜人。'
-  },
-  惊蛰: {
-    greet: '惊蛰一到草木苏醒，桃枝已满含红蕾，池塘泥底也渐有生息。',
-    farming: '惊蛰前后春耕正式开张！东垄清早便套上水牛翻耕熟土，菜畦撒下瓜豆菘菜籽，鸡鸭也满坡刨虫吃。',
-    closing: '惊蛰一声醒百虫，田间人声牛哞相和，整个山谷都活泛起来了。'
-  },
-  春分: {
-    greet: '春分昼夜平分，夹岸桃花初绽，草地软得踩上去全无寒意。',
-    farming: '春分暖湿恰好，村里趁晴播下早稻秧种，修剪后坡桑枝；妇人提着竹篮采嫩荠菜做饼，香透半条街。',
-    closing: '春分风软日和，桃林芳草鲜美，正是踏青赏花、勤理春田的好光景。'
-  },
-  清明: {
-    greet: '正值清明时节，桃林落英飘得满径都是，村口溪水也暖和起来了。',
-    farming: '清明前后种瓜点豆，水牛一早便拉曲木犁翻熟春泥；妇人拾掇蚕匾织麻，孩童折了嫩柳插在门楣上祈个岁安。',
-    closing: '清明风清景明，桃瓣随溪水流过木桥，咱们山中人只盼年年风调雨顺。'
-  },
-  谷雨: {
-    greet: '眼下刚进谷雨，山间润气正足，家家忙着播秧采头茬春茶哩。',
-    farming: '谷雨最宜采春茶与育秧！后山茶坡新芽肥厚，炒出来清香甘润；水田引溪灌满，过几日便能起秧移栽啰。',
-    closing: '雨生百谷，谷雨过罢桑叶也长齐了，春蚕上簇、新茶入瓮，满村都是清香。'
-  },
-  立夏: {
-    greet: '立夏南风一吹，满坡桑叶肥厚翠绿，树荫底也渐显清凉啦。',
-    farming: '立夏农事紧，东边水田忙着蓄水插早秧，西郊妇人天不亮便提筐采桑喂春蚕，院里织机咔哒响到日落。',
-    closing: '立夏万物并秀，看田里秧苗日日拔节、蚕宝宝沙沙食叶，心里头最踏实。'
-  },
-  小满: {
-    greet: '小满时节麦穗初盈，竹林里头已有早蝉试着鸣了两声哩。',
-    farming: '小满动三车——溪边筒车日夜提水灌高田，院里缫车抽新丝，石碓踏着舂新麦，家家户户都忙得脚不沾地。',
-    closing: '麦粒小满未全盈，山里人做事也讲究留三分余地，从容过日子才长久。'
-  },
-  芒种: {
-    greet: '芒种一到最是农忙，东垄秧苗刚插齐，池塘新荷也探出水面了。',
-    farming: '芒种又称忙种：趁这几日雨水丰沛，男丁弯腰抢插晚稻、收割早麦，晌午只在瓜庐荫下喝碗凉泉歇半刻。',
-    closing: '芒种流尽田间汗，换来秋日满仓粮；歇晚了去水亭吹吹荷风，乏气全消。'
-  },
-  夏至: {
-    greet: '夏至白日最长，满池红荷正艳，往竹荫水亭下走最是凉爽。',
-    farming: '夏至秧苗已稳，每日只需看护水口深浅、拔除田埂杂草；日头最毒时大伙歇在瓜庐或社树荫里下六博避暑。',
-    closing: '夏至昼长夜短，听着蝉声蛙鸣、吹着荷塘清风，山中岁月静得像停住一般。'
-  },
-  小暑: {
-    greet: '小暑熏风阵阵，水车吱呀送凉，大伙趁清早凉快下田除草哩。',
-    farming: '小暑田禾最喜温热与活水，筒车和竹枧昼夜不停引溪润田；家家趁烈日把陈谷、书籍与葛布搬到晒场翻晾。',
-    closing: '小暑虽热，溪畔竹林浓荫遮日，汲一桶深井凉泉湃上甜瓜最解暑气。'
-  },
-  大暑: {
-    greet: '大暑蝉鸣满竹林，老水牛一早就泡进浅塘泥水里躲日头啰。',
-    farming: '大暑日头烈，庄稼人辰时前便把锄草追肥的活做完，午间全歇在茅亭瓜庐纳凉，傍晚再浇灌菜畦。',
-    closing: '大暑蒸出稻花香，忍得几日酷暑，田里的谷穗便能灌满浆水哩。'
-  },
-  立秋: {
-    greet: '立秋过后云淡天高，早晚已带丝丝凉意，稻穗渐泛微金啦。',
-    farming: '立秋看田色，早稻开始抽穗扬花，农人紧着疏通排水沟、防秋风倒伏，菜园里也趁凉补种秋菘萝卜。',
-    closing: '一叶落而知秋，立秋晚风拂过晒场，蝉声渐歇，秋虫便要接替奏曲了。'
-  },
-  处暑: {
-    greet: '处暑暑气渐收，傍晚山谷常铺满晚霞，田头风吹着可舒坦。',
-    farming: '处暑稻粟日渐饱满，田头扎好草人护住谷穗防雀啄，家家把晒谷坪扫净压实，预备过阵子开镰收割。',
-    closing: '处暑天高气爽，稻穗低头、晚霞映溪，正是登高望远的好时节。'
-  },
-  白露: {
-    greet: '白露清晨草叶凝珠，溪畔蒹葭微凉，满畴秋禾都沉甸甸了。',
-    farming: '白露秋分夜，一夜冷一夜。村里忙着采摘秋茶、收晒早熟谷豆，院角瓦瓮也酿起了甜醇的新米醪酒。',
-    closing: '白露生凉，趁日暖多晒几匾干菜干果，入冬灶上便不愁鲜味。'
-  },
-  秋分: {
-    greet: '秋分一过平畴金粟低垂，晒场这几日全飘着新谷稻香哩。',
-    farming: '秋分正是秋收大忙！东垄西畴镰声沙沙，独轮木车一车车把金粟推上晒场脱粒扬糠，老少脸上全挂着笑。',
-    closing: '春种一粒粟，秋收万颗子；秋分满坪金谷晒透入仓，心里最是安稳。'
-  },
-  寒露: {
-    greet: '寒露露重草寒，后坡乌桕和枫林都初染丹砂，好看得很呢。',
-    farming: '寒露抢收晚稻与山果，男丁忙着翻耕冬闲地种冬麦，老丈们则去山坡采摘甘菊与霜桑叶晒干留着冬日煎茗。',
-    closing: '寒露枫红菊黄，登临北岭观云亭看一层层霜林，满谷都像画卷一样。'
-  },
-  霜降: {
-    greet: '霜降晓霜覆檐，东篱野菊开得正艳，后坡霜叶全红透了。',
-    farming: '霜降前得把地里最后一批晚粟与薯芋收尽入窖，给茅檐补厚新茅草、修检烟囱土灶，稳稳当当迎冬天。',
-    closing: '霜叶红于二月花，霜降赏罢秋菊饮盏新醅，一年的辛劳便算圆满收尾。'
-  },
-  立冬: {
-    greet: '立冬水落石出，归鸟早早栖上林梢，山谷静得能听见落叶声。',
-    farming: '立冬补冬藏粮：谷仓封实、干柴码满屋檐底，水牛添足干草精料入暖栏，大伙卸下重活准备过冬歇。',
-    closing: '立冬万物闭藏，田亩休耕养肥，村人也趁冬闲访邻小酌、击缶唱谣。'
-  },
-  小雪: {
-    greet: '小雪山岚清冷，偶有零星薄雪拂过檐角，屋里炉火初温哩。',
-    farming: '小雪封地前给菜畦覆上枯草保温，家家腌制冬菜、烘烤干笋，夜里火塘边捻麻补网，一点也不觉闷。',
-    closing: '小雪初寒茶正热，来村口草寮或屋檐下喝碗温姜茗，浑身都暖融融的。'
-  },
-  大雪: {
-    greet: '大雪时节山中落了薄雪，田畴歇犁、老牛入栏，家家火塘煨着热芋与温酒哩。',
-    farming: '俗话说瑞雪兆丰年，大雪盖实冬麦冻死田间虫卵，开春化水最润土；村人趁雪闲修补犁锄、围炉叙旧。',
-    closing: '大雪覆满千山茅檐，屋里火光橘暖、瓦瓮茶香袅袅，正是山中清静好时光。'
-  },
-  冬至: {
-    greet: '今日冬至岁寒日短，薄雪映着暖灯，早早添旺火塘温酒最舒坦。',
-    farming: '冬至一阳生，村里早封了田犁，灶上慢炖走地肥鸡与新芋，亲邻互赠米糕醪酒，夜里围炉拍缶听古谣。',
-    closing: '冬至大如年，过了今日白昼便渐渐拉长，转眼又是一年桃花满溪啰。'
-  }
-};
+// 二十四节气农事与村俗语库（源自 src/data/dialogue-trees.json）
+const SOLAR_TERM_LORE = dialogueTrees.solarTerms || {};
+const FESTIVALS = dialogueTrees.festivals || {};
+const QUEST_CALLBACKS = dialogueTrees.questCallbacks || {};
+const ACTIVITY_CALLBACKS = dialogueTrees.activityCallbacks || {};
+const GIFT_RESPONSES = dialogueTrees.giftResponses || {};
+const SEASON_ATMO = dialogueTrees.seasonAtmosphere || {};
+const ROLE_TREES = dialogueTrees.roleTrees || {};
 
 function hashKey(str = '') {
   let h = 2166136261 >>> 0;
@@ -157,7 +45,8 @@ function safeClockText(getWorldClock, sky, getPhenology) {
   const rain = Number(sky?.rainIntensity ?? 0);
   const snow = Number(sky?.snowIntensity ?? 0);
   const st = typeof getWorldClock === 'function' ? getWorldClock()?.getState?.() : null;
-  const phId = typeof getPhenology === 'function' ? (getPhenology()?.getStats?.()?.phenologyId || 'spring') : 'spring';
+  const phObj = typeof getPhenology === 'function' ? getPhenology() : null;
+  const phId = phObj?.currentId || phObj?.getStats?.()?.phenologyId || 'spring';
   const seasonWord =
     phId === 'summer' ? '夏木阴阴' :
       phId === 'autumn' ? '秋粟垂金' :
@@ -173,6 +62,7 @@ function safeClockText(getWorldClock, sky, getPhenology) {
         phId === 'winter' ? '大雪' : '清明';
   const solarTerm = (st?.solarTerm && SOLAR_TERM_LORE[st.solarTerm]) ? st.solarTerm : defaultSolarTerm;
   const solarLore = SOLAR_TERM_LORE[solarTerm] || SOLAR_TERM_LORE.清明;
+  const festival = FESTIVALS[solarTerm] || null;
   const timeWord =
     timeId === 'dawn' ? '清晨薄光' :
       timeId === 'dusk' ? '暮色将合' :
@@ -182,7 +72,20 @@ function safeClockText(getWorldClock, sky, getPhenology) {
       (rain > 0.28 || weatherId === 'rain') ? '细雨沾衣' :
         weatherId === 'mist' ? '山岚轻笼' :
           weatherId === 'wind' ? '风动竹林' : '晴空朗润';
-  return { timeId, weatherId, rain, snow, shichen, solarTerm, solarLore, timeWord, weatherWord, phenologyId: phId, seasonWord };
+  return {
+    timeId,
+    weatherId,
+    rain,
+    snow,
+    shichen,
+    solarTerm,
+    solarLore,
+    festival,
+    timeWord,
+    weatherWord,
+    phenologyId: phId,
+    seasonWord
+  };
 }
 
 function buildPersona(target) {
@@ -241,6 +144,23 @@ function describeActivity(target, ctx) {
   const ref = target?.ref || {};
   const mode = ref.mode || '';
   const act = ref.activity || ref.task || ref.station?.kind || '';
+  if (ref.indoorHouseId) {
+    const room = ref.indoorHouseName || '屋中';
+    if (ref.indoorMode === 'rain' || ctx.rain > 0.28) {
+      return `正于${room}炉畔避雨，见你推门进来含笑相迎`;
+    }
+    if (ref.indoorMode === 'snow' || ctx.snow > 0.25) {
+      return `正于${room}围炉避雪，见客入室便起身让座`;
+    }
+    return `归家后正于${room}灯下小坐歇息，起身拱手迎客`;
+  }
+  if (ref.verandaHouseId) {
+    const room = ref.verandaHouseName || '前廊';
+    if (ref.verandaMode === 'snow' || ctx.snow > 0.25) {
+      return `正倚着${room}前廊木柱赏雪闲话，见你停步微笑颔首`;
+    }
+    return `正于${room}前廊檐下观雨闲谈，见你驻足含笑相迎`;
+  }
   if (ref.role === 'plowman' || act === 'plowing') {
     if (ref.winterRest) return '正添上干草照看暖栏里卧刍避寒的老牛';
     if (ref.rainRest || ctx.rain > 0.28) return '正牵牛收犁在田头避雨歇气';
@@ -380,9 +300,87 @@ function buildWildsRumorBranch(role, wildsEggState) {
   };
 }
 
-function buildConversationScript(target, persona, mem, ctx, wildsEggState = null) {
+function findCallbackOpening(role, worldMemo) {
+  if (!worldMemo) return '';
+  // 1. 优先响应已结卷的乡邻支线托付
+  const completed = Array.isArray(worldMemo.completedQuests) ? worldMemo.completedQuests : [];
+  for (let i = completed.length - 1; i >= 0; i--) {
+    const cb = QUEST_CALLBACKS[completed[i]];
+    if (cb && Array.isArray(cb.roles) && cb.roles.includes(role)) {
+      return cb.open;
+    }
+  }
+  // 2. 次之响应近来参与过的四季农事小景
+  const acts = worldMemo.activities || {};
+  for (const actId of ['silkworm', 'melon', 'flail', 'manger']) {
+    if ((acts[actId] || 0) > 0) {
+      const cb = ACTIVITY_CALLBACKS[actId];
+      if (cb && Array.isArray(cb.roles) && cb.roles.includes(role)) {
+        return cb.line;
+      }
+    }
+  }
+  // 3. 设宴举杯后的村邻记忆
+  if (worldMemo.attendedFeast) {
+    const cb = QUEST_CALLBACKS['main-feast'];
+    if (cb && Array.isArray(cb.roles) && cb.roles.includes(role)) {
+      return cb.open;
+    }
+  }
+  return '';
+}
+
+function makeFestivalBranch(fest) {
+  return {
+    line: fest.branchLine,
+    replies: (fest.replies || []).map(r => ({ label: r.label, topic: r.topic })),
+    closings: { ...(fest.closings || {}) }
+  };
+}
+
+function buildDataDrivenTree(treeDef, role, fallbackLines, hasCustomLines, isRepeat, envLine, ctx, callbackLine) {
+  const fest = ctx.festival;
+  const seasonNote = SEASON_ATMO[ctx.phenologyId]?.village || '';
+  const baseOpen = hasCustomLines ? fallbackLines[0] : (treeDef.openLead || fallbackLines[0]);
+  const lead = isRepeat
+    ? (callbackLine || `${treeDef.repeatLead || '又逢着故客啦！'}${envLine || fallbackLines[1] || baseOpen}`)
+    : (callbackLine ? `${callbackLine} ${envLine || baseOpen}` : (envLine ? `${envLine} ${baseOpen}` : baseOpen));
+
+  const replies = (treeDef.replies || []).map(r => ({ label: r.label, topic: r.topic }));
+  const branches = {};
+  for (const [k, br] of Object.entries(treeDef.branches || {})) {
+    const closings = { ...(br.closings || {}) };
+    if (seasonNote && Object.keys(closings).length) {
+      const firstKey = Object.keys(closings)[0];
+      if (!closings[firstKey].includes(seasonNote.slice(0, 6))) {
+        closings[firstKey] = `${closings[firstKey]} ${seasonNote}`;
+      }
+    }
+    branches[k] = {
+      line: br.line,
+      replies: (br.replies || []).map(r => ({ label: r.label, topic: r.topic })),
+      closings
+    };
+  }
+  // 节令期间：将第 2 个常规话题柔顺替换为当前节气节令风俗，保持 2 选项克制排版
+  if (fest && replies.length >= 2) {
+    replies[1] = { label: fest.replyLabel, topic: '__festival__' };
+    branches.__festival__ = makeFestivalBranch(fest);
+  }
+  return {
+    turn0: {
+      topic: treeDef.topic || role,
+      line: lead,
+      replies
+    },
+    branches
+  };
+}
+
+function buildConversationScript(target, persona, mem, ctx, wildsEggState = null, worldMemo = null) {
   const role = persona.role;
-  const fallbackLines = Array.isArray(target?.lines) && target.lines.length
+  const hasCustomLines = Array.isArray(target?.lines) && target.lines.length > 0;
+  const fallbackLines = hasCustomLines
     ? target.lines
     : ['客人一路辛苦，先在村里缓步走走，看看这田池桑竹罢。'];
   const isRepeat = mem.visits > 0;
@@ -392,6 +390,9 @@ function buildConversationScript(target, persona, mem, ctx, wildsEggState = null
   const isNight = ctx.timeId === 'night';
   const isDawn = ctx.timeId === 'dawn';
   const isDusk = ctx.timeId === 'dusk';
+  const callbackLine = isRepeat ? findCallbackOpening(role, worldMemo) : '';
+  const fest = ctx.festival;
+  const seasonAtmo = SEASON_ATMO[ctx.phenologyId] || SEASON_ATMO.spring || {};
 
   let envLine = '';
   if (isSnowing) {
@@ -412,6 +413,8 @@ function buildConversationScript(target, persona, mem, ctx, wildsEggState = null
     envLine = `日脚偏西了，家家土烟囱都飘出淡蓝炊烟，老牛也牵回社树下反刍。`;
   } else if (isMist) {
     envLine = '山岚顺着后山竹林漫下来，远山只剩几道淡墨影子，走路留心石阶滑脚。';
+  } else if (fest?.villagerGreet && !role.startsWith('wuling_')) {
+    envLine = fest.villagerGreet;
   } else if (ctx.solarLore?.greet) {
     envLine = ctx.solarLore.greet;
   } else if (ctx.phenologyId === 'winter') {
@@ -422,50 +425,69 @@ function buildConversationScript(target, persona, mem, ctx, wildsEggState = null
     envLine = '盛夏蝉声满树，池塘红荷正艳，往竹荫水亭下走最是凉爽。';
   }
 
-  // Build role-tailored multi-turn script
+  // 1. 专属数据驱动角色树（社树长老、六博弈客/观弈客、击缶歌者/夜宴乡邻、养蜂翁、浣衣妇、村渔）
+  if (
+    role === 'shrine_elder' ||
+    role === 'liubo_player' ||
+    role === 'liubo_watcher' ||
+    role === 'fou_singer' ||
+    role === 'night_feaster' ||
+    role === 'beekeeper' ||
+    role === 'washer' ||
+    role === 'trapper'
+  ) {
+    const def = ROLE_TREES[role];
+    if (def) {
+      return buildDataDrivenTree(def, role, fallbackLines, hasCustomLines, isRepeat, envLine, ctx, callbackLine);
+    }
+  }
+
+  // 2. 设酒杀鸡家宴主角群
   if (role === 'feast_host' || role === 'feast_elder' || role === 'feast_guest') {
     const t0 = isRepeat
-      ? `贵客又回来坐坐？${envLine || '灶上还有温着的粟米醪酒，尽管取耳杯添满！'}`
+      ? (callbackLine || `贵客又回来坐坐？${envLine || '灶上还有温着的粟米醪酒，尽管取耳杯添满！'}`)
       : fallbackLines[0];
-    return {
-      turn0: {
-        topic: 'feast-welcome',
-        line: t0,
+    const replies = [
+      { label: '问山中先世避乱之事', topic: 'ancestors' },
+      fest
+        ? { label: fest.replyLabel, topic: '__festival__' }
+        : { label: '赞这鸡黍饮食与谷中风物', topic: 'customs' }
+    ];
+    const branches = {
+      ancestors: {
+        line: '先世当年避秦末乱兵，携老扶幼自黑石长缝寻得此处绝境，自此闭居耕读。听你方才说起外头朝代屡改，竟不知有汉，无论魏晋！',
         replies: [
-          { label: '问山中先世避乱之事', topic: 'ancestors' },
-          { label: '赞这鸡黍饮食与谷中风物', topic: 'customs' }
-        ]
+          { label: '道外间赋役不息，难得此处清平', topic: 'peace' },
+          { label: '问谷中人平日可常忆山外', topic: 'memory' }
+        ],
+        closings: {
+          peace: '可不是么！只求年年风调雨顺、老少相安，外间争逐随它去——只是谷中之事，客人莫要向外间多宣扬才好。',
+          memory: '最初两代或许还望过山头飞鸟，久了便只认得这四围桃花、几亩水田与檐下燕巢啰。'
+        }
       },
-      branches: {
-        ancestors: {
-          line: '先世当年避秦末乱兵，携老扶幼自黑石长缝寻得此处绝境，自此闭居耕读。听你方才说起外头朝代屡改，竟不知有汉，无论魏晋！',
-          replies: [
-            { label: '道外间赋役不息，难得此处清平', topic: 'peace' },
-            { label: '问谷中人平日可常忆山外', topic: 'memory' }
-          ],
-          closings: {
-            peace: '可不是么！只求年年风调雨顺、老少相安，外间争逐随它去——只是谷中之事，客人莫要向外间多宣扬才好。',
-            memory: '最初两代或许还望过山头飞鸟，久了便只认得这四围桃花、几亩水田与檐下燕巢啰。'
-          }
-        },
-        customs: {
-          line: '粗陶釜炖的走地肥鸡配后山新笋，再温一壶村酿。谷里没有豪强官吏，邻里谁家有了贵客，大伙轮流延请设食，原是祖宗留下的老礼。',
-          replies: [
-            { label: '请教竹亭六博与击缶之乐', topic: 'leisure' },
-            { label: '致谢主人盛意相待', topic: 'thanks' }
-          ],
-          closings: {
-            leisure: `${leadSolarText(ctx.solarTerm, ctx.solarLore.closing)} 白日各忙桑麻稻粱，闲时便在竹亭摆青石盘行六博，晴夜在晒场击缶而歌，全不图虚名。`,
-            thanks: '客气什么！你既穿得过那三十步幽狭石口来到这里，便是山川送来的稀客，快再多住两日。'
-          }
+      customs: {
+        line: '粗陶釜炖的走地肥鸡配后山新笋，再温一壶村酿。谷里没有豪强官吏，邻里谁家有了贵客，大伙轮流延请设食，原是祖宗留下的老礼。',
+        replies: [
+          { label: '请教竹亭六博与击缶之乐', topic: 'leisure' },
+          { label: '致谢主人盛意相待', topic: 'thanks' }
+        ],
+        closings: {
+          leisure: `${leadSolarText(ctx.solarTerm, ctx.solarLore.closing)} 白日各忙桑麻稻粱，闲时便在竹亭摆青石盘行六博，晴夜在晒场击缶而歌，全不图虚名。`,
+          thanks: '客气什么！你既穿得过那三十步幽狭石口来到这里，便是山川送来的稀客，快再多住两日。'
         }
       }
     };
+    if (fest) branches.__festival__ = makeFestivalBranch(fest);
+    return {
+      turn0: { topic: 'feast-welcome', line: t0, replies },
+      branches
+    };
   }
 
+  // 3. 村中百工（织染村妇、老木匠、编篾老丈）
   if (role === 'weaver' || role === 'carpenter' || role === 'bamboo_artisan') {
     const t0 = isRepeat
-      ? `咦，又逛回这儿了？${envLine || `趁${ctx.shichen}天色好，我再把这手头活计赶完一段。`}`
+      ? (callbackLine || `咦，又逛回这儿了？${envLine || `趁${ctx.shichen}天色好，我再把这手头活计赶完一段。`}`)
       : (envLine ? `${envLine} ${fallbackLines[0]}` : fallbackLines[0]);
     const craftAsk = role === 'weaver'
       ? '问葛麻纺织与蓝靛染布诀窍'
@@ -495,7 +517,7 @@ function buildConversationScript(target, persona, mem, ctx, wildsEggState = null
           ],
           closings: {
             weatherPrep: '早就习惯了！云脚一沉、风声变紧，院里大伙齐手收匾端盆，比看更漏还准哩。',
-            praise: '不过顺着木性竹性做些应手家什，客人喜欢，往屋檐下坐会儿歇气便是。'
+            praise: `不过顺着木性竹性做些应手家什，客人喜欢，往屋檐下坐会儿歇气便是。${seasonAtmo.craft ? ' ' + seasonAtmo.craft : ''}`
           }
         },
         villageLife: {
@@ -513,6 +535,7 @@ function buildConversationScript(target, persona, mem, ctx, wildsEggState = null
     };
   }
 
+  // 4. 扶犁农人
   if (role === 'plowman') {
     const plowOpen = isRaining
       ? '雨点打湿田泥黏铧，我刚抬犁引青牯退到田头歇气——你看它曲膝卧得多安稳，客人也去前头瓜庐檐下躲躲雨罢！'
@@ -522,7 +545,7 @@ function buildConversationScript(target, persona, mem, ctx, wildsEggState = null
           ? '趁卯时露水未干、熟土酥润，套上曲木轭走头一趟最省牛力；听这生铁铧破土沙沙作响，心里头就踏实！'
           : (fallbackLines[0] || '客人行田埂留神脚下新泥！这头青牯性子温厚，负着曲木轭不消催逼，一步一沟走得笔管条直。');
     const t0 = isRepeat
-      ? `又踱到田头来看牛耕啦！${isRaining || isNight || isDusk ? plowOpen : '你听这犁铧翻开湿泥沙沙的声响，再走两趟便让青牯歇晌饮水。'}`
+      ? (callbackLine || `又踱到田头来看牛耕啦！${isRaining || isNight || isDusk ? plowOpen : '你听这犁铧翻开湿泥沙沙的声响，再走两趟便让青牯歇晌饮水。'}`)
       : plowOpen;
     return {
       turn0: {
@@ -560,6 +583,7 @@ function buildConversationScript(target, persona, mem, ctx, wildsEggState = null
     };
   }
 
+  // 5. 汲水妇 / 牧牛人
   if (role === 'well_drawer' || role === 'herder') {
     const wellOpen = isRaining
       ? '刚把井台木桶收进檐下，正好同邻人避雨歇口气。客人衣襟潮了罢？来廊下站站！'
@@ -573,7 +597,7 @@ function buildConversationScript(target, persona, mem, ctx, wildsEggState = null
               ? '咱们村两头壮水牛轮班出力：东垄那头青牯正负轭拉曲木犁翻旱田，塘里这头便浸在泥水里歇力躲虻，背上还常立着白鹭呢。'
               : '咱们村中这口青石古井通着深山暗脉，冬暖夏凉，大伙清晨汲水总要聊聊哪丘田今日套牛开犁。');
     const t0 = isRepeat
-      ? `又行到这儿啦！${envLine || wellOpen}`
+      ? (callbackLine || `又行到这儿啦！${envLine || wellOpen}`)
       : wellOpen;
     return {
       turn0: {
@@ -613,9 +637,10 @@ function buildConversationScript(target, persona, mem, ctx, wildsEggState = null
     };
   }
 
-  if (role === 'washer' || role === 'trapper' || role === 'basket' || role === 'worker' || role === 'hut_farmer' || role === 'beekeeper') {
+  // 6. 田夫 / 瓜庐田夫 / 老妇
+  if (role === 'basket' || role === 'worker' || role === 'hut_farmer') {
     const t0 = isRepeat
-      ? `又逢着你啦！${mem.lastTopic === 'waterwork' ? '方才说起的水车与鱼笼，这会儿去看了吗？' : (envLine || fallbackLines[1] || fallbackLines[0])}`
+      ? (callbackLine || `又逢着你啦！${mem.lastTopic === 'waterwork' ? '方才说起的水车与鱼笼，这会儿去看了吗？' : (envLine || fallbackLines[1] || fallbackLines[0])}`)
       : (envLine ? `${envLine} ${fallbackLines[0]}` : fallbackLines[0]);
     return {
       turn0: {
@@ -665,49 +690,52 @@ function buildConversationScript(target, persona, mem, ctx, wildsEggState = null
     };
   }
 
+  // 7. 村中童子
   if (role.startsWith('child')) {
     const t0 = isRepeat
       ? (isNight ? '阿娘刚喊我回屋去哩，外客明儿天亮再来跟我们比斗草和打水漂罢！' : '大哥哥你回来啦！你看我刚拾到一片花纹可好看的鹅卵石！')
       : (envLine || fallbackLines[0]);
-    return {
-      turn0: {
-        topic: 'childplay',
-        line: t0,
+    const replies = [
+      { label: '问山缝外面与村里好玩去处', topic: 'play' },
+      fest
+        ? { label: fest.replyLabel, topic: '__festival__' }
+        : { label: '夸他眼尖手巧，再聊聊村中长辈', topic: 'elders' }
+    ];
+    const branches = {
+      play: {
+        line: fallbackLines[1] || '我可知道哪儿好玩：先看老木匠刨出卷卷的香木花，再去社树底下抽木陀螺，傍晚去水边看桃花瓣打转！',
         replies: [
-          { label: '问山缝外面与村里好玩去处', topic: 'play' },
-          { label: '夸他眼尖手巧，再聊聊村中长辈', topic: 'elders' }
-        ]
+          { label: '答应待会儿过去瞧一瞧', topic: 'agree' },
+          { label: '问山谷里头哪里藏着古怪物件', topic: 'secret' }
+        ],
+        closings: {
+          agree: '那说定啰！别踩扁田埂边的车前草，留几根耐扯的明日跟我比斗草！',
+          secret: '听说老樟树后坡和古井石头那儿，以前老人们藏过竹简木匣呢，我个头矮还够不着。'
+        }
       },
-      branches: {
-        play: {
-          line: fallbackLines[1] || '我可知道哪儿好玩：先看老木匠刨出卷卷的香木花，再去社树底下抽木陀螺，傍晚去水边看桃花瓣打转！',
-          replies: [
-            { label: '答应待会儿过去瞧一瞧', topic: 'agree' },
-            { label: '问山谷里头哪里藏着古怪物件', topic: 'secret' }
-          ],
-          closings: {
-            agree: '那说定啰！别踩扁田埂边的车前草，留几根耐扯的明日跟我比斗草！',
-            secret: '听说老樟树后坡和古井石头那儿，以前老人们藏过竹简木匣呢，我个头矮还够不着。'
-          }
-        },
-        elders: {
-          line: '社树下的老阿翁活过好多轮春社秋社了，一肚子古时候躲避秦兵的故事；织布的阿婶还会做甜甜的桑葚米糕哩！',
-          replies: [
-            { label: '笑问他平时最怕家里什么差事', topic: 'chore' },
-            { label: '嘱咐他别跑太近深塘水边', topic: 'care' }
-          ],
-          closings: {
-            chore: '最怕突然起风下雨，得一路跑着端竹匾收干笋，少收一片都要挨阿爷念叨！',
-            care: '晓得啦！水浅着呢，我有竹竿探深浅才不敢滑下青石！'
-          }
+      elders: {
+        line: '社树下的老阿翁活过好多轮春社秋社了，一肚子古时候躲避秦兵的故事；织布的阿婶还会做甜甜的桑葚米糕哩！',
+        replies: [
+          { label: '笑问他平时最怕家里什么差事', topic: 'chore' },
+          { label: '嘱咐他别跑太近深塘水边', topic: 'care' }
+        ],
+        closings: {
+          chore: '最怕突然起风下雨，得一路跑着端竹匾收干笋，少收一片都要挨阿爷念叨！',
+          care: '晓得啦！水浅着呢，我有竹竿探深浅才不敢滑下青石！'
         }
       }
     };
+    if (fest) branches.__festival__ = makeFestivalBranch(fest);
+    return {
+      turn0: { topic: 'childplay', line: t0, replies },
+      branches
+    };
   }
 
+  // 8. 采药老丈 / 北垅老农（保持 2 选项契约）
   if (role === 'herbalist' || role === 'terrace_farmer') {
     const t0 = isRepeat
-      ? `又行到北山坞来啦！${envLine || fallbackLines[1] || fallbackLines[0]}`
+      ? (callbackLine || `又行到北山坞来啦！${envLine || fallbackLines[1] || fallbackLines[0]}`)
       : (envLine ? `${envLine} ${fallbackLines[0]}` : fallbackLines[0]);
     const isHerb = role === 'herbalist';
     return {
@@ -745,16 +773,17 @@ function buildConversationScript(target, persona, mem, ctx, wildsEggState = null
           ],
           closings: {
             goEast: '石阶平缓好走，亭下石凳正好西望全谷烟霞，莫错过那株迎客苍松！',
-            thanks: '慢步细赏罢，山风微凉，走累了随时回来歇脚饮茶。'
+            thanks: `慢步细赏罢，山风微凉，走累了随时回来歇脚饮茶。${seasonAtmo.mountain ? ' ' + seasonAtmo.mountain : ''}`
           }
         }
       }
     };
   }
 
+  // 9. 四围山岭高士与茶农（保持 3 选项含山野奇踪 rumor）
   if (role === 'mountain_tea_host' || role === 'tea_picker' || role === 'woodcutter' || role === 'lanke_elder' || role === 'kiln_potter' || role === 'mountain_hermit' || role === 'altar_keeper' || role === 'spring_scholar' || role === 'tea_roaster') {
     const t0 = isRepeat
-      ? `又登岭来寻清静啦！${envLine || fallbackLines[1] || fallbackLines[0]}`
+      ? (callbackLine || `又登岭来寻清静啦！${envLine || fallbackLines[1] || fallbackLines[0]}`)
       : (envLine ? `${envLine} ${fallbackLines[0]}` : fallbackLines[0]);
     const topicLabelA = role === 'mountain_tea_host' || role === 'tea_picker'
       ? '请教松风煎茶与山坡云雾茶垄'
@@ -800,7 +829,7 @@ function buildConversationScript(target, persona, mem, ctx, wildsEggState = null
             { label: '问雨雪晴夜岭上光景如何', topic: 'weather' }
           ],
           closings: {
-            praise: '山不在高，有人烟茶火便不寂寥；客人走乏了，只管在茶寮竹凳或松下石墩歇脚！',
+            praise: `山不在高，有人烟茶火便不寂寥；客人走乏了，只管在茶寮竹凳或松下石墩歇脚！${seasonAtmo.mountain ? ' ' + seasonAtmo.mountain : ''}`,
             weather: '落雨时茅檐下听松涛煮热茗，冬日看薄雪覆满茶垄与苍松，四时都有看不够的画意。'
           }
         },
@@ -820,6 +849,7 @@ function buildConversationScript(target, persona, mem, ctx, wildsEggState = null
     };
   }
 
+  // 10. 武陵溪外（完整保留冬雪、寒江渔火、雪霁冰檐滴水等回归语料）
   if (role === 'wuling_fisherman' || role === 'wuling_woodcutter' || role === 'wuling_herbalist') {
     const isWinterWuling = isSnowing || ctx.phenologyId === 'winter';
     const isWinterNight = isWinterWuling && (isNight || isDusk);
@@ -907,6 +937,7 @@ function buildConversationScript(target, persona, mem, ctx, wildsEggState = null
     };
   }
 
+  // 11. 村郊三人（完整保留冬雪陈桑姜茗、雪村暖茗回归语料）
   if (role === 'outskirt_greeter' || role === 'outskirt_farmer' || role === 'outskirt_gatherer') {
     const isWinterOutskirt = isSnowing || ctx.phenologyId === 'winter';
     const isWinterNightOut = isWinterOutskirt && (isNight || isDusk);
@@ -929,7 +960,9 @@ function buildConversationScript(target, persona, mem, ctx, wildsEggState = null
           ? '下雪天正好给桑树覆层雪被杀虫！竹架和晒匾我都拾掇利索了，待春风一回暖，这西郊便又是满林新翠。'
           : '寒冬桑叶落尽、枝干舒朗，趁农闲修补高竹篓与圆竹匾，静候明年春蚕吐丝哩。');
     const t0 = isRepeat
-      ? `贵客又行到村郊来啦！${isWinterOutskirt ? winterOutGreeting : (envLine || fallbackLines[1] || fallbackLines[0])}`
+      ? (isWinterOutskirt
+        ? `贵客又行到村郊来啦！${winterOutGreeting}`
+        : (callbackLine || `贵客又行到村郊来啦！${envLine || fallbackLines[1] || fallbackLines[0]}`))
       : (isWinterOutskirt ? winterOutGreeting : (envLine ? `${envLine} ${fallbackLines[0]}` : fallbackLines[0]));
     const askA = role === 'outskirt_greeter'
       ? (isWinterThawOut
@@ -990,48 +1023,86 @@ function buildConversationScript(target, persona, mem, ctx, wildsEggState = null
     };
   }
 
-  // General elder / shrine_elder / liubo / singer / walker / talker / villager
+  // 12. 村中老翁（elder）与漫游村邻（walker / talker / villager）
+  // 严格保持 2 选项，且首选项必为「{solarTerm}」节气农事分支以兼容全部 24 节气回归契约
+  const elderDef = ROLE_TREES.elder || {};
+  const isElder = role === 'elder';
   const t0 = isRepeat
-    ? `又见客人漫步至此，${mem.lastTopic === 'world' ? '刚才聊起山外年景，老汉心中倒还思量着呢。' : (envLine || fallbackLines[1] || fallbackLines[0])}`
+    ? (callbackLine || `${elderDef.repeatLead || '又见客人漫步至此，'}${mem.lastTopic === 'world' ? (elderDef.repeatWorld || '刚才聊起山外年景，老汉心中倒还思量着呢。') : (envLine || fallbackLines[1] || fallbackLines[0])}`)
     : (envLine ? `${envLine} ${fallbackLines[0]}` : fallbackLines[0]);
+
+  const reply2 = fest
+    ? { label: fest.replyLabel, topic: '__festival__' }
+    : (isElder
+      ? { label: elderDef.reply1Label || '问山中四时岁序与先世遗风', topic: 'elderLore' }
+      : { label: '说起山外武陵渔津与沿途所见', topic: 'world' });
+
+  const branches = {
+    solarTerm: {
+      line: leadSolarText(ctx.solarTerm, ctx.solarLore.farming),
+      replies: [
+        { label: '打听何处可细听风物雅韵', topic: 'spots' },
+        { label: '称羡此处顺应四时、黄发垂髫之乐', topic: 'joy' }
+      ],
+      closings: {
+        spots: '顺溪木桥与竹亭旁风最凉，东边田垄能听见水牛低哞与铁犁翻泥的沙沙声；若入暮夜，立在亭下看炊烟低垂最是入画。',
+        joy: ctx.solarLore.closing || fallbackLines[2] || '山中不知历法几经更替，唯愿春畴牛耕顺遂、田谷年年熟，犬吠鸡鸣常在耳畔。'
+      }
+    },
+    world: {
+      line: '你从林尽水源那条幽长石缝穿行数十步进来，一路倒没迷了方向罢？外间尘世听说赋重役繁，果真连片清净溪山也难寻？',
+      replies: [
+        { label: '坦言外间繁喧，此地真似世外', topic: 'peaceful' },
+        { label: '询问谷中人可曾知晓外界朝代', topic: 'era' }
+      ],
+      closings: {
+        peaceful: `既嫌外间繁杂，便多在谷中盘桓数日，喝几碗粗陶新醅再作打算！${seasonAtmo.village ? ' ' + seasonAtmo.village : ''}`,
+        era: '打从先祖遁入山后便不复出焉，什么朝代兴衰早隔断啰，只管耕自己的地、织自己的麻。'
+      }
+    }
+  };
+  if (isElder && elderDef.branch1) {
+    branches.elderLore = {
+      line: elderDef.branch1.line,
+      replies: (elderDef.branch1.replies || []).map(r => ({ label: r.label, topic: r.topic })),
+      closings: { ...(elderDef.branch1.closings || {}) }
+    };
+  }
+  if (fest) {
+    branches.__festival__ = makeFestivalBranch(fest);
+  }
   return {
     turn0: {
-      topic: 'talk',
+      topic: isElder ? 'elder-talk' : 'talk',
       line: t0,
       replies: [
         { label: `问「${ctx.solarTerm}」村中农事与时令`, topic: 'solarTerm' },
-        { label: '说起山外武陵渔津与沿途所见', topic: 'world' }
+        reply2
       ]
     },
-    branches: {
-      solarTerm: {
-        line: leadSolarText(ctx.solarTerm, ctx.solarLore.farming),
-        replies: [
-          { label: '打听何处可细听风物雅韵', topic: 'spots' },
-          { label: '称羡此处顺应四时、黄发垂髫之乐', topic: 'joy' }
-        ],
-        closings: {
-          spots: '顺溪木桥与竹亭旁风最凉，东边田垄能听见水牛低哞与铁犁翻泥的沙沙声；若入暮夜，立在亭下看炊烟低垂最是入画。',
-          joy: ctx.solarLore.closing || fallbackLines[2] || '山中不知历法几经更替，唯愿春畴牛耕顺遂、田谷年年熟，犬吠鸡鸣常在耳畔。'
-        }
-      },
-      world: {
-        line: '你从林尽水源那条幽长石缝穿行数十步进来，一路倒没迷了方向罢？外间尘世听说赋重役繁，果真连片清净溪山也难寻？',
-        replies: [
-          { label: '坦言外间繁喧，此地真似世外', topic: 'peaceful' },
-          { label: '询问谷中人可曾知晓外界朝代', topic: 'era' }
-        ],
-        closings: {
-          peaceful: '既嫌外间繁杂，便多在谷中盘桓数日，喝几碗粗陶新醅再作打算！',
-          era: '打从先祖遁入山后便不复出焉，什么朝代兴衰早隔断啰，只管耕自己的地、织自己的麻。'
-        }
-      }
-    }
+    branches
   };
 }
 
 export function createVillagerDialogue(deps = {}) {
-  const { sky, getWorldClock, getPhenology, getWildsEasterEggs = null, doc } = deps;
+  const {
+    sky,
+    getWorldClock,
+    getPhenology,
+    getWildsEasterEggs = null,
+    getSeasonalGathering = null,
+    sound = null,
+    kinMemory: injectedKinMemory = null,
+    storage = undefined,
+    doc,
+    win
+  } = deps;
+
+  const resolvedStorage = storage !== undefined
+    ? storage
+    : (win?.localStorage || null);
+  const kinMemory = injectedKinMemory || createKinMemory({ storage: resolvedStorage });
+
   const memories = new Map();
   let session = null;
   let totalTurns = 0;
@@ -1044,19 +1115,44 @@ export function createVillagerDialogue(deps = {}) {
   function ensureMemory(target) {
     const key = String(target?.key || 'villager');
     if (!memories.has(key)) {
+      const persisted = kinMemory.getKin(key);
       memories.set(key, {
         identity: buildPersona(target),
-        visits: 0,
-        lastTopic: null,
-        lastTalkMs: 0
+        visits: persisted?.visits || 0,
+        firstTerm: persisted?.firstTerm || '',
+        lastTerm: persisted?.lastTerm || '',
+        lastSeason: persisted?.lastSeason || '',
+        lastTopic: persisted?.lastTopic || null,
+        topics: Array.isArray(persisted?.topics) ? persisted.topics.slice() : [],
+        gifted: Array.isArray(persisted?.gifted) ? persisted.gifted.slice() : [],
+        lastTalkMs: persisted?.lastTalkMs || 0
       });
     }
     return memories.get(key);
   }
 
   function formatMeta(persona, mem, action, ctx) {
-    const visitTag = mem.visits > 0 ? ` · 曾叙${mem.visits}次` : ` · ${persona.trait}`;
-    return `${ctx.seasonWord} · ${ctx.solarTerm} · ${ctx.shichen} · ${ctx.weatherWord} · ${action}${visitTag}`;
+    let visitTag = ` · ${persona.trait}`;
+    if (mem.visits > 0) {
+      const first = mem.firstTerm || ctx.solarTerm;
+      visitTag = first ? ` · 曾于${first}相见` : ' · 曾叙旧谊';
+    }
+    const festTag = ctx.festival ? ` · 【${ctx.festival.term}节令】` : '';
+    return `${ctx.seasonWord} · ${ctx.solarTerm}${festTag} · ${ctx.shichen} · ${ctx.weatherWord} · ${action}${visitTag}`;
+  }
+
+  function findGiftOffer(role) {
+    const sg = typeof getSeasonalGathering === 'function' ? getSeasonalGathering() : null;
+    const inv = sg?.getInventory?.();
+    if (!inv) return null;
+    for (const kind of ['bamboo', 'firefly']) {
+      if ((inv[kind] || 0) <= 0) continue;
+      const spec = GIFT_RESPONSES[kind];
+      if (spec && Array.isArray(spec.roles) && spec.roles.includes(role)) {
+        return { kind, spec, sg };
+      }
+    }
+    return null;
   }
 
   function beginOrAdvance(target) {
@@ -1072,13 +1168,27 @@ export function createVillagerDialogue(deps = {}) {
     const wildsSites = wildsObj?.getSites?.() || wildsEggsCfg.sites || [];
     const wildsDiscovered = wildsObj?.getStats?.()?.discovered || wildsSites.filter((s) => s.discovered).map((s) => s.id);
     const wildsEggState = { sites: wildsSites, discovered: wildsDiscovered };
-    const script = buildConversationScript(target, mem.identity, mem, ctx, wildsEggState);
+    const worldMemo = {
+      completedQuests: questBridge?.getCompletedQuests?.() || [],
+      attendedFeast: Boolean(questBridge?.hasAttendedFeast?.()),
+      activities: kinMemory.getActivities()
+    };
+
+    const metaText = formatMeta(mem.identity, mem, action, ctx);
+    const script = buildConversationScript(target, mem.identity, mem, ctx, wildsEggState, worldMemo);
+
     mem.visits += 1;
+    if (!mem.firstTerm) mem.firstTerm = ctx.solarTerm;
+    mem.lastTerm = ctx.solarTerm;
+    mem.lastSeason = ctx.phenologyId;
     mem.lastTalkMs = Date.now();
+    kinMemory.recordTalk(target.key, { solarTerm: ctx.solarTerm, season: ctx.phenologyId });
     totalTurns += 1;
 
     questBridge?.onTalk?.(target, mem.identity, ctx);
     const questOffer = questBridge?.getDialogueOffer?.(target, mem.identity, ctx) || null;
+    const giftOffer = findGiftOffer(mem.identity.role);
+
     const baseReplies = Array.isArray(script.turn0.replies) ? script.turn0.replies.slice() : [];
     const branches = script.branches ? { ...script.branches } : {};
     if (questOffer && questOffer.replyLabel && questOffer.npcReply) {
@@ -1094,6 +1204,19 @@ export function createVillagerDialogue(deps = {}) {
         closings: { ack: questOffer.closingReply || '慢走慢逛，山中自有清风相迎。' }
       };
     }
+    if (giftOffer && baseReplies.length < 3) {
+      baseReplies.push({
+        label: giftOffer.spec.replyLabel,
+        topic: '__gift__',
+        giftKind: giftOffer.kind
+      });
+      branches.__gift__ = {
+        line: giftOffer.spec.npcReply,
+        replies: [{ label: giftOffer.spec.followUpLabel || '举手之劳，略表心意', topic: 'ack' }],
+        closings: { ack: giftOffer.spec.closingReply || '多谢客官厚意，山中岁月因你更添暖意。' }
+      };
+    }
+
     const activeScript = {
       ...script,
       turn0: { ...script.turn0, replies: baseReplies },
@@ -1104,7 +1227,7 @@ export function createVillagerDialogue(deps = {}) {
       key: target.key,
       target,
       who: mem.identity.who,
-      meta: formatMeta(mem.identity, mem, action, ctx),
+      meta: metaText,
       action,
       line: activeScript.turn0.line,
       replies: activeScript.turn0.replies.map((r, i) => ({
@@ -1113,7 +1236,8 @@ export function createVillagerDialogue(deps = {}) {
         label: r.label,
         topic: r.topic,
         questKind: r.questKind || null,
-        questTitle: r.questTitle || ''
+        questTitle: r.questTitle || '',
+        giftKind: r.giftKind || null
       })),
       hasMore: true,
       turn: 0,
@@ -1122,7 +1246,8 @@ export function createVillagerDialogue(deps = {}) {
       mem,
       ctx,
       visits: mem.visits,
-      questOffer
+      questOffer,
+      giftOffer
     };
 
     return {
@@ -1147,11 +1272,20 @@ export function createVillagerDialogue(deps = {}) {
 
     totalTurns += 1;
     session.mem.lastTopic = chosen.topic;
+    if (!session.mem.topics.includes(chosen.topic)) session.mem.topics.push(chosen.topic);
+    kinMemory.recordTopic(session.key, chosen.topic);
 
     if (session.turn === 0) {
       const freshCtx = safeClockText(getWorldClock, sky, getPhenology);
       if (chosen.topic === '__quest__' && session.questOffer) {
         questBridge?.onDialogueSelect?.(session.questOffer, session.target, session.mem.identity, freshCtx);
+      } else if (chosen.topic === '__gift__' && session.giftOffer) {
+        session.giftOffer.sg?.giveItem?.(session.giftOffer.kind);
+        if (!session.mem.gifted.includes(session.giftOffer.kind)) {
+          session.mem.gifted.push(session.giftOffer.kind);
+        }
+        kinMemory.recordGift(session.key, session.giftOffer.kind);
+        try { sound?.guqinPluck?.(session.target?.x ?? 0, session.target?.z ?? 0, 2); } catch (_) {}
       }
       const br = session.script.branches[chosen.topic];
       session.turn = 1;
@@ -1217,6 +1351,7 @@ export function createVillagerDialogue(deps = {}) {
   function reset() {
     session = null;
     memories.clear();
+    kinMemory.clear();
   }
 
   return {
@@ -1226,10 +1361,11 @@ export function createVillagerDialogue(deps = {}) {
     getPromptHint,
     isOpenFor,
     getActiveSession,
+    getKinMemory: () => kinMemory,
     close,
     reset,
     getStats: () => ({
-      rememberedVillagers: memories.size,
+      rememberedVillagers: Math.max(memories.size, kinMemory.getStats().kinCount),
       totalTurns,
       activeKey: session ? session.key : null,
       activeTurn: session ? session.turn : -1,

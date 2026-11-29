@@ -320,6 +320,7 @@ export function createDeepHollows(options = {}) {
     const censerP = toA(-0.22, 0.49, 0);
     baker.addBox('static', censerP[0], censerP[1] + 0.22, censerP[2], 0.46, 0.44, 0.56, yaw, pal.timber, pal.timberDark);
     baker.addCylinder('static', censerP[0], censerP[1] + 0.52, censerP[2], 0.16, 0.12, 0.18, 7, yaw, pal.bronze, pal.stoneDark);
+    blockers.push({ x: censerP[0], z: censerP[2], hw: 0.28, hd: 0.32, rot: yaw, minY: censerP[1], maxY: censerP[1] + 0.62, source: 'dh-altar-censer' });
     smokeSpecs.push({ x: censerP[0], y: censerP[1] + 0.64, z: censerP[2], drift: 1.5, scale: 0.15 });
 
     // Basket of millet ears & fruit offering tray
@@ -350,6 +351,7 @@ export function createDeepHollows(options = {}) {
       const fp = toA(-1.85, 0.24, lz);
       const top = [fp[0], fp[1] + 2.55, fp[2]];
       baker.addBeam('static', fp, top, 0.055, 0.038, 5, pal.bambooCulm, pal.timberDark, true);
+      blockers.push({ x: fp[0], z: fp[2], hw: 0.10, hd: 0.10, rot: yaw, minY: fp[1] - 0.1, maxY: top[1], source: 'dh-altar-pole' });
       baker.addBeam('static', [top[0] - 0.04, top[1] - 0.14, top[2]], [top[0] + 0.68, top[1] - 0.18, top[2]], 0.025, 0.018, 4, pal.bambooCulm, pal.bambooLeaf, true);
       bannerSpecs.push({ x: top[0] + 0.26, y: top[1] - 0.17, z: top[2], yaw, phase: lz > 0 ? 0.4 : 2.1 });
       bannerSpecs.push({ x: top[0] + 0.56, y: top[1] - 0.18, z: top[2], yaw, phase: lz > 0 ? 1.5 : 3.2 });
@@ -472,6 +474,7 @@ export function createDeepHollows(options = {}) {
       const wp = toS(px, 0, pz);
       baker.addBeam('static', [wp[0], studyY + deckTop, wp[2]], [wp[0], studyY + 2.68, wp[2]], 0.09, 0.08, 6, pal.timber, pal.timberDark, true);
       colTops.push([wp[0], studyY + 2.66, wp[2]]);
+      blockers.push({ x: wp[0], z: wp[2], hw: 0.14, hd: 0.14, rot: yaw, minY: studyY + deckTop - 0.1, maxY: studyY + 2.68, source: 'dh-study-col' });
     }
     baker.addBeam('static', colTops[0], colTops[1], 0.068, 0.068, 5, pal.timber, pal.timberDark, true);
     baker.addBeam('static', colTops[2], colTops[3], 0.068, 0.068, 5, pal.timber, pal.timberDark, true);
@@ -482,6 +485,12 @@ export function createDeepHollows(options = {}) {
     baker.addBeam('static', toS(-1.95, deckTop + 0.56, -1.55), toS(1.95, deckTop + 0.56, -1.55), 0.04, 0.04, 4, pal.timberDark, pal.timber, true);
     baker.addBeam('static', toS(-1.95, deckTop + 0.56, -1.55), toS(-1.95, deckTop + 0.56, 1.55), 0.04, 0.04, 4, pal.timberDark, pal.timber, true);
     baker.addBeam('static', toS(1.95, deckTop + 0.56, -1.55), toS(1.95, deckTop + 0.56, 1.55), 0.04, 0.04, 4, pal.timberDark, pal.timber, true);
+    const sRailN = toS(0, 0, -1.55);
+    const sRailW = toS(-1.95, 0, 0);
+    const sRailE = toS(1.95, 0, 0);
+    blockers.push({ x: sRailN[0], z: sRailN[2], hw: 1.95, hd: 0.10, rot: yaw, minY: studyY + deckTop, maxY: studyY + deckTop + 0.65, source: 'dh-study-rail-n' });
+    blockers.push({ x: sRailW[0], z: sRailW[2], hw: 0.10, hd: 1.55, rot: yaw, minY: studyY + deckTop, maxY: studyY + deckTop + 0.65, source: 'dh-study-rail-w' });
+    blockers.push({ x: sRailE[0], z: sRailE[2], hw: 0.10, hd: 1.55, rot: yaw, minY: studyY + deckTop, maxY: studyY + deckTop + 0.65, source: 'dh-study-rail-e' });
 
     baker.withTag('frost-roof', () => {
       addHippedRoof(baker, 'static', toS, 2.55, 2.15, 2.66, 3.82, 0.85, pal.tile, pal.tileDark, '#3F4849');
@@ -558,6 +567,7 @@ export function createDeepHollows(options = {}) {
       0.02
     );
     poolRecords.push({ x: poolX, z: poolZ, rx: 1.2, rz: 1.1 });
+    blockers.push({ x: poolX, z: poolZ, hw: 1.28, hd: 1.24, rot: yaw, minY: poolY - 0.1, maxY: poolY + 0.28, source: 'dh-spring-basin' });
     // Bamboo aqueduct pipe feeding the spring pool
     const pipeTop = [poolX - 1.65, poolY + 1.45, poolZ - 0.85];
     const pipeTip = [poolX - 0.35, poolY + 0.88, poolZ - 0.15];
@@ -666,6 +676,7 @@ export function createDeepHollows(options = {}) {
     // Firewood stack & tea bench
     const woodP = toT(-0.98, 0.22, 0.78);
     baker.addBox('static', woodP[0], woodP[1] + 0.22, woodP[2], 0.68, 0.44, 0.56, yaw, pal.bark, pal.timberDark);
+    blockers.push({ x: woodP[0], z: woodP[2], hw: 0.36, hd: 0.30, rot: yaw, minY: woodP[1], maxY: woodP[1] + 0.46, source: 'dh-tea-wood' });
 
     const tBenchP = toT(-0.35, 0.22, 1.85);
     baker.addBox('static', tBenchP[0], tBenchP[1] + 0.36, tBenchP[2], 1.24, 0.07, 0.38, yaw, pal.timber, pal.timberDark);
@@ -783,7 +794,10 @@ export function createDeepHollows(options = {}) {
     const cy = rawGround(cx, cz);
     if (!Number.isFinite(cy) || cy < waterLevel + 0.7 || slopeAt(cx, cz) > 0.65) continue;
     const sc = 0.65 + rngVeg() * 0.72;
-    cragRecords.push({ x: cx, y: surface(cx, cz) - 0.14, z: cz, scale: sc, yaw: rngVeg() * TAU, tint: '#FFFFFF' });
+    const cragYaw = rngVeg() * TAU;
+    const cSurf = surface(cx, cz);
+    cragRecords.push({ x: cx, y: cSurf - 0.14, z: cz, scale: sc, yaw: cragYaw, tint: '#FFFFFF' });
+    blockers.push({ x: cx, z: cz, hw: 0.56 * sc, hd: 0.50 * sc, rot: cragYaw, minY: cSurf - 0.2, maxY: cSurf + 0.88 * sc, source: 'dh-crag' });
   }
 
   const tuftTarget = cfg.counts?.tufts ?? 96;
@@ -1385,7 +1399,7 @@ export function createDeepHollows(options = {}) {
       rig.actor(v.x, v.y, v.z, yaw, v.s);
       rig.human(v, {
         lean: 0.06,
-        crouch: 0.04,
+        crouch: 0,
         nod: isGreet ? Math.sin(t * 2.1) * 0.05 : 0.03,
         headTurn: isGreet ? 0 : Math.sin(t * 0.52 + i) * 0.16,
         left: [-0.20, 0.94, 0.22],
@@ -1459,6 +1473,9 @@ export function createDeepHollows(options = {}) {
   writeDynamics(0, null, null);
   hasDrawnInitial = true;
 
+  let dhDynFrame = 0;
+  let lastDhSkyKey = '';
+
   function update(dt, elapsed = 0, sky = null, playerState = null) {
     if (disposed) return;
     const step = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.05) : 0;
@@ -1477,6 +1494,20 @@ export function createDeepHollows(options = {}) {
         noteEl.classList?.remove?.('show');
         noteEl.setAttribute?.('aria-hidden', 'true');
       }
+    }
+    const curSkyKey = `${sky?.timeId || ''}|${(sky?.rainIntensity || 0) > 0.25 ? 1 : 0}`;
+    const skyChanged = curSkyKey !== lastDhSkyKey;
+    if (hasDrawnInitial && group.visible === false) return;
+    lastDhSkyKey = curSkyKey;
+    dhDynFrame++;
+    if (hasDrawnInitial && !skyChanged && playerState && Number.isFinite(playerState.x) && Number.isFinite(playerState.z) && (dhDynFrame % 3) !== 0) {
+      let nearSanctuary = false;
+      for (let i = 0; i < interactiveSites.length; i++) {
+        const s = interactiveSites[i];
+        const dx = playerState.x - s.x, dz = playerState.z - s.z;
+        if (dx * dx + dz * dz <= 112 * 112) { nearSanctuary = true; break; }
+      }
+      if (!nearSanctuary) return;
     }
     writeDynamics(simTime, sky, playerState);
   }

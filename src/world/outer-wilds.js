@@ -4,6 +4,7 @@ import deepHollowsCfg from '../data/deep-hollows.json' with { type: 'json' };
 import { createCommunityActors } from '../systems/community-actors.js';
 import { habitatSurface, createHabitatContext } from './habitat-details.js';
 import { createRigidBatchMesh } from './qin-han-fauna-geometry.js';
+import { PLAYER_ENTITY_RADIUS, isPlayerOnFoot } from '../systems/entity-collision.js';
 import {
   createVertexColorBaker as createRawBaker,
   buildCliffPineGeometry,
@@ -716,6 +717,7 @@ export function createOuterWilds(options = {}) {
         sides: 6,
         hasMoss: true
       });
+      blockers.push({ x: lk.x + rx, z: lk.z + rz, hw: rRad * 0.85, hd: rRad * 0.75, rot: rRot, minY: ry - rH * 0.4, maxY: ry + rH * 0.65, source: 'ow-lanke-rock' });
     }
 
     blockers.push({ x: lk.x, z: lk.z, hw: 0.62, hd: 0.60, rot: 0.12, minY: ly, maxY: tblY + 0.64, source: 'ow-lanke' });
@@ -795,6 +797,7 @@ export function createOuterWilds(options = {}) {
       addRevolvedShell(baker, 'static', ap[0], ap[1], ap[2], [
         [0.10, 0.0], [0.21, 0.16], [0.19, 0.32], [0.10, 0.42], [0.135, 0.49]
       ], 7, kiln.rot, col, pal.kilnSoot, false);
+      blockers.push({ x: ap[0], z: ap[2], hw: 0.23, hd: 0.23, rot: kiln.rot, minY: ap[1] - 0.1, maxY: ap[1] + 0.52, source: 'ow-kiln-jar' });
     }
     // 3 stepped bluestone stairs descending from kiln terrace to the SW trail approach
     for (let st = 0; st < 3; st++) {
@@ -862,6 +865,8 @@ export function createOuterWilds(options = {}) {
     }
 
     blockers.push({ x: domeBase[0], z: domeBase[2], hw: 1.75, hd: 1.95, rot: kiln.rot, minY: kilnY - 0.1, maxY: kilnY + 2.35, source: 'ow-kiln' });
+    blockers.push({ x: chimPos[0], z: chimPos[2], hw: 0.46, hd: 0.46, rot: kiln.rot, minY: kilnY - 0.1, maxY: kilnY + 3.1, source: 'ow-kiln-chimney' });
+    blockers.push({ x: woodPos[0], z: woodPos[2], hw: 0.36, hd: 0.46, rot: kiln.rot, minY: kilnY - 0.1, maxY: kilnY + 0.65, source: 'ow-kiln-wood' });
     blockers.push({ x: shedC[0], z: shedC[2], hw: 1.25, hd: 0.95, rot: kiln.rot, minY: shedGround - 0.1, maxY: shedGround + 2.1, source: 'ow-kiln-shed' });
     targets.push({ id: kiln.id, x: fbPos[0], y: kilnY + 2.55, z: fbPos[2], range: 10.5 });
     interactiveSites.push({
@@ -982,6 +987,16 @@ export function createOuterWilds(options = {}) {
     baker.withTag('frost-cap', () => {
       baker.addCone('static', cairnP[0], cgy + 0.78, cairnP[2], 0.36, 0.24, 6, 0.3, pal.stoneLight, pal.mossDeep);
     });
+    const dhRailF = toD(0, 0, 1.25);
+    const dhRailL = toD(-1.65, 0, 0);
+    const dhRailR = toD(1.65, 0, 0);
+    const dhFenceM = toD(-2.35, 0, -1.85);
+    const dhFenceY = surface(dhFenceM[0], dhFenceM[2]);
+    blockers.push({ x: dhRailF[0], z: dhRailF[2], hw: 1.72, hd: 0.10, rot: dh.rot, minY: dhY + deckTopY, maxY: dhY + deckTopY + 0.92, source: 'ow-dh-rail-f' });
+    blockers.push({ x: dhRailL[0], z: dhRailL[2], hw: 0.10, hd: 1.32, rot: dh.rot, minY: dhY + deckTopY, maxY: dhY + deckTopY + 0.92, source: 'ow-dh-rail-l' });
+    blockers.push({ x: dhRailR[0], z: dhRailR[2], hw: 0.10, hd: 1.32, rot: dh.rot, minY: dhY + deckTopY, maxY: dhY + deckTopY + 0.92, source: 'ow-dh-rail-r' });
+    blockers.push({ x: dhFenceM[0], z: dhFenceM[2], hw: 1.12, hd: 0.12, rot: dh.rot, minY: dhFenceY - 0.1, maxY: dhFenceY + 1.05, source: 'ow-dh-fence' });
+    blockers.push({ x: cairnP[0], z: cairnP[2], hw: 0.30, hd: 0.30, rot: dh.rot, minY: cgy - 0.1, maxY: cgy + 0.96, source: 'ow-dh-cairn' });
 
     woodDecks.push({
       x: dh.x,
@@ -1055,6 +1070,7 @@ export function createOuterWilds(options = {}) {
       baker.addBeam('static', toT(px, 1.68, pz), toT(px * 0.72, 2.14, pz), 0.036, 0.034, 4, pal.timberDark, pal.timber, false);
       baker.addBeam('static', toT(px, 1.68, pz), toT(px, 2.14, pz * 0.72), 0.036, 0.034, 4, pal.timberDark, pal.timber, false);
       colTops.push([wp[0], teaHutY + 2.16, wp[2]]);
+      blockers.push({ x: wp[0], z: wp[2], hw: 0.16, hd: 0.16, rot: teaHut.rot || 0, minY: gy - 0.1, maxY: teaHutY + 2.2, source: 'ow-tea-col' });
     }
     // 3 stepped bluestone stairs descending smoothly to the SW north-tea-ridge-trail
     for (let st = 0; st < 3; st++) {
@@ -1136,6 +1152,8 @@ export function createOuterWilds(options = {}) {
       exitAngle: Math.atan2(guestBench[2] - teaHut.z, guestBench[0] - teaHut.x)
     });
     blockers.push({ x: tblP[0], z: tblP[2], hw: 0.62, hd: 0.42, rot: teaHut.rot || 0, minY: teaHutY, maxY: teaHutY + 0.62, source: 'ow-tea-table' });
+    blockers.push({ x: stv[0], z: stv[2], hw: 0.36, hd: 0.36, rot: teaHut.rot || 0, minY: teaHutY - 0.1, maxY: teaHutY + 0.85, source: 'ow-tea-stove' });
+    blockers.push({ x: rackP[0], z: rackP[2], hw: 0.85, hd: 0.44, rot: (teaHut.rot || 0) + 0.18, minY: rackY - 0.1, maxY: rackY + 0.68, source: 'ow-tea-rack' });
     targets.push({ id: teaHut.id, x: teaHut.x, y: teaHutY + 1.55, z: teaHut.z, range: 10.5 });
     interactiveSites.push({
       id: teaHut.id,
@@ -1173,56 +1191,93 @@ export function createOuterWilds(options = {}) {
     const sr = Math.sin(woodHut.rot || 0);
     const toW = (lx, ly, lz) => [woodHut.x + lx * cr + lz * sr, woodHutY + ly, woodHut.z - lx * sr + lz * cr];
 
-    // Deep grounded hillside stone plinth (top stays at exact woodHutY + 0.28) + rammed-earth & timber mountain cottage
-    baker.addBox('static', woodHut.x, woodHutY - 0.32, woodHut.z, 3.85, 1.20, 3.15, woodHut.rot, pal.stoneLight, pal.stoneDark);
-    const cabP = toW(0, 1.18, -0.25);
-    baker.addBox('static', cabP[0], cabP[1], cabP[2], 3.1, 1.85, 2.2, woodHut.rot, '#D5C7AD', '#B4A488');
+    // Deep grounded hillside stone plinth (flat interior floor at woodHutY + 0.34, clear of uphill slope) + hollow thick-walled cottage
+    const whFloor = 0.34;
+    const whWallH = 2.04;
+    const whWallTop = whFloor + whWallH; // 2.38
+    const whWt = 0.20;
+    const whDoorHalf = 0.48;
+    const whDoorH = 1.88;
+    baker.addBox('static', woodHut.x, woodHutY - 0.26, woodHut.z, 3.85, 1.20, 3.15, woodHut.rot, pal.stoneLight, pal.stoneDark);
+    const addWhWall = (x0, x1, y0, y1, z0, z1) => {
+      if (x1 <= x0 || y1 <= y0 || z1 <= z0) return;
+      const p = toW((x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
+      baker.addBox('static', p[0], p[1], p[2], x1 - x0, y1 - y0, z1 - z0, woodHut.rot, '#D5C7AD', '#B4A488');
+    };
+    // Front wall (z: 0.65..0.85): walk-in doorway (-0.48..0.48) & open lattice window (0.64..1.20, y: 1.14..1.68)
+    addWhWall(-1.55, -whDoorHalf, whFloor, whWallTop, 0.85 - whWt, 0.85);
+    addWhWall(-whDoorHalf, whDoorHalf, whFloor + whDoorH, whWallTop, 0.85 - whWt, 0.85);
+    addWhWall(whDoorHalf, 0.64, whFloor, whWallTop, 0.85 - whWt, 0.85);
+    addWhWall(0.64, 1.20, whFloor, 1.14, 0.85 - whWt, 0.85);
+    addWhWall(0.64, 1.20, 1.68, whWallTop, 0.85 - whWt, 0.85);
+    addWhWall(1.20, 1.55, whFloor, whWallTop, 0.85 - whWt, 0.85);
+    // Back wall (z: -1.35..-1.15)
+    addWhWall(-1.55, 1.55, whFloor, whWallTop, -1.35, -1.35 + whWt);
+    // East wall (x: 1.35..1.55)
+    addWhWall(1.55 - whWt, 1.55, whFloor, whWallTop, -1.35 + whWt, 0.85 - whWt);
+    // West wall (x: -1.55..-1.35) with small mountain-pine viewing window (z: -0.52..0.02, y: 1.16..1.66)
+    addWhWall(-1.55, -1.55 + whWt, whFloor, whWallTop, -1.35 + whWt, -0.52);
+    addWhWall(-1.55, -1.55 + whWt, whFloor, 1.16, -0.52, 0.02);
+    addWhWall(-1.55, -1.55 + whWt, 1.66, whWallTop, -0.52, 0.02);
+    addWhWall(-1.55, -1.55 + whWt, whFloor, whWallTop, 0.02, 0.85 - whWt);
+    for (const wz of [-0.34, -0.16]) {
+      const mp = toW(-1.55 + whWt * 0.5, 1.41, wz);
+      baker.addBox('static', mp[0], mp[1], mp[2], 0.03, 0.50, 0.03, woodHut.rot, pal.timber, pal.timberDark);
+    }
+    const cabP = toW(0, whFloor + whWallH * 0.5, -0.25);
     // Corner timber columns & veranda posts with chamfered stone plinths on front veranda
     for (const [cx, cz] of [[-1.54, -1.34], [1.54, -1.34], [-1.54, 0.84], [1.54, 0.84], [-1.54, 1.44], [1.54, 1.44]]) {
-      const cp = toW(cx, 1.18, cz);
-      baker.addBox('static', cp[0], cp[1], cp[2], 0.12, 1.86, 0.12, woodHut.rot, pal.timber, pal.timberDark);
+      const cp = toW(cx, whFloor + whWallH * 0.5, cz);
+      baker.addBox('static', cp[0], cp[1], cp[2], 0.12, whWallH + 0.02, 0.12, woodHut.rot, pal.timber, pal.timberDark);
       if (cz > 1.2) {
-        const pl = toW(cx, 0.34, cz);
+        const pl = toW(cx, whFloor + 0.06, cz);
         baker.addCylinder('static', pl[0], pl[1], pl[2], 0.11, 0.14, 0.14, 6, woodHut.rot, pal.stoneLight, pal.stoneDark);
+        blockers.push({ x: cp[0], z: cp[2], hw: 0.07, hd: 0.07, rot: woodHut.rot || 0, minY: woodHutY + whFloor - 0.1, maxY: woodHutY + whWallTop, source: 'ow-woodhut-post' });
       }
     }
-    // Framed Qin-Han plank door (jambs, overhanging lintel, sill, center seam & bronze pull ring) + lattice window
-    const doorP = toW(0, 0.99, 0.86);
-    baker.addBox('static', doorP[0], doorP[1], doorP[2], 0.74, 1.40, 0.06, woodHut.rot, '#6F5438', pal.timberDark);
-    for (const jx of [-0.40, 0.40]) {
-      const jp = toW(jx, 1.00, 0.89);
-      baker.addBox('static', jp[0], jp[1], jp[2], 0.09, 1.46, 0.10, woodHut.rot, pal.timberDark, pal.timberDark);
+    // Open timber doorway frame (jambs & lintel; animated rustic plank door owned by house-interiors.js) + open lattice window
+    const doorP = toW(0, whFloor + 0.94, 0.86);
+    for (const jx of [-0.52, 0.52]) {
+      const jp = toW(jx, whFloor + whDoorH * 0.5, 0.84);
+      baker.addBox('static', jp[0], jp[1], jp[2], 0.09, whDoorH + 0.06, 0.24, woodHut.rot, pal.timberDark, pal.timberDark);
     }
-    const doorLintel = toW(0, 1.74, 0.90);
-    baker.addBox('static', doorLintel[0], doorLintel[1], doorLintel[2], 0.98, 0.10, 0.13, woodHut.rot, pal.timberDark, '#4A3724');
-    const doorSill = toW(0, 0.30, 0.90);
-    baker.addBox('static', doorSill[0], doorSill[1], doorSill[2], 0.92, 0.06, 0.12, woodHut.rot, pal.timberDark, '#4A3724');
-    const doorSeam = toW(0, 0.99, 0.895);
-    baker.addBox('static', doorSeam[0], doorSeam[1], doorSeam[2], 0.022, 1.36, 0.018, woodHut.rot, '#493622', '#493622');
-    const doorRing = toW(0.14, 0.96, 0.905);
-    baker.addCylinder('static', doorRing[0], doorRing[1], doorRing[2], 0.036, 0.036, 0.022, 6, woodHut.rot, '#C49C58', '#8C6C36');
-    const winP = toW(0.92, 1.22, 0.87);
-    baker.addBox('static', winP[0], winP[1], winP[2], 0.56, 0.52, 0.08, woodHut.rot, '#4B3C2E', pal.timberDark);
+    const doorLintel = toW(0, whFloor + whDoorH + 0.05, 0.85);
+    baker.addBox('static', doorLintel[0], doorLintel[1], doorLintel[2], 1.16, 0.10, 0.26, woodHut.rot, pal.timberDark, '#4A3724');
+    // Open front lattice window frame & mullions (zero opaque backing!)
+    const winTop = toW(0.92, 1.70, 0.86);
+    const winBot = toW(0.92, 1.12, 0.86);
+    baker.addBox('static', winTop[0], winTop[1], winTop[2], 0.62, 0.05, 0.22, woodHut.rot, pal.timberDark, pal.timber);
+    baker.addBox('static', winBot[0], winBot[1], winBot[2], 0.64, 0.05, 0.24, woodHut.rot, pal.timber, pal.timberDark);
     for (const wx of [-0.14, 0, 0.14]) {
-      const mp = toW(0.92 + wx, 1.22, 0.90);
-      baker.addBox('static', mp[0], mp[1], mp[2], 0.03, 0.50, 0.03, woodHut.rot, pal.timber, pal.timberDark);
+      const mp = toW(0.92 + wx, 1.41, 0.82);
+      baker.addBox('static', mp[0], mp[1], mp[2], 0.03, 0.54, 0.03, woodHut.rot, pal.timber, pal.timberDark);
     }
     // Veranda diagonal knee braces & stone doorstep slab
     for (const cx of [-1.54, 1.54]) {
-      baker.addBeam('static', toW(cx, 1.56, 1.44), toW(cx - Math.sign(cx) * 0.36, 2.02, 1.44), 0.042, 0.042, 5, pal.timber, pal.timberDark, false);
-      baker.addBeam('static', toW(cx, 1.56, 1.44), toW(cx, 2.02, 1.06), 0.042, 0.042, 5, pal.timber, pal.timberDark, false);
+      baker.addBeam('static', toW(cx, 1.84, 1.44), toW(cx - Math.sign(cx) * 0.36, 2.30, 1.44), 0.042, 0.042, 5, pal.timber, pal.timberDark, false);
+      baker.addBeam('static', toW(cx, 1.84, 1.44), toW(cx, 2.30, 1.06), 0.042, 0.042, 5, pal.timber, pal.timberDark, false);
     }
-    const stepP = toW(0, 0.14, 1.72);
-    baker.addBox('static', stepP[0], stepP[1], stepP[2], 1.18, 0.28, 0.56, woodHut.rot, pal.stoneLight, pal.stoneDark);
-    // Crafted overhanging hipped thatched roof + sculpted Qin-Han brick chimney with clay rain-cap
+    const stepP = toW(0, 0.17, 1.72);
+    baker.addBox('static', stepP[0], stepP[1], stepP[2], 1.18, 0.34, 0.56, woodHut.rot, pal.stoneLight, pal.stoneDark);
+    // Crafted overhanging hipped thatched roof + dark timber interior underside ceiling (outside frost-roof so winter snow stays outside)
+    const toHutRoof = (lx, ly, lz) => toW(lx, ly, lz + 0.05);
     baker.withTag('frost-roof', () => {
-      const toHutRoof = (lx, ly, lz) => toW(lx, ly, lz + 0.05);
-      addHippedThatchRoof(baker, 'static', toHutRoof, 2.15, 1.86, 2.04, 3.18, 0.92, '#CBB486', '#B39B6D', '#8C764F');
+      addHippedThatchRoof(baker, 'static', toHutRoof, 2.15, 1.86, 2.30, 3.46, 0.92, '#CBB486', '#B39B6D', '#8C764F');
     });
-    const chimBase = toW(-1.12, 2.34, -0.62);
-    const chimShaft = toW(-1.12, 2.68, -0.62);
-    const chimNeck = toW(-1.12, 2.94, -0.62);
-    const chimCap = toW(-1.12, 3.07, -0.62);
+    {
+      // Interior vaulted dark-thatch underside lining
+      const eU = [toHutRoof(-1.55, 2.34, 0.85), toHutRoof(1.55, 2.34, 0.85), toHutRoof(1.55, 2.34, -1.40), toHutRoof(-1.55, 2.34, -1.40)];
+      const rUL = toHutRoof(-0.85, 3.36, -0.25);
+      const rUR = toHutRoof(0.85, 3.36, -0.25);
+      baker.addQuad('static', eU[1], eU[0], rUL, rUR, '#4A3B2B', -0.04);
+      baker.addQuad('static', eU[3], eU[2], rUR, rUL, '#4A3B2B', -0.04);
+      baker.addTri('static', eU[2][0], eU[2][1], eU[2][2], eU[1][0], eU[1][1], eU[1][2], rUR[0], rUR[1], rUR[2], '#3E3123', -0.04);
+      baker.addTri('static', eU[0][0], eU[0][1], eU[0][2], eU[3][0], eU[3][1], eU[3][2], rUL[0], rUL[1], rUL[2], '#3E3123', -0.04);
+    }
+    const chimBase = toW(-1.12, 2.60, -0.62);
+    const chimShaft = toW(-1.12, 2.94, -0.62);
+    const chimNeck = toW(-1.12, 3.20, -0.62);
+    const chimCap = toW(-1.12, 3.33, -0.62);
     baker.addBox('static', chimBase[0], chimBase[1], chimBase[2], 0.52, 0.36, 0.52, woodHut.rot, pal.stoneDark, pal.kilnSoot);
     baker.addBox('static', chimShaft[0], chimShaft[1], chimShaft[2], 0.40, 0.44, 0.40, woodHut.rot, pal.kilnBrick, pal.kilnSoot);
     baker.addBox('static', chimNeck[0], chimNeck[1], chimNeck[2], 0.46, 0.10, 0.46, woodHut.rot, '#6E5948', pal.kilnSoot);
@@ -1235,20 +1290,23 @@ export function createOuterWilds(options = {}) {
       const cnt = hutWoodRows[r];
       for (let c = 0; c < cnt; c++) {
         const lx = -1.06 + (c - (cnt - 1) * 0.5) * 0.138;
-        const ly = 0.345 + r * 0.118;
+        const ly = whFloor + 0.065 + r * 0.118;
         const lp0 = toW(lx, ly, 0.94);
         const lp1 = toW(lx, ly, 1.38);
         baker.addBeam('static', lp0, lp1, 0.070, 0.066, 5, (r + c) % 2 === 0 ? '#96744E' : '#856442', pal.timberDark, true);
       }
     }
-    baker.addBeam('static', toW(-1.46, 0.30, 1.16), toW(-1.26, 1.72, 0.90), 0.026, 0.022, 5, pal.bambooCulm, pal.timberDark, true);
+    baker.addBeam('static', toW(-1.46, whFloor + 0.02, 1.16), toW(-1.26, whFloor + 1.44, 0.90), 0.026, 0.022, 5, pal.bambooCulm, pal.timberDark, true);
     const stumpP = toW(1.85, 0, 1.15);
     const stumpY = surface(stumpP[0], stumpP[2]);
     baker.addCylinder('static', stumpP[0], stumpY + 0.24, stumpP[2], 0.26, 0.30, 0.48, 7, 0, '#A88A62', pal.bark);
     baker.addCylinder('static', stumpP[0] + 0.03, stumpY + 0.54, stumpP[2] - 0.02, 0.075, 0.085, 0.16, 5, 0.3, '#B79362', '#7E5E3C');
+    const hutWoodP = toW(-1.06, whFloor, 1.16);
+    blockers.push({ x: hutWoodP[0], z: hutWoodP[2], hw: 0.32, hd: 0.26, rot: woodHut.rot || 0, minY: woodHutY + whFloor - 0.1, maxY: woodHutY + whFloor + 0.45, source: 'ow-woodhut-wood' });
+    blockers.push({ x: stumpP[0], z: stumpP[2], hw: 0.32, hd: 0.32, rot: 0, minY: stumpY - 0.1, maxY: stumpY + 0.60, source: 'ow-woodhut-stump' });
 
     const frontAnchor = toW(-0.65, 0, 1.48);
-    shelters.push({ x: woodHut.x, z: woodHut.z, rx: 2.2, rz: 2.0, rot: woodHut.rot || 0, roofY: woodHutY + 2.5, kind: 'eave' });
+    shelters.push({ x: woodHut.x, z: woodHut.z, rx: 2.05, rz: 1.85, rot: woodHut.rot || 0, roofY: woodHutY + 3.4, kind: 'indoor' });
     woodDecks.push({
       x: woodHut.x,
       z: woodHut.z,
@@ -1258,14 +1316,24 @@ export function createOuterWilds(options = {}) {
       uz: -sr,
       length: 3.2,
       width: 3.8,
-      endY0: woodHutY + 0.28,
-      endY1: woodHutY + 0.28,
+      endY0: woodHutY + whFloor,
+      endY1: woodHutY + whFloor,
       arch: 0,
       bevelL: 0.35,
       bevelW: 0.35,
       material: 'stone'
     });
-    blockers.push({ x: cabP[0], z: cabP[2], hw: 1.62, hd: 1.18, rot: woodHut.rot || 0, minY: woodHutY, maxY: woodHutY + 2.6, source: 'ow-woodcutter-hut' });
+    // 5 perimeter wall OBBs leaving front doorway (-0.48..+0.48) cleanly open for entry
+    const addWhBlocker = (lx, lz, hwB, hdB, part) => {
+      const p = toW(lx, 0, lz);
+      blockers.push({ x: p[0], z: p[2], hw: hwB, hd: hdB, rot: woodHut.rot || 0, minY: woodHutY, maxY: woodHutY + 3.0, source: 'ow-woodcutter-hut', part });
+    };
+    addWhBlocker(0, -1.25, 1.60, 0.13, 'back');
+    addWhBlocker(-1.45, -0.25, 0.13, 1.14, 'left');
+    addWhBlocker(1.45, -0.25, 0.13, 1.14, 'right');
+    addWhBlocker(-1.04, 0.75, 0.56, 0.13, 'front-left');
+    addWhBlocker(1.04, 0.75, 0.56, 0.13, 'front-right');
+    void cabP;
     targets.push({ id: woodHut.id, x: frontAnchor[0], y: woodHutY + 1.85, z: frontAnchor[2], range: 10.5 });
     interactiveSites.push({
       id: woodHut.id,
@@ -1273,13 +1341,29 @@ export function createOuterWilds(options = {}) {
       action: woodHut.action,
       lines: woodHut.lines,
       soundKind: 'wood',
-      x: doorP[0],
-      y: woodHutY + 0.85,
-      z: doorP[2],
-      height: 0.65,
+      x: stumpP[0],
+      y: stumpY + 0.55,
+      z: stumpP[2],
+      height: 0.35,
       lineIdx: 0,
       cooldown: 0
     });
+    woodHut._interiorSpec = {
+      x: woodHut.x,
+      z: woodHut.z,
+      rot: woodHut.rot || 0,
+      floorY: woodHutY + whFloor,
+      w: 3.1,
+      d: 2.2,
+      cabCenterZ: -0.25,
+      doorLocalX: 0,
+      doorLocalZ: 0.85,
+      doorW: 0.96,
+      doorH: whDoorH,
+      wallTopY: woodHutY + whWallTop,
+      ridgeY: woodHutY + 3.46
+    };
+    void doorP;
   }
 
   // ============================================================================
@@ -1327,6 +1411,7 @@ export function createOuterWilds(options = {}) {
       const wy = pondCfg.waterY;
       // Flared mossy root boulder & 4-segment gracefully arching gnarled bole (zero sharp inverted-V kink)
       baker.addCylinder('static', bx + ca * 0.14, by + 0.08, bz + sa * 0.14, 0.24, 0.38, 0.28, 6, dt.ang, pal.bark, pal.moss);
+      blockers.push({ x: bx, z: bz, hw: 0.28, hd: 0.28, rot: 0, minY: by - 0.15, maxY: by + 1.8, source: 'ow-dip-tree' });
       const p0 = [bx, by - 0.14, bz];
       const p1 = [bx - ca * (dt.lean * 0.22) + sx * 0.14, by + 0.88, bz - sa * (dt.lean * 0.22) + sz * 0.14];
       const p2 = [bx - ca * (dt.lean * 0.54) + sx * 0.08, by + 1.56, bz - sa * (dt.lean * 0.54) + sz * 0.08];
@@ -1400,6 +1485,7 @@ export function createOuterWilds(options = {}) {
         const reach = 3.25;
         // Root mossy stone + 4-segment sinuous arching gnarled peach trunk leaning out over the blue creek
         baker.addCylinder('exterior', rx + nx * 0.18, ry + 0.06, rz + nz * 0.18, 0.26, 0.38, 0.26, 6, uVal * 6, pal.stoneLight, pal.moss);
+        blockers.push({ x: rx, z: rz, hw: 0.28, hd: 0.28, rot: 0, minY: ry - 0.15, maxY: ry + 1.8, source: 'ow-ext-dip-tree' });
         const b0 = [rx, ry - 0.18, rz];
         const b1 = [rx - nx * (reach * 0.22) + tx * 0.22, ry + 0.84, rz - nz * (reach * 0.22) + tz * 0.22];
         const b2 = [rx - nx * (reach * 0.55) + tx * 0.14, ry + 1.48, rz - nz * (reach * 0.55) + tz * 0.14];
@@ -1554,34 +1640,71 @@ export function createOuterWilds(options = {}) {
   }
 
   // Clustered scatter helper ("攒三聚五": 3..6 items per cluster with varied leader/follower scales)
+  // 林相分区：同一物种按各自的低频场聚成林团（松林、枫谷、花坞、竹坞彼此错开），
+  // 林团之间留出成片草坡，"疏可走马，密不透风"。第一轮从严挑选林团中心、收紧簇距；
+  // 若林团里放不下，第二轮按原有宽松规则补足，株数与 outer-wilds.json counts 一致。
+  const SPECIES_PHASE = {
+    'ow-pines': [0.0, 0.0],
+    'ow-maples': [2.1, -1.3],
+    'ow-blossoms': [4.4, 2.7],
+    'ow-bamboo': [-3.2, 5.1]
+  };
+  function speciesAffinity(tag, x, z) {
+    const p = SPECIES_PHASE[tag];
+    if (!p) return 1;
+    return 0.5
+      + 0.32 * Math.sin(x * 0.021 + p[0]) * Math.cos(z * 0.017 + p[1])
+      + 0.18 * Math.sin((x + z) * 0.033 + p[0] * 1.7);
+  }
+  function inDenseGrove(x, z) {
+    const n = 0.5
+      + 0.28 * Math.sin(x * 0.034 + z * 0.029 + 0.8)
+      + 0.22 * Math.cos(x * 0.058 - z * 0.049 - 1.1)
+      + 0.14 * Math.sin((x - z) * 0.092);
+    return n > 0.46;
+  }
+  function plantCluster(rng, cx, cz, groupN, distMin, distSpan, targetCount, radiusBase, scaleRange, tints, outList) {
+    for (let k = 0; k < groupN && outList.length < targetCount; k++) {
+      const ang = rng() * TAU;
+      const dist = k === 0 ? 0 : (distMin + rng() * distSpan);
+      const x = cx + Math.cos(ang) * dist;
+      const z = cz + Math.sin(ang) * dist;
+      const sc = k === 0
+        ? lerp(scaleRange[0] * 1.15, scaleRange[1], rng())
+        : lerp(scaleRange[0] * 0.78, scaleRange[1] * 0.88, rng());
+      if (!isWildSafe(x, z, radiusBase * sc, 0.64)) continue;
+      const y = surface(x, z);
+      outList.push({
+        x, y, z,
+        scale: sc,
+        yaw: rng() * TAU,
+        tint: tints[outList.length % tints.length]
+      });
+      resCircles.push({ x, z, r: radiusBase * sc * 0.88 });
+    }
+  }
   function populateClustered(targetCount, seedTag, radiusBase, scaleRange, tints, outList, allowClearings = false) {
     const rng = makeRng(cfg.seed, seedTag);
     let tries = 0;
+    // 第一轮：林团中心须落在密林区，且处在本物种的偏好场内；簇更大、更紧
+    while (outList.length < targetCount && tries < targetCount * 16) {
+      tries++;
+      const zn = pickZone(rng);
+      const cx = lerp(zn.x0, zn.x1, rng());
+      const cz = lerp(zn.z0, zn.z1, rng());
+      if (!allowClearings && !inDenseGrove(cx, cz)) continue;
+      if (speciesAffinity(seedTag, cx, cz) < 0.54) continue;
+      plantCluster(rng, cx, cz, 3 + Math.floor(rng() * 5), 1.7, 4.6, targetCount, radiusBase, scaleRange, tints, outList);
+    }
+    // 第二轮：按原有宽松规则补足株数
+    tries = 0;
     while (outList.length < targetCount && tries < targetCount * 22) {
       tries++;
       const zn = pickZone(rng);
       const cx = lerp(zn.x0, zn.x1, rng());
       const cz = lerp(zn.z0, zn.z1, rng());
       if (!allowClearings && !inPoeticGrovePatch(cx, cz)) continue;
-      const groupN = 2 + Math.floor(rng() * 5); // 2..6 per cluster
-      for (let k = 0; k < groupN && outList.length < targetCount; k++) {
-        const ang = rng() * TAU;
-        const dist = k === 0 ? 0 : (1.8 + rng() * 6.8);
-        const x = cx + Math.cos(ang) * dist;
-        const z = cz + Math.sin(ang) * dist;
-        const sc = k === 0
-          ? lerp(scaleRange[0] * 1.15, scaleRange[1], rng())
-          : lerp(scaleRange[0] * 0.78, scaleRange[1] * 0.88, rng());
-        if (!isWildSafe(x, z, radiusBase * sc, 0.64)) continue;
-        const y = surface(x, z);
-        outList.push({
-          x, y, z,
-          scale: sc,
-          yaw: rng() * TAU,
-          tint: tints[outList.length % tints.length]
-        });
-        resCircles.push({ x, z, r: radiusBase * sc * 0.88 });
-      }
+      plantCluster(rng, cx, cz, 2 + Math.floor(rng() * 5), 1.8, 6.8, targetCount, radiusBase, scaleRange, tints, outList);
     }
   }
 
@@ -1649,6 +1772,22 @@ export function createOuterWilds(options = {}) {
       });
       resCircles.push({ x, z, r: 0.78 * sc });
     }
+  }
+
+  for (const it of pineRecords) {
+    blockers.push({ x: it.x, z: it.z, hw: 0.24 * it.scale, hd: 0.24 * it.scale, rot: 0, minY: it.y - 0.15, maxY: it.y + 2.4 * it.scale, source: 'ow-pine' });
+  }
+  for (const it of mapleRecords) {
+    blockers.push({ x: it.x, z: it.z, hw: 0.20 * it.scale, hd: 0.20 * it.scale, rot: 0, minY: it.y - 0.15, maxY: it.y + 2.2 * it.scale, source: 'ow-maple' });
+  }
+  for (const it of blossomRecords) {
+    blockers.push({ x: it.x, z: it.z, hw: 0.20 * it.scale, hd: 0.20 * it.scale, rot: 0, minY: it.y - 0.15, maxY: it.y + 2.0 * it.scale, source: 'ow-blossom' });
+  }
+  for (const it of bambooRecords) {
+    blockers.push({ x: it.x, z: it.z, hw: 0.42 * it.scale, hd: 0.42 * it.scale, rot: 0, minY: it.y - 0.15, maxY: it.y + 3.2 * it.scale, source: 'ow-bamboo' });
+  }
+  for (const it of cragRecords) {
+    blockers.push({ x: it.x, z: it.z, hw: 0.58 * it.sx, hd: 0.52 * it.sz, rot: it.yaw, minY: it.y - 0.2, maxY: it.y + 0.90 * it.sy, source: 'ow-crag' });
   }
 
   // Mountain ferns & wildflower grass tufts (enriching trail edges, rill banks & open glades)
@@ -2387,7 +2526,31 @@ export function createOuterWilds(options = {}) {
     return false;
   }
 
-  function writeDynamics(t, sky, playerState) {
+  let woodcutterT = 0;
+  const deerObstacles = deerActors.map((d, idx) => {
+    const sc = Number.isFinite(d.scale) ? d.scale : 1;
+    return {
+      id: 'ow-deer-' + idx,
+      kind: 'deer',
+      x: d.x,
+      y: d.y,
+      z: d.z,
+      yaw: d.yaw,
+      scale: sc,
+      rear: -0.20 * sc,
+      front: 0.36 * sc,
+      radius: 0.32 * sc,
+      mass: 4.2,
+      owner: interiorGroup,
+      pet: (px, pz, dur = 3.6) => {
+        d.petTimer = dur;
+        d.petX = px;
+        d.petZ = pz;
+      }
+    };
+  });
+
+  function writeDynamics(t, step, sky, playerState) {
     const timeId = sky?.timeId || 'day';
     const isNight = timeId === 'night' || timeId === 'dusk';
     const windX = Number(sky?.windX ?? 0.14) || 0;
@@ -2427,6 +2590,13 @@ export function createOuterWilds(options = {}) {
       const sc = d.scale;
       const scY = deerSleeping ? sc * 0.84 : sc;
       const dy = d.y + 0.008 - (deerSleeping ? 0.18 * sc : 0);
+      const obs = deerObstacles[i];
+      if (obs) {
+        obs.x = d.x;
+        obs.y = d.y;
+        obs.z = d.z;
+        obs.yaw = swayYaw;
+      }
       dynBatch.writePart(sl.body, d.x, dy, d.z, 0, swayYaw, 0, sc, scY, sc);
       dynBatch.writePart(
         sl.head,
@@ -2489,28 +2659,46 @@ export function createOuterWilds(options = {}) {
       const isGreet = v.greetUntil > t;
 
       if (v.id === 'ow-woodcutter') {
-        // Strolls calmly along the NE ridge trail with shoulder pole & twin pine bundles; pauses when greeted
+        // Strolls calmly along the NE ridge trail with shoulder pole & twin pine bundles; pauses when greeted or yielding to player
+        let woodBlocked = false;
         if (!isGreet) {
-          const cyc = (t * 0.055) % 2;
+          const nextT = woodcutterT + (step > 0 ? step : 0);
+          const cyc = (nextT * 0.055) % 2;
           const u = cyc <= 1 ? cyc : 2 - cyc;
           const segF = u * (woodcutterWaypoints.length - 1);
           const si = Math.min(woodcutterWaypoints.length - 2, Math.floor(segF));
           const sf = segF - si;
           const a = woodcutterWaypoints[si];
           const b = woodcutterWaypoints[si + 1];
-          v.x = lerp(a[0], b[0], sf);
-          v.z = lerp(a[1], b[1], sf);
-          v.y = surface(v.x, v.z);
-          const dirSign = cyc <= 1 ? 1 : -1;
-          v.facing = Math.atan2((b[0] - a[0]) * dirSign, (b[1] - a[1]) * dirSign);
+          const nx = lerp(a[0], b[0], sf);
+          const nz = lerp(a[1], b[1], sf);
+          if (step > 0 && isPlayerOnFoot(playerState)) {
+            const minSep = PLAYER_ENTITY_RADIUS + 0.31 * (v.s || 1) + 0.10;
+            const nextDist = Math.hypot(nx - playerState.x, nz - playerState.z);
+            const curDist = Math.hypot(v.x - playerState.x, v.z - playerState.z);
+            if (nextDist < minSep && nextDist < curDist - 1e-4) {
+              const yOk = !Number.isFinite(playerState.y) || !Number.isFinite(v.y) || (playerState.y < v.y + 1.65 && playerState.y + 1.72 > v.y + 0.08);
+              if (yOk) woodBlocked = true;
+            }
+          }
+          if (!woodBlocked) {
+            woodcutterT = nextT;
+            v.x = nx;
+            v.z = nz;
+            v.y = surface(v.x, v.z);
+            const dirSign = cyc <= 1 ? 1 : -1;
+            v.facing = Math.atan2((b[0] - a[0]) * dirSign, (b[1] - a[1]) * dirSign);
+          }
         }
         if (hasPlayerPos && Math.hypot(playerState.x - v.x, playerState.z - v.z) > 105) continue;
-        const yaw = isGreet ? Math.atan2(v.greetX - v.x, v.greetZ - v.z) : v.facing;
-        const gait = isGreet ? 0 : Math.sin(t * 3.4);
+        const yaw = isGreet
+          ? Math.atan2(v.greetX - v.x, v.greetZ - v.z)
+          : (woodBlocked && hasPlayerPos ? Math.atan2(playerState.x - v.x, playerState.z - v.z) : v.facing);
+        const gait = (isGreet || woodBlocked) ? 0 : Math.sin(woodcutterT * 3.4);
         mountainRig.actor(v.x, v.y, v.z, yaw, v.s);
         mountainRig.human(v, {
           lean: isGreet ? 0.05 : 0.11,
-          crouch: isGreet ? 0.02 : 0.05,
+          crouch: 0,
           nod: isGreet ? Math.sin(t * 2.2) * 0.06 : 0.04,
           headTurn: isGreet ? 0 : Math.sin(t * 0.6) * 0.14,
           left: [-0.20, 1.24, 0.14],
@@ -2551,8 +2739,8 @@ export function createOuterWilds(options = {}) {
         const reach = isGreet ? 0 : Math.sin(t * 2.4);
         mountainRig.actor(v.x, v.y, v.z, yaw, v.s);
         mountainRig.human(v, {
-          lean: isGreet ? 0.04 : 0.16,
-          crouch: isGreet ? 0.02 : 0.12,
+          lean: isGreet ? 0.04 : 0.14,
+          crouch: isGreet ? 0 : 0.08,
           nod: isGreet ? Math.sin(t * 2.1) * 0.05 : 0.12,
           headTurn: isGreet ? 0 : Math.sin(t * 0.7) * 0.15,
           left: [-0.22, 0.88, 0.20],
@@ -2570,7 +2758,7 @@ export function createOuterWilds(options = {}) {
         mountainRig.actor(v.x, teaHutY + 0.21, v.z, yaw, v.s);
         const hands = mountainRig.human(v, {
           lean: 0.08,
-          crouch: isGreet ? 0.03 : 0.16,
+          crouch: isGreet ? 0 : 0.06,
           nod: isGreet ? Math.sin(t * 2.0) * 0.06 : 0.06,
           headTurn: isGreet ? 0 : Math.sin(t * 0.65) * 0.14,
           left: [-0.22, 0.92, 0.22],
@@ -2587,7 +2775,7 @@ export function createOuterWilds(options = {}) {
         mountainRig.actor(v.x, v.y, v.z, yaw, v.s);
         mountainRig.human(v, {
           lean: 0.07,
-          crouch: 0.05,
+          crouch: 0,
           nod: isGreet ? Math.sin(t * 1.9) * 0.05 : 0.04,
           headTurn: isGreet ? 0 : Math.sin(t * 0.55 + i) * 0.18,
           left: [-0.22, 0.92, 0.24],
@@ -2611,8 +2799,11 @@ export function createOuterWilds(options = {}) {
     }
   }
 
-  writeDynamics(0, null, null);
+  writeDynamics(0, 0, null, null);
   hasDrawnInitial = true;
+
+  let owDynFrame = 0;
+  let lastOwSkyKey = '';
 
   function update(dt, elapsed = 0, sky = null, playerState = null) {
     if (disposed) return;
@@ -2638,7 +2829,15 @@ export function createOuterWilds(options = {}) {
         noteEl.setAttribute?.('aria-hidden', 'true');
       }
     }
-    writeDynamics(simTime, sky, playerState);
+    if (hasDrawnInitial && interiorGroup.visible === false && exteriorGroup.visible === false) return;
+    const curSkyKey = `${sky?.timeId || ''}|${(sky?.rainIntensity || 0) > 0.25 ? 1 : 0}`;
+    const skyChanged = curSkyKey !== lastOwSkyKey;
+    lastOwSkyKey = curSkyKey;
+    owDynFrame++;
+    if (hasDrawnInitial && !skyChanged && interiorGroup.visible !== false && playerState && Number.isFinite(playerState.z) && playerState.z > -135 && (owDynFrame & 1) === 1) {
+      return;
+    }
+    writeDynamics(simTime, step, sky, playerState);
   }
 
   function getStats() {
@@ -2663,20 +2862,6 @@ export function createOuterWilds(options = {}) {
     };
   }
 
-  const deerObstacles = deerActors.map((d, idx) => ({
-    id: 'ow-deer-' + idx,
-    kind: 'deer',
-    x: d.x,
-    y: d.y,
-    z: d.z,
-    yaw: d.yaw,
-    radius: 0.72,
-    pet: (px, pz, dur = 3.6) => {
-      d.petTimer = dur;
-      d.petX = px;
-      d.petZ = pz;
-    }
-  }));
   function getAnimalObstacles() {
     return deerObstacles;
   }
@@ -2743,7 +2928,7 @@ export function createOuterWilds(options = {}) {
       teaShelter: cfg.sanctuaries.mountainTeaHut,
       lankeCrag: cfg.sanctuaries.lankeCrag,
       ancientKiln: cfg.sanctuaries.climbingKiln,
-      woodcutterHut: cfg.sanctuaries.woodcutterHut,
+      woodcutterHut: { ...(cfg.sanctuaries.woodcutterHut || {}), ...(woodHut._interiorSpec || {}) },
       rill: { width: cfg.rill.width, points: rillPts },
       pineSpots: pineRecords.map(p => [p.x, p.z]),
       mapleSpots: mapleRecords.map(p => [p.x, p.z]),

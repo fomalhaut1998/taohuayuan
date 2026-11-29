@@ -6,6 +6,7 @@ import { roughRockGeometry } from './rock.js';
 import { createCommunityActors } from '../systems/community-actors.js';
 import { segmentDistance } from './hinterland.js';
 import { chainProgramCacheKey } from '../systems/shader-cache-key.js';
+import { PLAYER_ENTITY_RADIUS, isPlayerOnFoot } from '../systems/entity-collision.js';
 
 const TAU = Math.PI * 2;
 
@@ -1730,6 +1731,7 @@ export function createWulingOutskirts(options = {}) {
     baker.add(rGeo, [x, gy + sy * 0.34 - 0.08, z], [sx, sy, sz], tone, [(rand() - 0.5) * 0.2, rotY, (rand() - 0.5) * 0.2], batchSolid);
     // 石背青苔垫
     baker.orb([x + (rand() - 0.5) * 0.14, gy + sy * 0.62, z + (rand() - 0.5) * 0.14], [sx * 0.58, sy * 0.22, sz * 0.54], '#5F7752', batchFoliage, rotY);
+    blockers.push({ x, z, hw: sx * 0.68, hd: sz * 0.68, rot: rotY, minY: gy - 0.15, maxY: gy + sy * 0.85, source: 'wuling-boulder' });
   }
 
   function bakeBambooCluster(x, z, scale, batchSolid, batchFoliage) {
@@ -1755,6 +1757,8 @@ export function createWulingOutskirts(options = {}) {
         baker.leaf([lx, ly, lz], [lx + Math.cos(la) * 0.72 * scale, ly + 0.12 - l * 0.04, lz + Math.sin(la) * 0.72 * scale], 0.13 * scale, leafCol, batchFoliage);
       }
     }
+    const cgy = sampleY(x, z);
+    blockers.push({ x, z, hw: 0.42 * scale, hd: 0.42 * scale, rot: 0, minY: cgy - 0.1, maxY: cgy + 3.4 * scale, source: 'wuling-bamboo' });
   }
 
   function bakeWildShrub(x, z, scale, withCamellia, batchFoliage) {
@@ -1830,6 +1834,7 @@ export function createWulingOutskirts(options = {}) {
         baker.leaf([mx, my + 0.04 * scale, mz], [ex, ey, ez], 0.034 * scale, colB, batchFoliage);
       }
     }
+    blockers.push({ x, z, hw: 0.32 * scale, hd: 0.32 * scale, rot: 0, minY: gy - 0.2, maxY: gy + 2.8 * scale, source: 'wuling-willow' });
   }
 
   function bakeFerryPavilion(pos, rot) {
@@ -1944,6 +1949,7 @@ export function createWulingOutskirts(options = {}) {
 
     const ferryBlocker = { x, z, hw: 1.48, hd: 1.32, minY: y, maxY: y + 3.1, rot, source: 'wuling-ferry-pavilion' };
     blockers.push(ferryBlocker);
+    blockers.push({ x: netPivot[0], z: netPivot[2], hw: 0.22, hd: 0.92, rot, minY: Math.min(nyA, nyB) - 0.1, maxY: y + 1.85, source: 'wuling-ferry-net-rack' });
     shelters.push({
       id: 'wuling-ferry-pavilion',
       kind: 'pavilion',
@@ -2564,6 +2570,7 @@ export function createWulingOutskirts(options = {}) {
       );
     }
     raftPlacement = { x: rx, z: rz, stakeX, stakeZ, baseYaw };
+    blockers.push({ x: stakeX, z: stakeZ, hw: 0.14, hd: 0.14, rot: 0, minY: stakeBedY - 0.1, maxY: stakeTopY, source: 'wuling-raft-stake' });
   }
 
   // 生成合并后的静态低模批次（洞外 2 批次 + 村口外郊 2 批次）
@@ -2924,6 +2931,7 @@ export function createWulingOutskirts(options = {}) {
       yaw: ac.yaw || 0,
       baseYaw: ac.yaw || 0,
       phase: idx * 1.73 + 0.4,
+      patrolT: 0,
       greetTimer: 0,
       greetTargetYaw: ac.yaw || 0
     });
@@ -2995,7 +3003,8 @@ export function createWulingOutskirts(options = {}) {
         a.yaw += wrapAngle(a.greetTargetYaw - a.yaw) * Math.min(1, (step || 0.016) * 7.5);
       } else if (span > 0.35 && !wetWeather && !isNight) {
         const period = 16.0;
-        const u = ((t + a.phase * 2.3) % period) / period;
+        const nextPatrolT = a.patrolT + (step > 0 ? step : 0);
+        const u = ((nextPatrolT + a.phase * 2.3) % period) / period;
         let travel = 0;
         let moving = 0;
         if (u < 0.30) {
@@ -3014,17 +3023,34 @@ export function createWulingOutskirts(options = {}) {
         const smoothU = travel * travel * (3 - 2 * travel);
         const nx = lerp(a.wpA[0], a.wpB[0], smoothU);
         const nz = lerp(a.wpA[1], a.wpB[1], smoothU);
-        a.x = nx;
-        a.z = nz;
-        a.y = sampleY(nx, nz);
-        if (moving !== 0) {
-          const dirYaw = moving > 0
-            ? Math.atan2(a.wpB[0] - a.wpA[0], a.wpB[1] - a.wpA[1])
-            : Math.atan2(a.wpA[0] - a.wpB[0], a.wpA[1] - a.wpB[1]);
-          a.yaw += wrapAngle(dirYaw - a.yaw) * Math.min(1, (step || 0.016) * 5.0);
-          walkAmp = Math.sin(t * 4.4 + a.phase) * 0.82;
+        let blockedByPlayer = false;
+        if (step > 0 && moving !== 0 && isPlayerOnFoot(playerState)) {
+          const minSep = PLAYER_ENTITY_RADIUS + 0.31 + 0.12;
+          const nextDist = Math.hypot(nx - playerState.x, nz - playerState.z);
+          const curDist = Math.hypot(a.x - playerState.x, a.z - playerState.z);
+          if (nextDist < minSep && nextDist < curDist - 1e-4) {
+            const yOk = !Number.isFinite(playerState.y) || !Number.isFinite(a.y) || (playerState.y < a.y + 1.65 && playerState.y + 1.72 > a.y + 0.08);
+            if (yOk) blockedByPlayer = true;
+          }
+        }
+        if (blockedByPlayer) {
+          const toP = Math.atan2(playerState.x - a.x, playerState.z - a.z);
+          a.yaw += wrapAngle(toP - a.yaw) * Math.min(1, step * 5.0);
+          walkAmp = 0;
         } else {
-          a.yaw += wrapAngle(a.baseYaw - a.yaw) * Math.min(1, (step || 0.016) * 3.5);
+          a.patrolT = nextPatrolT;
+          a.x = nx;
+          a.z = nz;
+          a.y = sampleY(nx, nz);
+          if (moving !== 0) {
+            const dirYaw = moving > 0
+              ? Math.atan2(a.wpB[0] - a.wpA[0], a.wpB[1] - a.wpA[1])
+              : Math.atan2(a.wpA[0] - a.wpB[0], a.wpA[1] - a.wpB[1]);
+            a.yaw += wrapAngle(dirYaw - a.yaw) * Math.min(1, (step || 0.016) * 5.0);
+            walkAmp = Math.sin(a.patrolT * 4.4 + a.phase) * 0.82;
+          } else {
+            a.yaw += wrapAngle(a.baseYaw - a.yaw) * Math.min(1, (step || 0.016) * 3.5);
+          }
         }
       } else {
         a.x = a.homeX;
@@ -3258,6 +3284,7 @@ export function createWulingOutskirts(options = {}) {
   let noteEl = null;
   let boundJournal = null;
   let noteTimer = 0;
+  let lastNoteText = '';
   let lastTimeId = 'day';
   let lastSnowAmt = 0;
   let disposed = false;
@@ -3287,9 +3314,12 @@ export function createWulingOutskirts(options = {}) {
     }
     const el = noteEl || doc?.getElementById?.('mystery-note');
     if (el) {
+      noteEl = el;
       el.textContent = displayLine;
       el.hidden = false;
-      el.classList?.add?.('is-open');
+      el.classList?.add?.('show');
+      el.setAttribute?.('aria-hidden', 'false');
+      lastNoteText = displayLine;
       noteTimer = 5.4;
     }
     try {
@@ -3369,6 +3399,10 @@ export function createWulingOutskirts(options = {}) {
     };
 
     mysteries.hide = function () {
+      if (noteTimer > 0 && noteEl && (!lastNoteText || noteEl.textContent === lastNoteText)) {
+        noteEl.classList?.remove?.('show');
+        noteEl.setAttribute?.('aria-hidden', 'true');
+      }
       noteTimer = 0;
       prevHide?.();
     };
@@ -3389,6 +3423,7 @@ export function createWulingOutskirts(options = {}) {
     y: a.y,
     z: a.z,
     radius: 3.5,
+    bodyRadius: 0.31,
     eyeY: 1.56,
     active: true
   }));
@@ -3437,9 +3472,9 @@ export function createWulingOutskirts(options = {}) {
     }
     if (noteTimer > 0) {
       noteTimer -= step;
-      if (noteTimer <= 0 && noteEl) {
-        noteEl.classList?.remove?.('is-open');
-        noteEl.hidden = true;
+      if (noteTimer <= 0 && noteEl && (!lastNoteText || noteEl.textContent === lastNoteText)) {
+        noteEl.classList?.remove?.('show');
+        noteEl.setAttribute?.('aria-hidden', 'true');
       }
     }
 

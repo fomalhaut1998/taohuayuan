@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { assertWorldConfigContract } from './world-config-delta.mjs';
 import { stripRound6Main } from './round6-main-delta.mjs';
 import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
@@ -10,7 +11,7 @@ const [main, baseline, config, oldConfig, index] = await Promise.all([
   text('src/main.js'), text('.visual-round4-baseline/src/main.js'),
   text('src/data/world.json'), text('.visual-round4-baseline/src/data/world.json'), text('index.html')
 ]);
-assert.equal(config, oldConfig, 'round four must not rewrite world layout, actor, audio, or accepted clear-day config');
+assertWorldConfigContract(config, oldConfig, 'round four must not rewrite world layout, actor, audio, or accepted clear-day config');
 const colliders = source => source.match(/const colliders = ([^;]+);/)?.[1];
 assert.equal(colliders(stripRound6Main(main)), colliders(baseline), 'visual habitat clusters do not secretly add collision obstacles');
 const at = value => { const offset = main.indexOf(value); assert.ok(offset >= 0, 'missing integration ' + value); return offset; };

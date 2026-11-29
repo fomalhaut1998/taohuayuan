@@ -293,7 +293,7 @@ if(process.argv.includes('--assets')) await check('catalogue local file hashes, 
   for(const category of ['voice-ack','voice-laugh','crow','frog','stag'])assert.ok(catalogue.clips.filter(c=>c.category===category).length>=2,category+' alternatives');
   const ids=new Set(); let total=0;
   for(const clip of catalogue.clips){
-    assert.ok(!ids.has(clip.id)); ids.add(clip.id); assert.ok([...expected,'river','leaves'].includes(clip.category)); assert.ok(resolveSampleUrl(clip.src,'https://local.test/sub/'));
+    assert.ok(!ids.has(clip.id)); ids.add(clip.id); assert.ok([...expected,'river','leaves','ambience-spring','ambience-summer','ambience-autumn','ambience-winter'].includes(clip.category)); assert.ok(resolveSampleUrl(clip.src,'https://local.test/sub/'));
     for(const field of ['sourceUrl','license','licenseUrl','attribution','sha256'])assert.equal(typeof clip[field],'string',clip.id+':'+field);
     assert.match(clip.sourceUrl,/^https?:\/\//); assert.match(clip.licenseUrl,/^https?:\/\//); assert.ok(clip.license.length>0&&clip.attribution.length>0);
     const data=await readFile(new URL('public/'+clip.src.replace(/^public\//,'').replace(/^\//,''),root));

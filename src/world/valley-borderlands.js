@@ -4,6 +4,8 @@ import { createCommunityActors } from '../systems/community-actors.js';
 import { habitatSurface, createHabitatContext } from './habitat-details.js';
 import { segmentDistance } from './hinterland.js';
 import { createWhiteEgretParts, createRigidBatchMesh } from './qin-han-fauna-geometry.js';
+import { capsuleGap } from '../systems/living-behavior.js';
+import { PLAYER_ENTITY_RADIUS, isPlayerOnFoot } from '../systems/entity-collision.js';
 import {
   createVertexColorBaker,
   buildCliffPineGeometry,
@@ -713,12 +715,18 @@ export function createValleyBorderlands(options = {}) {
   // Two carved stone drum stools on west edge of viewing platform + low north viewing rail
   for (const [ox, oz] of [[-1.08, -0.35], [-0.95, 0.68]]) {
     baker.addCylinder('solid', vpX + ox, vpY + 0.24, vpZ + oz, 0.23, 0.20, 0.36, 7, 0, pal.stoneLight, pal.stoneDark);
+    blockers.push({ x: vpX + ox, z: vpZ + oz, hw: 0.24, hd: 0.24, rot: 0, minY: vpY, maxY: vpY + 0.44, source: 'vb-cascade-stool' });
   }
   const railA0 = [vpX + 0.45, vpY + 0.06, vpZ - 1.62];
   const railA1 = [vpX + 1.58, vpY + 0.06, vpZ - 0.68];
   baker.addCylinder('solid', railA0[0], vpY + 0.28, railA0[2], 0.07, 0.08, 0.48, 6, 0, pal.stone, pal.stoneDark);
   baker.addCylinder('solid', railA1[0], vpY + 0.28, railA1[2], 0.07, 0.08, 0.48, 6, 0, pal.stone, pal.stoneDark);
   baker.addBeam('solid', [railA0[0], vpY + 0.46, railA0[2]], [railA1[0], vpY + 0.46, railA1[2]], 0.048, 0.048, 5, pal.timber, pal.timberDark);
+  {
+    const rLen = Math.hypot(railA1[0] - railA0[0], railA1[2] - railA0[2]);
+    const rYaw = Math.atan2(railA1[0] - railA0[0], railA1[2] - railA0[2]);
+    blockers.push({ x: (railA0[0] + railA1[0]) * 0.5, z: (railA0[2] + railA1[2]) * 0.5, hw: 0.10, hd: rLen * 0.5 + 0.08, rot: rYaw, minY: vpY, maxY: vpY + 0.54, source: 'vb-cascade-rail' });
+  }
   targets.push({ id: 'mountain-cascade', x: wf.poolX, y: poolWaterY + 2.2, z: wf.poolZ - 2.8, range: 16.0 });
 
   // Sunken 3-band stone-lined clear brook ('北涧清渠') tapering smoothly downhill across foothill trails into Block 6 rice paddies
@@ -1274,6 +1282,7 @@ export function createValleyBorderlands(options = {}) {
         baker.addBeam('solid', [sx, pavFloorY + 0.18, sz], [sx + ox * 0.04, pavFloorY + 0.42, sz + oz * 0.04], 0.036, 0.036, 4, pal.timberDark, pal.timber, false);
         baker.addBeam('solid', [sx + ox * 0.06, pavFloorY + 0.43, sz + oz * 0.06], [sx + ox * 0.20, pavFloorY + 0.79, sz + oz * 0.20], 0.032, 0.028, 4, pal.timber, pal.bambooDry, false);
       }
+      blockers.push({ x: mx + ox * 0.06, z: mz + oz * 0.06, hw: 0.18, hd: (segLen - 0.16) * 0.5, rot: segYaw, minY: pavFloorY, maxY: pavFloorY + 0.84, source: 'vb-pav-rail-' + i });
     }
   }
 
@@ -1391,6 +1400,7 @@ export function createValleyBorderlands(options = {}) {
   baker.addFacetedRock('solid', ptX, ptY + 0.32, ptZ, 1.15, 0.96, 0.88, 0.35, 1101, { ...rockPalOpts, mossTag: 'frost-cliff-cap' });
   baker.addFacetedRock('solid', ptX - 0.78, ptY + 0.14, ptZ + 0.35, 0.72, 0.62, 0.58, -0.45, 1107, rockPalOpts);
   baker.addFacetedRock('solid', ptX + 0.68, ptY + 0.48, ptZ - 0.24, 0.68, 1.24, 0.62, 0.82, 1113, { ...rockPalOpts, mossTag: 'frost-cliff-cap' });
+  blockers.push({ x: ptX, z: ptZ, hw: 1.15, hd: 0.90, rot: 0.35, minY: ptY - 0.2, maxY: ptY + 1.35, source: 'vb-pav-crag' });
 
   res.circles.push({ x: pavCfg.x, z: pavCfg.z, r: 4.8, source: 'vb-cloud-pavilion' });
   targets.push({ id: 'cloud-pavilion', x: pavCfg.x, y: pavFloorY + 1.5, z: pavCfg.z, range: 11.0 });
@@ -1519,6 +1529,7 @@ export function createValleyBorderlands(options = {}) {
     baker.addCylinder('solid', bx, by + 0.18, bz, 0.26, 0.21, 0.36, 8, 0, pal.bambooDry, pal.timber);
     baker.addHollowCylinder('solid', bx, by + 0.37, bz, 0.275, 0.22, 0.05, 8, 0, '#CBB782', pal.bambooDry);
     baker.addCone('solid', bx, by + 0.38, bz, 0.22, 0.09, 7, 0, fillHex, fillHex);
+    blockers.push({ x: bx, z: bz, hw: 0.28, hd: 0.28, rot: 0, minY: by - 0.05, maxY: by + 0.48, source: 'vb-sun-basket' });
   }
   res.circles.push({ x: sunCfg.x, z: sunCfg.z, r: 4.8, source: 'vb-sunning' });
 
@@ -1800,16 +1811,62 @@ export function createValleyBorderlands(options = {}) {
   const wallTopY = plinthTop + wallH;
   const ridgeY = wallTopY + 1.24;
 
-  // Stepped rubble-stone plinth + rammed-earth/lime-plaster walls + FULL East & West triangular gable walls (zero roof gaps!)
-  baker.addBox('solid', hcCfg.x, hcY + 0.04, hcCfg.z, hcCfg.w + 0.46, 0.48, hcCfg.d + 0.46, hcRot, pal.stone, pal.stoneDark);
-  baker.addBox('solid', hcCfg.x, hcY + plinthTop + wallH * 0.5, hcCfg.z, hcCfg.w, wallH, hcCfg.d, hcRot, pal.plaster, pal.rammedEarth);
+  // Stepped rubble-stone plinth (flat interior floor at hcY + plinthTop) + hollow thick rammed-earth/plaster walls + double-sided East & West gables
+  baker.addBox('solid', hcCfg.x, hcY + 0.02, hcCfg.z, hcCfg.w + 0.46, 0.48, hcCfg.d + 0.46, hcRot, pal.stone, pal.stoneDark);
+  const hcWt = 0.24;
+  const hcDoorX = -0.62;
+  const hcDoorW = 1.04;
+  const hcDoorH = 1.88;
+  const hcDoorX0 = hcDoorX - hcDoorW * 0.5;
+  const hcDoorX1 = hcDoorX + hcDoorW * 0.5;
+  const addHcWall = (x0, x1, y0, y1, z0, z1) => {
+    if (x1 <= x0 || y1 <= y0 || z1 <= z0) return;
+    const [wx, wz] = localToWorld((x0 + x1) * 0.5, (z0 + z1) * 0.5);
+    baker.addBox('solid', wx, hcY + (y0 + y1) * 0.5, wz, x1 - x0, y1 - y0, z1 - z0, hcRot, pal.plaster, pal.rammedEarth);
+  };
+  // South front wall (+z): genuine walk-in doorway (-1.14..-0.10) & open front casement window (0.56..1.68)
+  addHcWall(-hwC, hcDoorX0, plinthTop, wallTopY, hdC - hcWt, hdC);
+  addHcWall(hcDoorX0, hcDoorX1, plinthTop + hcDoorH, wallTopY, hdC - hcWt, hdC);
+  addHcWall(hcDoorX1, 0.56, plinthTop, wallTopY, hdC - hcWt, hdC);
+  addHcWall(0.56, 1.68, plinthTop, 1.01, hdC - hcWt, hdC);
+  addHcWall(0.56, 1.68, 1.83, wallTopY, hdC - hcWt, hdC);
+  addHcWall(1.68, hwC, plinthTop, wallTopY, hdC - hcWt, hdC);
+  // North back wall (-z): with central apothecary rear window (-0.42..0.42, 1.18..1.78)
+  addHcWall(-hwC, -0.42, plinthTop, wallTopY, -hdC, -hdC + hcWt);
+  addHcWall(-0.42, 0.42, plinthTop, 1.18, -hdC, -hdC + hcWt);
+  addHcWall(-0.42, 0.42, 1.78, wallTopY, -hdC, -hdC + hcWt);
+  addHcWall(0.42, hwC, plinthTop, wallTopY, -hdC, -hdC + hcWt);
+  // Rear window frame & bamboo mullions
+  for (const mx of [-0.14, 0.14]) {
+    const [wx, wz] = localToWorld(mx, -hdC + hcWt * 0.5);
+    baker.addBox('solid', wx, hcY + 1.48, wz, 0.026, 0.60, 0.026, hcRot, pal.bambooDry, pal.timber);
+  }
+  // West side wall (solid) & East side wall (small tea-stove garden window -0.36..0.36, 1.18..1.78)
+  addHcWall(-hwC, -hwC + hcWt, plinthTop, wallTopY, -hdC + hcWt, hdC - hcWt);
+  addHcWall(hwC - hcWt, hwC, plinthTop, wallTopY, -hdC + hcWt, -0.36);
+  addHcWall(hwC - hcWt, hwC, plinthTop, 1.18, -0.36, 0.36);
+  addHcWall(hwC - hcWt, hwC, 1.78, wallTopY, -0.36, 0.36);
+  addHcWall(hwC - hcWt, hwC, plinthTop, wallTopY, 0.36, hdC - hcWt);
+  for (const mz of [-0.12, 0.12]) {
+    const [wx, wz] = localToWorld(hwC - hcWt * 0.5, mz);
+    baker.addBox('solid', wx, hcY + 1.48, wz, 0.026, 0.60, 0.026, hcRot, pal.bambooDry, pal.timber);
+  }
   for (const s of [-1, 1]) {
     const gx = s * (hwC - 0.02);
     const gPeak = hcPt(gx, ridgeY - 0.04, 0);
     const gSouth = hcPt(gx, wallTopY - 0.02, hdC);
     const gNorth = hcPt(gx, wallTopY - 0.02, -hdC);
-    if (s > 0) baker.addTri('solid', gPeak[0], gPeak[1], gPeak[2], gNorth[0], gNorth[1], gNorth[2], gSouth[0], gSouth[1], gSouth[2], pal.plaster);
-    else baker.addTri('solid', gPeak[0], gPeak[1], gPeak[2], gSouth[0], gSouth[1], gSouth[2], gNorth[0], gNorth[1], gNorth[2], pal.plaster);
+    const gxIn = s * (hwC - hcWt);
+    const giPeak = hcPt(gxIn, ridgeY - 0.10, 0);
+    const giSouth = hcPt(gxIn, wallTopY - 0.02, hdC - hcWt);
+    const giNorth = hcPt(gxIn, wallTopY - 0.02, -hdC + hcWt);
+    if (s > 0) {
+      baker.addTri('solid', gPeak[0], gPeak[1], gPeak[2], gNorth[0], gNorth[1], gNorth[2], gSouth[0], gSouth[1], gSouth[2], pal.plaster);
+      baker.addTri('solid', giPeak[0], giPeak[1], giPeak[2], giSouth[0], giSouth[1], giSouth[2], giNorth[0], giNorth[1], giNorth[2], pal.rammedEarth);
+    } else {
+      baker.addTri('solid', gPeak[0], gPeak[1], gPeak[2], gSouth[0], gSouth[1], gSouth[2], gNorth[0], gNorth[1], gNorth[2], pal.plaster);
+      baker.addTri('solid', giPeak[0], giPeak[1], giPeak[2], giNorth[0], giNorth[1], giNorth[2], giSouth[0], giSouth[1], giSouth[2], pal.rammedEarth);
+    }
     // Gable timber collar beam & king-post ('山墙梁架')
     baker.addBeam('solid', hcPt(s * (hwC + 0.03), wallTopY, -hdC - 0.05), hcPt(s * (hwC + 0.03), wallTopY, hdC + 0.05), 0.058, 0.058, 4, pal.timberDark, pal.timber, true);
     baker.addBeam('solid', hcPt(s * (hwC + 0.03), wallTopY, 0), hcPt(s * (hwC + 0.03), ridgeY - 0.06, 0), 0.052, 0.048, 4, pal.timberDark, pal.timber, false);
@@ -1823,32 +1880,23 @@ export function createValleyBorderlands(options = {}) {
     baker.addBeam('solid', hcPt(-hwC - 0.1, wallTopY, sx * hdC), hcPt(hwC + 0.1, wallTopY, sx * hdC), 0.06, 0.06, 4, pal.timberDark, pal.timber, true);
   }
 
-  // Recessed timber doorway + stone threshold + half-open twin wooden plank doors
-  const [doorWx, doorWz] = localToWorld(-0.62, hdC + 0.02);
-  baker.addBox('solid', doorWx, hcY + plinthTop + 0.88, doorWz, 1.06, 1.78, 0.08, hcRot, '#383029', '#383029');
-  // Door jambs, lintel & stone threshold
-  for (const dxJ of [-0.52, 0.52]) {
-    const [jx, jz] = localToWorld(-0.62 + dxJ, hdC + 0.05);
-    baker.addBox('solid', jx, hcY + plinthTop + 0.90, jz, 0.09, 1.82, 0.12, hcRot, pal.timberDark, pal.timber);
+  // Genuine walk-through timber doorway frame + stone entry step (animated double leaves owned by house-interiors.js)
+  for (const dxJ of [-0.55, 0.55]) {
+    const [jx, jz] = localToWorld(hcDoorX + dxJ, hdC - hcWt * 0.35);
+    baker.addBox('solid', jx, hcY + plinthTop + hcDoorH * 0.5, jz, 0.09, hcDoorH + 0.04, hcWt + 0.08, hcRot, pal.timberDark, pal.timber);
   }
-  const [lintX, lintZ] = localToWorld(-0.62, hdC + 0.06);
-  baker.addBox('solid', lintX, hcY + plinthTop + 1.80, lintZ, 1.18, 0.11, 0.15, hcRot, pal.timberDark, pal.timber);
-  baker.addBox('solid', lintX, hcY + plinthTop + 0.05, lintZ, 1.12, 0.10, 0.18, hcRot, pal.stoneLight, pal.stoneDark);
-  // Twin plank door leaves (left closed, right swung slightly inward/ajar)
-  const [dlX, dlZ] = localToWorld(-0.85, hdC + 0.05);
-  baker.addBox('solid', dlX, hcY + plinthTop + 0.89, dlZ, 0.46, 1.68, 0.05, hcRot, pal.timber, pal.timberDark);
-  const [drX, drZ] = localToWorld(-0.36, hdC - 0.08);
-  baker.addBox('solid', drX, hcY + plinthTop + 0.89, drZ, 0.46, 1.68, 0.05, hcRot + 0.55, pal.timber, pal.timberDark);
+  const [lintX, lintZ] = localToWorld(hcDoorX, hdC - hcWt * 0.35);
+  baker.addBox('solid', lintX, hcY + plinthTop + hcDoorH + 0.055, lintZ, 1.24, 0.11, hcWt + 0.10, hcRot, pal.timberDark, pal.timber);
+  const [stepX, stepZ] = localToWorld(hcDoorX, hdC + 0.36);
+  baker.addBox('solid', stepX, hcY + 0.08, stepZ, 1.22, 0.18, 0.52, hcRot, pal.stoneLight, pal.stoneDark);
 
-  // Detailed propped lattice casement window ('支摘窗': dark recess, frame, 4 vertical lattice bars, sill, propped shutter & 2 bamboo poles)
-  const [winWx, winWz] = localToWorld(1.12, hdC + 0.02);
-  baker.addBox('solid', winWx, hcY + 1.42, winWz, 1.12, 0.82, 0.07, hcRot, '#3B342D', '#3B342D');
-  const [sillX, sillZ] = localToWorld(1.12, hdC + 0.07);
-  baker.addBox('solid', sillX, hcY + 1.00, sillZ, 1.24, 0.07, 0.16, hcRot, pal.timber, pal.timberDark);
-  baker.addBox('solid', sillX, hcY + 1.84, sillZ, 1.24, 0.07, 0.14, hcRot, pal.timberDark, pal.timber);
+  // Detailed open see-through propped lattice casement window ('支摘窗': frame, 4 vertical lattice bars, sill, propped shutter & 2 bamboo poles)
+  const [sillX, sillZ] = localToWorld(1.12, hdC + 0.05);
+  baker.addBox('solid', sillX, hcY + 1.00, sillZ, 1.24, 0.07, 0.24, hcRot, pal.timber, pal.timberDark);
+  baker.addBox('solid', sillX, hcY + 1.84, sillZ, 1.24, 0.07, 0.22, hcRot, pal.timberDark, pal.timber);
   for (let m = -2; m <= 2; m++) {
-    const [mx, mz] = localToWorld(1.12 + m * 0.22, hdC + 0.05);
-    baker.addBox('solid', mx, hcY + 1.42, mz, m === -2 || m === 2 ? 0.06 : 0.028, 0.78, 0.06, hcRot, m === -2 || m === 2 ? pal.timberDark : pal.bambooDry, pal.timber);
+    const [mx, mz] = localToWorld(1.12 + m * 0.22, hdC + 0.02);
+    baker.addBox('solid', mx, hcY + 1.42, mz, m === -2 || m === 2 ? 0.06 : 0.026, 0.80, 0.05, hcRot, m === -2 || m === 2 ? pal.timberDark : pal.bambooDry, pal.timber);
   }
   const [canopyWx, canopyWz] = localToWorld(1.12, hdC + 0.40);
   baker.addTiltedBox('solid', canopyWx, hcY + 1.72, canopyWz, 1.18, 0.05, 0.82, -0.46, hcRot, 0, pal.bambooDry, pal.timber);
@@ -1862,6 +1910,7 @@ export function createValleyBorderlands(options = {}) {
     const pHead = hcPt(pxOff, wallTopY - 0.18, hdC + 0.92);
     baker.addCylinder('solid', pFoot[0], surface(pFoot[0], pFoot[2]) + 0.05, pFoot[2], 0.11, 0.13, 0.10, 6, 0, pal.stone, pal.stoneDark);
     baker.addBeam('solid', [pFoot[0], surface(pFoot[0], pFoot[2]) + 0.08, pFoot[2]], pHead, 0.052, 0.048, 6, pal.bambooDry, pal.timber, false);
+    blockers.push({ x: pFoot[0], z: pFoot[2], hw: 0.12, hd: 0.12, rot: hcRot, minY: surface(pFoot[0], pFoot[2]) - 0.1, maxY: hcY + wallTopY, source: 'vb-hc-post' });
   }
   baker.addBeam('solid', hcPt(-hwC - 0.15, wallTopY - 0.18, hdC + 0.92), hcPt(hwC + 0.15, wallTopY - 0.18, hdC + 0.92), 0.048, 0.048, 5, pal.bambooDry, pal.timber, true);
   // Hanging dried mugwort & perilla herb bundles + warm veranda paper lantern under porch beam + wooden mortar by door
@@ -1879,6 +1928,7 @@ export function createValleyBorderlands(options = {}) {
   baker.addCylinder('solid', mortX, mortY + 0.20, mortZ, 0.20, 0.23, 0.38, 8, 0, pal.timber, pal.timberDark);
   baker.addHollowCylinder('solid', mortX, mortY + 0.40, mortZ, 0.21, 0.14, 0.06, 8, 0, '#967A56', pal.timberDark);
   baker.addBeam('solid', [mortX, mortY + 0.36, mortZ], [mortX + 0.10, mortY + 0.64, mortZ + 0.06], 0.028, 0.036, 5, pal.bambooDry, pal.timber, true);
+  blockers.push({ x: mortX, z: mortZ, hw: 0.24, hd: 0.24, rot: 0, minY: mortY - 0.05, maxY: mortY + 0.50, source: 'vb-hc-mortar' });
 
   // Sweeping multi-course thatched overhang gable roof + 9 exposed bamboo rafters tucked below concave underside + ridge roll + clay stove chimney
   const roofHalfW = hwC + 0.68;
@@ -1942,6 +1992,7 @@ export function createValleyBorderlands(options = {}) {
 
   const [hcEaveX, hcEaveZ] = localToWorld(0, hdC + 0.48);
   shelters.push({ x: hcEaveX, z: hcEaveZ, rx: hcCfg.w * 0.56, rz: 1.25, rot: hcRot, roofY: hcY + wallH + 0.85, kind: 'eave' });
+  shelters.push({ x: hcCfg.x, z: hcCfg.z, rx: hwC + 0.08, rz: hdC + 0.08, rot: hcRot, roofY: hcY + ridgeY, kind: 'indoor' });
 
   // Openwork 3-tier A-frame bamboo herb-drying rack ('三层竹编晒药架' — real angled bamboo poles & 3 rimmed herb trays!)
   const [rackX, rackZ] = localToWorld(-2.15, 2.55);
@@ -1993,7 +2044,20 @@ export function createValleyBorderlands(options = {}) {
   baker.addBeam('solid', rlPt(0, 0.44, -0.28), rlPt(0, 0.44, 0.28), 0.028, 0.028, 6, pal.timber, pal.timberDark, true);
   blockers.push({ x: rollerX, z: rollerZ, hw: 0.56, hd: 0.32, rot: rlRot, minY: rollerY, maxY: rollerY + 0.75, source: 'vb-herb-roller' });
 
-  blockers.push({ x: hcCfg.x, z: hcCfg.z, hw: hcCfg.w * 0.52, hd: hcCfg.d * 0.52, rot: hcRot, minY: hcY - 0.2, maxY: hcY + wallH + 1.2, source: 'vb-herb-cottage' });
+  // 5 perimeter wall OBBs leaving front doorway (-1.14..-0.10) open for walking inside
+  const addHcWallBlocker = (lx, lz, hwB, hdB, part) => {
+    const [bx, bz] = localToWorld(lx, lz);
+    blockers.push({ x: bx, z: bz, hw: hwB, hd: hdB, rot: hcRot, minY: hcY - 0.2, maxY: hcY + wallH + 1.2, source: 'vb-herb-cottage', part });
+  };
+  addHcWallBlocker(0, -(hdC - hcWt * 0.5), hwC + 0.06, hcWt * 0.5 + 0.04, 'back');
+  addHcWallBlocker(-(hwC - hcWt * 0.5), 0, hcWt * 0.5 + 0.04, hdC + 0.06, 'west');
+  addHcWallBlocker(+(hwC - hcWt * 0.5), 0, hcWt * 0.5 + 0.04, hdC + 0.06, 'east');
+  {
+    const leftPierW = Math.max(0.2, (hwC + 0.06) + hcDoorX0);
+    addHcWallBlocker(hcDoorX0 - leftPierW * 0.5, +(hdC - hcWt * 0.5), leftPierW * 0.5, hcWt * 0.5 + 0.04, 'front-left');
+    const rightPierW = Math.max(0.2, (hwC + 0.06) - hcDoorX1);
+    addHcWallBlocker(hcDoorX1 + rightPierW * 0.5, +(hdC - hcWt * 0.5), rightPierW * 0.5, hcWt * 0.5 + 0.04, 'front-right');
+  }
   res.circles.push({ x: hcCfg.x, z: hcCfg.z, r: 5.8, source: 'vb-herb-cottage' });
   contactTargets.push({ id: 'vb-herb-cottage', kind: 'house', x: hcCfg.x, z: hcCfg.z, gy: hcY, w: hcCfg.w, d: hcCfg.d, rot: hcRot, owner: group });
 
@@ -2254,6 +2318,9 @@ export function createValleyBorderlands(options = {}) {
       tint: bambooRecords.length % 3 === 0 ? '#F2F6E6' : '#FFFFFF'
     });
     res.circles.push({ x, z, r: 0.95 * sc, source: 'vb-bamboo' });
+    if (Math.hypot(x - res.basin.x, z - res.basin.z) < 134) {
+      blockers.push({ x, z, hw: 0.42 * sc, hd: 0.42 * sc, rot: 0, minY: y - 0.15, maxY: y + 3.2 * sc, source: 'vb-bamboo' });
+    }
   }
 
   // 9d. Contour Wild Tea Rows + Herb Bed Plants + Terrace Rice/Taro Shoots
@@ -2350,17 +2417,18 @@ export function createValleyBorderlands(options = {}) {
     const sc = inPasture ? (0.65 + rngCrag() * 0.45) : (0.95 + rngCrag() * 1.35);
     if (!isBorderlandSafe(x, z, 0.95 * sc, res, { maxBasinR: 146, maxSlope: 0.44, clearance: 0.45 })) continue;
     const y = surface(x, z);
+    const cragYaw = rngCrag() * TAU;
     cragRecords.push({
       x, y, z,
       sx: sc * (0.88 + rngCrag() * 0.35),
       sy: sc * (0.72 + rngCrag() * 0.52),
       sz: sc * (0.86 + rngCrag() * 0.34),
-      yaw: rngCrag() * TAU,
+      yaw: cragYaw,
       tint: cragRecords.length % 3 === 0 ? '#E8EFEA' : '#FFFFFF'
     });
     res.circles.push({ x, z, r: 0.9 * sc, source: 'vb-crag' });
-    if (sc > 1.15 && Math.hypot(x - res.basin.x, z - res.basin.z) < 124) {
-      blockers.push({ x, z, hw: 0.68 * sc, hd: 0.58 * sc, rot: 0, minY: y - 0.3, maxY: y + 0.95 * sc, source: 'vb-crag' });
+    if (sc > 0.55 && Math.hypot(x - res.basin.x, z - res.basin.z) < 146) {
+      blockers.push({ x, z, hw: 0.62 * sc, hd: 0.54 * sc, rot: cragYaw, minY: y - 0.3, maxY: y + 0.95 * sc, source: 'vb-crag' });
     }
   }
 
@@ -2563,10 +2631,26 @@ export function createValleyBorderlands(options = {}) {
       yaw: ang + Math.PI * 0.5,
       scale: isKid ? 0.66 : (0.94 + (i % 3) * 0.06),
       phase: i * 1.45,
+      orbitT: 0,
       orbitR: isKid ? 1.5 : 1.1 + (i % 2) * 0.7,
       speed: isKid ? 0.42 : 0.22 + i * 0.03
     });
   }
+  const goatObstacles = goatActors.map((g, i) => ({
+    id: 'vb-goat-' + i,
+    kind: 'goat',
+    x: g.x,
+    y: g.y,
+    z: g.z,
+    yaw: g.yaw,
+    scale: g.scale,
+    rear: -0.14 * g.scale,
+    front: 0.28 * g.scale,
+    radius: 0.24 * g.scale,
+    mass: 2.4,
+    owner: group
+  }));
+  const _vbGap = { dist: 0, minDist: 0, gap: 0, overlap: 0, nx: 0, nz: 1, s: 0, t: 0 };
   if (goatActors.length > 0) {
     const g0 = goatActors[0];
     targets.push({
@@ -2677,6 +2761,7 @@ export function createValleyBorderlands(options = {}) {
       greetX: 0,
       greetZ: 0,
       active: true,
+      owner: group,
       lines: [
         '西坞背阴多云雾，最宜野茶与紫苏、桔梗生长；山泉刚煮沸，客人可去竹炉边试一盏新茗。',
         '先祖入谷时便在山阴辟了这几畦百草，春采嫩芽焙茶，秋收甘菊晒干，一年四季少有病痛。'
@@ -2702,6 +2787,7 @@ export function createValleyBorderlands(options = {}) {
       greetX: 0,
       greetZ: 0,
       active: true,
+      owner: group,
       lines: [
         '北涧三叠飞泉终年不涸，顺着青石渠引入这五级叠翠梯田，高处种芋、低处插秧，全赖山泉滋养。',
         '闲时登上这座望稼草楼南望，全村屋舍阡陌与梯田天光尽收眼底，最是舒怀。'
@@ -3339,7 +3425,7 @@ export function createValleyBorderlands(options = {}) {
     return syncAtmosphere(phenologyId, timeId);
   }
 
-  function writeDynamicTransforms(t, sky, playerState = null) {
+  function writeDynamicTransforms(t, sky, playerState = null, step = 0) {
     const app = sky?.getAppearance?.();
     const timeId = sky?.timeId ?? app?.timeId ?? 'day';
     const rain = clamp(Number(sky?.rainIntensity ?? app?.rainIntensity ?? 0) || 0, 0, 1);
@@ -3431,18 +3517,57 @@ export function createValleyBorderlands(options = {}) {
     const np = goatParts.neckPivot;
     for (let i = 0; i < goatActors.length; i++) {
       const g = goatActors[i];
+      const obs = goatObstacles[i];
+      const sc = g.scale;
       const cyc = (t * 0.22 + g.phase) % TAU;
-      const walking = Math.sin(cyc) > 0.35 && !isNight && !goatResting;
+      let walking = Math.sin(cyc) > 0.35 && !isNight && !goatResting;
       if (walking) {
-        const ang = t * g.speed + g.phase;
+        const nextOrbitT = g.orbitT + (step > 0 ? step : 0);
+        const ang = nextOrbitT * g.speed + g.phase;
         const nx = g.homeX + Math.cos(ang) * g.orbitR;
         const nz = g.homeZ + Math.sin(ang) * g.orbitR;
-        g.yaw = Math.atan2(nx - g.x, nz - g.z) || g.yaw;
-        g.x = nx;
-        g.z = nz;
-        g.y = surface(nx, nz);
+        const nyaw = Math.hypot(nx - g.x, nz - g.z) > 1e-4 ? Math.atan2(nx - g.x, nz - g.z) : g.yaw;
+        let blocked = false;
+        if (step > 0 && isPlayerOnFoot(playerState)) {
+          const yOk = !Number.isFinite(playerState.y) || !Number.isFinite(g.y) || (playerState.y < g.y + 0.85 * sc - 0.08 && playerState.y + 1.72 > g.y + 0.08);
+          if (yOk && Math.abs(playerState.x - nx) <= 2.2 && Math.abs(playerState.z - nz) <= 2.2) {
+            capsuleGap(nx, nz, nyaw, obs.rear, obs.front, obs.radius, playerState.x, playerState.z, 0, 0, 0, PLAYER_ENTITY_RADIUS, _vbGap);
+            const nextGap = _vbGap.gap;
+            if (nextGap < 0.06) {
+              capsuleGap(g.x, g.z, g.yaw, obs.rear, obs.front, obs.radius, playerState.x, playerState.z, 0, 0, 0, PLAYER_ENTITY_RADIUS, _vbGap);
+              if (nextGap < _vbGap.gap - 1e-4) blocked = true;
+            }
+          }
+        }
+        if (!blocked && step > 0) {
+          for (let j = 0; j < goatActors.length; j++) {
+            if (j === i) continue;
+            const o = goatActors[j], oObs = goatObstacles[j];
+            if (Math.abs(o.x - nx) > 2.2 || Math.abs(o.z - nz) > 2.2) continue;
+            capsuleGap(nx, nz, nyaw, obs.rear, obs.front, obs.radius, o.x, o.z, o.yaw, oObs.rear, oObs.front, oObs.radius, _vbGap);
+            const nextGap = _vbGap.gap;
+            if (nextGap < 0.04) {
+              capsuleGap(g.x, g.z, g.yaw, obs.rear, obs.front, obs.radius, o.x, o.z, o.yaw, oObs.rear, oObs.front, oObs.radius, _vbGap);
+              if (nextGap < _vbGap.gap - 1e-4) { blocked = true; break; }
+            }
+          }
+        }
+        if (blocked) {
+          walking = false;
+        } else {
+          g.orbitT = nextOrbitT;
+          g.yaw = nyaw;
+          g.x = nx;
+          g.z = nz;
+          g.y = surface(nx, nz);
+        }
       }
-      const sc = g.scale;
+      if (obs) {
+        obs.x = g.x;
+        obs.y = g.y;
+        obs.z = g.z;
+        obs.yaw = g.yaw;
+      }
       const restDrop = goatResting ? 0.14 * sc : 0;
       const bob = walking ? Math.abs(Math.sin(t * 5.2 + g.phase)) * 0.025 : 0;
       const grazePitch = walking
@@ -3572,8 +3697,8 @@ export function createValleyBorderlands(options = {}) {
           : v0.facing + Math.sin(t * 0.45) * 0.14;
         actorRig.actor(v0.x, v0.y, v0.z, yaw0, v0.s);
         actorRig.human(v0, {
-          lean: v0Greet ? 0.05 : 0.12,
-          crouch: v0Greet ? 0.04 : 0.24,
+          lean: v0Greet ? 0.05 : 0.10,
+          crouch: v0Greet ? 0 : 0.04 + Math.max(0, Math.sin(t * 0.9)) * 0.12,
           nod: v0Greet ? Math.sin(t * 2.1) * 0.06 : 0.10,
           headTurn: v0Greet ? 0 : Math.sin(t * 0.8) * 0.14,
           left: [-0.24, v0Greet ? 0.92 : 0.80, 0.22],
@@ -3595,7 +3720,7 @@ export function createValleyBorderlands(options = {}) {
         actorRig.actor(v1.x, v1.y, v1.z, yaw1, v1.s);
         actorRig.human(v1, {
           lean: 0.05,
-          crouch: 0.02,
+          crouch: 0,
           nod: v1Greet ? Math.sin(t * 1.9) * 0.05 : -0.04,
           headTurn: v1Greet ? 0 : Math.sin(t * 0.55 + 0.9) * 0.22,
           left: [-0.24, 0.96, 0.24],
@@ -3610,9 +3735,12 @@ export function createValleyBorderlands(options = {}) {
     actorRig.finish();
   }
 
+  let vbDynFrame = 0;
+  let lastVbSkyKey = '';
+
   function update(dt, elapsed = 0, sky = null, playerState = null) {
     if (disposed) return;
-    const liveTime = sky?.timeId ?? sky?.getAppearance?.()?.timeId;
+    const liveTime = sky?.timeId ?? sky?.getAppearanceState?.()?.timeId ?? sky?.getAppearance?.()?.timeId;
     if (typeof liveTime === 'string' && liveTime !== currentTimeId) {
       syncAtmosphere(currentPhenology, liveTime);
     }
@@ -3620,7 +3748,6 @@ export function createValleyBorderlands(options = {}) {
     if (step <= 0 && hasRenderedOnce) return;
 
     simTime += step;
-    hasRenderedOnce = true;
 
     for (const s of interactiveSites) {
       if (s.cooldown > 0) s.cooldown = Math.max(0, s.cooldown - step);
@@ -3634,14 +3761,27 @@ export function createValleyBorderlands(options = {}) {
       }
     }
 
-    writeDynamicTransforms(simTime, sky, playerState);
+    if (hasRenderedOnce && group.visible === false) return;
+    const curSkyKey = `${sky?.timeId || ''}|${(sky?.rainIntensity || 0) > 0.25 ? 1 : 0}`;
+    const skyChanged = curSkyKey !== lastVbSkyKey;
+    lastVbSkyKey = curSkyKey;
+    vbDynFrame++;
+    if (hasRenderedOnce && !skyChanged && playerState && Number.isFinite(playerState.z) && playerState.z > -110 && (vbDynFrame & 1) === 1) {
+      return;
+    }
+    hasRenderedOnce = true;
+    writeDynamicTransforms(simTime, sky, playerState, step);
   }
 
   // Write initial deterministic frame at t = 0
-  writeDynamicTransforms(0, null);
+  writeDynamicTransforms(0, null, null, 0);
 
   function getInteractables() {
     return villagers;
+  }
+
+  function getAnimalObstacles() {
+    return goatObstacles;
   }
 
   function greet(id, px, pz, dur = 4.0) {
@@ -3664,7 +3804,17 @@ export function createValleyBorderlands(options = {}) {
     ancientStele: { ...stCfg, y: stY },
     watchtower: { ...wtCfg, y: wtY },
     stoneBridge: { ...brCfg, y: brY },
-    herbCottage: { ...hcCfg, y: hcY },
+    herbCottage: {
+      ...hcCfg,
+      y: hcY,
+      floorY: hcY + plinthTop,
+      doorLocalX: hcDoorX,
+      doorLocalZ: hdC,
+      doorW: hcDoorW,
+      doorH: hcDoorH,
+      wallTopY: hcY + wallTopY,
+      ridgeY: hcY + ridgeY
+    },
     teaStove: { ...tsCfg, y: tsY },
     eastPasture: { ...pastCfg, y: surface(pastCfg.x, pastCfg.z) },
     herbBeds,
@@ -3738,6 +3888,7 @@ export function createValleyBorderlands(options = {}) {
       return triggerInteractiveSite(s, sound, doc);
     },
     getInteractables,
+    getAnimalObstacles,
     greet,
     bind,
     update,

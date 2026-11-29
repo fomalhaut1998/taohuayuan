@@ -1928,7 +1928,7 @@ export function createInkAtmosphere(options = {}) {
         if (timeId !== skyCacheTime || weatherId !== skyCacheWeather) {
           skyCacheTime = timeId;
           skyCacheWeather = weatherId;
-          skyTransitionRemain = 3.2;
+          skyTransitionRemain = 5.0;
         } else if (step > 0) {
           skyTransitionRemain = Math.max(0, skyTransitionRemain - step);
         }
@@ -1952,22 +1952,49 @@ export function createInkAtmosphere(options = {}) {
     curWeatherId = weatherId;
     curRain = rain;
 
+    const hasSmoothPhase = Boolean(
+      app &&
+      Number.isFinite(app.day) &&
+      Number.isFinite(app.dawn) &&
+      Number.isFinite(app.dusk) &&
+      Number.isFinite(app.night)
+    );
+    const wDay = hasSmoothPhase ? clamp(app.day, 0, 1) : (timeId === 'day' ? 1 : 0);
+    const wDawn = hasSmoothPhase ? clamp(app.dawn, 0, 1) : (timeId === 'dawn' ? 1 : 0);
+    const wDusk = hasSmoothPhase ? clamp(app.dusk, 0, 1) : (timeId === 'dusk' ? 1 : 0);
+    const wNight = hasSmoothPhase ? clamp(app.night, 0, 1) : (timeId === 'night' ? 1 : 0);
+
     // 1. Mountain-waist clouds: fogColor lerped 0.18 toward horizonColor, strictly safe at night/dusk/dawn
-    let nightAmt = timeId === 'night' ? 1 : 0;
+    let nightAmt = hasSmoothPhase ? wNight : (timeId === 'night' ? 1 : 0);
     if (app) {
       if (app.fogColor) parseColorInto(app.fogColor, _colFog, 0xBAD8E7);
       else _colFog.copy(pal.fog);
       const horizRaw = app.horizonColor || app.skyBottom;
       if (horizRaw) parseColorInto(horizRaw, _colHoriz, 0xB6D9F0);
       else _colHoriz.copy(pal.horiz);
-      const rawN = Number.isFinite(app.nightAmount) ? app.nightAmount : app.night;
-      if (Number.isFinite(rawN)) nightAmt = Math.max(nightAmt, clamp(rawN, 0, 1));
+      if (!hasSmoothPhase) {
+        const rawN = Number.isFinite(app.nightAmount) ? app.nightAmount : app.night;
+        if (Number.isFinite(rawN)) nightAmt = Math.max(nightAmt, clamp(rawN, 0, 1));
+      }
     } else {
       _colFog.copy(pal.fog);
       _colHoriz.copy(pal.horiz);
     }
 
-    _colBase.copy(_colFog).lerp(_colHoriz, 0.18).lerp(pal.cloudTint, 0.20);
+    if (hasSmoothPhase) {
+      const pDay = presetPalettes.day;
+      const pDawn = presetPalettes.dawn;
+      const pDusk = presetPalettes.dusk;
+      const pNight = presetPalettes.night;
+      _col.setRGB(
+        pDay.cloudTint.r * wDay + pDawn.cloudTint.r * wDawn + pDusk.cloudTint.r * wDusk + pNight.cloudTint.r * wNight,
+        pDay.cloudTint.g * wDay + pDawn.cloudTint.g * wDawn + pDusk.cloudTint.g * wDusk + pNight.cloudTint.g * wNight,
+        pDay.cloudTint.b * wDay + pDawn.cloudTint.b * wDawn + pDusk.cloudTint.b * wDusk + pNight.cloudTint.b * wNight
+      );
+      _colBase.copy(_colFog).lerp(_colHoriz, 0.18).lerp(_col, 0.20);
+    } else {
+      _colBase.copy(_colFog).lerp(_colHoriz, 0.18).lerp(pal.cloudTint, 0.20);
+    }
     if (mist > 0.01 || rain > 0.01) {
       // Damp weather softens saturation slightly without brightening night
       const luma = _colBase.r * 0.2126 + _colBase.g * 0.7152 + _colBase.b * 0.0722;
@@ -1978,20 +2005,30 @@ export function createInkAtmosphere(options = {}) {
     }
 
     // Strict color cap: at night max RGB MUST be <= 0.17 (never white!)
-    const maxCap = timeId === 'night'
-      ? 0.15
-      : lerp(timeId === 'dusk' ? 0.66 : (timeId === 'dawn' ? 0.74 : 0.80), 0.15, nightAmt);
+    const maxCap = hasSmoothPhase
+      ? (wDay * 0.80 + wDawn * 0.74 + wDusk * 0.66 + wNight * 0.15)
+      : (timeId === 'night'
+        ? 0.15
+        : lerp(timeId === 'dusk' ? 0.66 : (timeId === 'dawn' ? 0.74 : 0.80), 0.15, nightAmt));
     clampColorMax(_colBase, maxCap);
     waistCloudUniforms.uCloudColor.value.copy(_colBase);
 
-    _col.copy(_colBase).multiplyScalar(timeId === 'night' ? 1.06 : 1.08);
-    clampColorMax(_col, timeId === 'night' ? 0.165 : Math.min(0.86, maxCap * 1.08));
+    const hiMul = lerp(1.08, 1.06, nightAmt);
+    _col.copy(_colBase).multiplyScalar(hiMul);
+    clampColorMax(_col, lerp(Math.min(0.86, maxCap * 1.08), 0.165, nightAmt));
     waistCloudUniforms.uCloudHighlight.value.copy(_col);
 
     const dampBoost = clamp(Math.max(mist, rain), 0, 1);
-    const targetCloudOp = timeId === 'night'
-      ? lerp(0.14, 0.18, dampBoost)
-      : lerp(pal.opacity, 0.42, dampBoost);
+    const targetCloudOp = hasSmoothPhase
+      ? (
+        wDay * lerp(presetPalettes.day.opacity, 0.42, dampBoost) +
+        wDawn * lerp(presetPalettes.dawn.opacity, 0.42, dampBoost) +
+        wDusk * lerp(presetPalettes.dusk.opacity, 0.42, dampBoost) +
+        wNight * lerp(0.14, 0.18, dampBoost)
+      )
+      : (timeId === 'night'
+        ? lerp(0.14, 0.18, dampBoost)
+        : lerp(pal.opacity, 0.42, dampBoost));
     curCloudOpacity = targetCloudOp;
     waistCloudUniforms.uCloudOpacity.value = targetCloudOp;
     curMaxCloudChannel = Math.max(
@@ -2001,15 +2038,30 @@ export function createInkAtmosphere(options = {}) {
     );
 
     // 2. Water-wake-rings live color (pale jade #DDF0EC day, peach-gold #E8CBB4 dusk/dawn, dim slate #485E70 night)
-    wakeRingMat.color.copy(pal.wake);
-    if (nightAmt > 0.01 && timeId !== 'night') {
-      wakeRingMat.color.lerp(presetPalettes.night.wake, nightAmt);
+    if (hasSmoothPhase) {
+      const pDay = presetPalettes.day;
+      const pDawn = presetPalettes.dawn;
+      const pDusk = presetPalettes.dusk;
+      const pNight = presetPalettes.night;
+      wakeRingMat.color.setRGB(
+        pDay.wake.r * wDay + pDawn.wake.r * wDawn + pDusk.wake.r * wDusk + pNight.wake.r * wNight,
+        pDay.wake.g * wDay + pDawn.wake.g * wDawn + pDusk.wake.g * wDusk + pNight.wake.g * wNight,
+        pDay.wake.b * wDay + pDawn.wake.b * wDawn + pDusk.wake.b * wDusk + pNight.wake.b * wNight
+      );
+      wakeRingMat.opacity = wDay * 0.48 + (wDawn + wDusk) * 0.44 + wNight * 0.30;
+    } else {
+      wakeRingMat.color.copy(pal.wake);
+      if (nightAmt > 0.01 && timeId !== 'night') {
+        wakeRingMat.color.lerp(presetPalettes.night.wake, nightAmt);
+      }
+      wakeRingMat.opacity = timeId === 'night' ? 0.30 : (timeId === 'day' ? 0.48 : 0.44);
     }
-    wakeRingMat.opacity = timeId === 'night' ? 0.30 : (timeId === 'day' ? 0.48 : 0.44);
 
     // 3. Warm-light-pools glow (0 in day -> visible=false; ~0.38 dusk; ~0.68 night; ~0.10 dawn)
     let glow = pal.glow;
-    if (app && Number.isFinite(app.night)) {
+    if (hasSmoothPhase) {
+      glow = wDawn * presetPalettes.dawn.glow + wDusk * presetPalettes.dusk.glow + wNight * presetPalettes.night.glow;
+    } else if (app && Number.isFinite(app.night)) {
       const n = clamp(app.night, 0, 1);
       if (timeId === 'day') {
         const twAmt = clamp(Number(s?.getTwilightState?.()?.amount) || 0, 0, 1);
@@ -2021,9 +2073,12 @@ export function createInkAtmosphere(options = {}) {
       }
     }
     curWarmGlow = glow;
-    curBonfireFactor = (timeId === 'night' && rain < 0.28)
-      ? 1.0
-      : (timeId === 'dusk' && rain < 0.28 ? 0.28 : 0.0);
+    const dryBonfire = rain < 0.28 ? 1 : 0;
+    curBonfireFactor = hasSmoothPhase
+      ? (wNight * 1.0 + wDusk * 0.28) * dryBonfire
+      : ((timeId === 'night' && rain < 0.28)
+        ? 1.0
+        : (timeId === 'dusk' && rain < 0.28 ? 0.28 : 0.0));
   }
 
   function updateWarmLightPools() {

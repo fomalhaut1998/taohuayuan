@@ -27,13 +27,25 @@ export function createSound(deps) {
   let ctx = null;
   let ready = false;
   let master = null;
+  let ambienceBus = null;
+  let musicBus = null;
+  let voiceBus = null;
   let sampleBus = null;
+  const channelMix = { ambience: 1, music: 1, voices: 1 };
   let sampleCaveSend = null;
   let analyser = null;
   let revSend = null;
   let caveSend = null;
   let noise = null;
   let beds = null;
+  let recordedBeds = null;
+  const SEASON_REC_SPECS = Object.freeze({
+    spring: { category: 'ambience-spring', lp: 7800, panAmp: 0.16, panRate: 0.17, panPhase: 0.3 },
+    summer: { category: 'ambience-summer', lp: 8400, panAmp: 0.20, panRate: 0.21, panPhase: 1.1 },
+    autumn: { category: 'ambience-autumn', lp: 6400, panAmp: 0.24, panRate: 0.26, panPhase: 2.0 },
+    winter: { category: 'ambience-winter', lp: 2800, panAmp: 0.18, panRate: 0.15, panPhase: 0.8 }
+  });
+  const SEASON_REC_KEYS = Object.keys(SEASON_REC_SPECS);
   let started = false;
   let lastFrozen = false;
 
@@ -87,10 +99,12 @@ export function createSound(deps) {
     cascadeSplashes: 0, craneCalls: 0, goatBleats: 0, teaSimmers: 0,
     plowScrapes: 0, oxLows: 0,
     stoneSkips: 0, canopyRains: 0, goStoneClicks: 0, kilnCrackles: 0, portalBlooms: 0,
-    raftKnocks: 0, netRustles: 0, snowSteps: 0, springDrips: 0
+    raftKnocks: 0, netRustles: 0, snowSteps: 0, springDrips: 0,
+    thatchPatters: 0, hearthCrackles: 0, doorSwings: 0, teaSips: 0, lastDoorProfile: 'standard'
   };
   const syncState = {
-    laundryTimer: 1.4, lastWheelHalf: null, frogHush: 0, frogPlopCooldown: 0, shelter: 0, eaveDripTimer: 0.35,
+    laundryTimer: 1.4, lastWheelHalf: null, frogHush: 0, frogPlopCooldown: 0, shelter: 0, indoor: 0, eaveDripTimer: 0.35,
+    thatchPatterTimer: 0.45, hearthCrackleTimer: 0.75,
     fouTimer: 0.7, fouStep: 0, quietExplicit: false, quietSync: false, quietStill: false, quietBlend: 0,
     phenology: 'spring', timeId: '', cicadaTimer: 1.8, snow: 0,
     tunnelOcclusion: 0, wasDeepInTunnel: false, portalBloom: 1, portalBloomCooldown: 0, skiffCanopy: 0
@@ -278,8 +292,9 @@ export function createSound(deps) {
     const step = clamp(Number.isFinite(dt) ? dt : 0.016, 0, 0.25);
     const alpha = 1 - Math.exp(-step / Math.max(0.01, tc || 0.22));
     const blended = prev + (targetVal - prev) * alpha;
-    const next = Math.abs(targetVal - blended) < 0.00015 ? targetVal : blended;
-    if (Math.abs(next - prev) < 0.0001 && next !== targetVal) return;
+    const snapEps = targetVal === 0 ? 0.0003 : 0.00008;
+    const next = Math.abs(targetVal - blended) < snapEps ? targetVal : blended;
+    if (Math.abs(next - prev) < 0.000015 && next !== targetVal) return;
     if (next === prev) return;
     bedState[key] = next;
     param.value = next;
@@ -423,8 +438,76 @@ export function createSound(deps) {
     g.gain.value = 0;
     node.connect(g);
     const p = pannerNode();
-    if (p) { g.connect(p); p.connect(master); } else { g.connect(master); }
+    const bedDest = ambienceBus || master;
+    if (p) { g.connect(p); p.connect(bedDest); } else { g.connect(bedDest); }
     return { src: src, node: g, gain: g.gain, panner: p, pan: p ? p.pan : null, filter: filter };
+  }
+
+  function makeRecordedSeasonalBed(buf, spec) {
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    const pad = buf.duration > 1.2 ? 0.06 : 0;
+    const loopEnd = Math.max(pad + 0.1, buf.duration - pad);
+    src.loopStart = pad;
+    src.loopEnd = loopEnd;
+    src.start(0, pad);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = spec.lp || 7200;
+    lp.Q.value = 0.55;
+    src.connect(lp);
+    const g = ctx.createGain();
+    g.gain.value = 0;
+    lp.connect(g);
+    const p = pannerNode();
+    const bedDest = ambienceBus || master;
+    const owned = [src, lp, g];
+    if (p) { g.connect(p); p.connect(bedDest); owned.push(p); } else { g.connect(bedDest); }
+    return { src, filter: lp, node: g, gain: g.gain, panner: p, pan: p ? p.pan : null, owned, baseLp: spec.lp || 7200 };
+  }
+
+  function ensureRecordedSeasonalBeds() {
+    if (!ready || !ctx || !beds || lastFrozen || !samples.getReadyBuffer) return;
+    if (!recordedBeds) recordedBeds = { spring: null, summer: null, autumn: null, winter: null };
+    for (let i = 0; i < SEASON_REC_KEYS.length; i++) {
+      const key = SEASON_REC_KEYS[i];
+      if (recordedBeds[key]) continue;
+      const spec = SEASON_REC_SPECS[key];
+      const buf = samples.getReadyBuffer(spec.category);
+      if (buf) {
+        try {
+          recordedBeds[key] = makeRecordedSeasonalBed(buf, spec);
+        } catch (_) {
+          recordedBeds[key] = null;
+        }
+      }
+    }
+  }
+
+  function silenceRecordedBeds() {
+    if (!recordedBeds) return;
+    for (let i = 0; i < SEASON_REC_KEYS.length; i++) {
+      const key = SEASON_REC_KEYS[i];
+      const rec = recordedBeds[key];
+      if (rec && rec.gain) rec.gain.value = 0;
+      bedState['rec_' + key] = 0;
+    }
+  }
+
+  function disposeRecordedBeds() {
+    if (!recordedBeds) return;
+    for (let i = 0; i < SEASON_REC_KEYS.length; i++) {
+      const key = SEASON_REC_KEYS[i];
+      const rec = recordedBeds[key];
+      if (rec) {
+        try { rec.src.stop(); } catch (_) {}
+        disconnectNodes(rec.owned);
+        try { rec.src.buffer = null; } catch (_) {}
+      }
+      delete bedState['rec_' + key];
+    }
+    recordedBeds = null;
   }
 
   function buildGraph() {
@@ -466,9 +549,19 @@ export function createSound(deps) {
     caveWet.gain.value = SC.reverb && SC.reverb.cave !== undefined ? SC.reverb.cave : 0.38;
     caveSend.connect(caveConv); caveConv.connect(caveWet); caveWet.connect(master);
 
+    ambienceBus = ctx.createGain();
+    ambienceBus.gain.value = channelMix.ambience;
+    ambienceBus.connect(master);
+    musicBus = ctx.createGain();
+    musicBus.gain.value = channelMix.music;
+    musicBus.connect(master);
+    voiceBus = ctx.createGain();
+    voiceBus.gain.value = channelMix.voices;
+    voiceBus.connect(master);
+
     sampleBus = ctx.createGain();
     sampleBus.gain.value = 1.0;
-    sampleBus.connect(master);
+    sampleBus.connect(voiceBus);
     sampleCaveSend = ctx.createGain();
     sampleCaveSend.gain.value = 0;
     sampleBus.connect(sampleCaveSend);
@@ -479,12 +572,35 @@ export function createSound(deps) {
     return true;
   }
 
+  function applyChannelMix() {
+    if (ambienceBus) ambienceBus.gain.value = channelMix.ambience;
+    if (musicBus) musicBus.gain.value = channelMix.music;
+    if (voiceBus) voiceBus.gain.value = channelMix.voices;
+  }
+
+  function setChannelMix(next = {}) {
+    if (next && typeof next === 'object') {
+      if (Number.isFinite(Number(next.ambience))) channelMix.ambience = clamp(Number(next.ambience), 0, 1);
+      if (Number.isFinite(Number(next.music))) channelMix.music = clamp(Number(next.music), 0, 1);
+      if (Number.isFinite(Number(next.voices))) channelMix.voices = clamp(Number(next.voices), 0, 1);
+    }
+    applyChannelMix();
+    return { ambience: channelMix.ambience, music: channelMix.music, voices: channelMix.voices };
+  }
+
+  function getChannelMix() {
+    return { ambience: channelMix.ambience, music: channelMix.music, voices: channelMix.voices };
+  }
+
   function applyMasterGain(frozenFlag) {
     const eff = effectiveMasterGain();
     if (master) master.gain.value = eff;
     const mutedNow = Boolean(frozenFlag || userMuted || userVolume <= 0.001 || eff <= 0);
     samples.setMuted(mutedNow);
-    if (mutedNow) stopActiveCrows();
+    if (mutedNow) {
+      stopActiveCrows();
+      silenceRecordedBeds();
+    }
   }
 
   function getAudioPrefs() {
@@ -564,6 +680,10 @@ export function createSound(deps) {
     beds.cascade = makeBed(noise.pink, { hp: 180, lp: 1750, q: 0.68 });
     beds.cascadeHigh = makeBed(noise.white, { bp: 2950, q: 0.9 });
     beds.pineWind = makeBed(noise.pink, { bp: 510, q: 0.95 });
+    // 四季分层声景底床（夏蝉轻鸣、秋风稻浪、冬雪寒松静床；纯滤波粉/棕噪，零振荡器）
+    beds.summerCicada = makeBed(noise.pink, { bp: 4650, q: 3.6 });
+    beds.autumnGrain = makeBed(noise.pink, { bp: 2350, q: 1.25 });
+    beds.winterSnowWind = makeBed(noise.brown, { lp: 320, q: 0.72 });
 
     // 洞里的底噪也要进石壁混响，否则听不出「在洞里」
     const caveBedSend = ctx.createGain();
@@ -589,12 +709,13 @@ export function createSound(deps) {
       return ready;
     } catch (_) {
       // A partial graph must not permanently disable later genuine gestures.
+      disposeRecordedBeds();
       samples.dispose();
       samples = createSampleAudio({ catalogue: deps.audioCatalogue || catalogue, config: SC.samples, baseUrl, fetch: deps.audioFetch || globalThis.fetch });
       if (userMuted || userVolume <= 0.001) samples.setMuted(true);
       const failed = ctx;
       ready = false; started = false; ctx = null;
-      master = null; sampleBus = null; sampleCaveSend = null; analyser = null; revSend = null; caveSend = null;
+      master = null; ambienceBus = null; musicBus = null; voiceBus = null; sampleBus = null; sampleCaveSend = null; analyser = null; revSend = null; caveSend = null;
       noise = null; beds = null; hasListener = false; resetBedState();
       if (failed) {
         try {
@@ -1136,21 +1257,116 @@ export function createSound(deps) {
   function gateCreak(x, z) {
     if (!canPlayProcedural()) return false;
     try {
-      const out = spatialOut(x, z, 0.17, { falloff: 13, life: 0.85 });
+      const out = spatialOut(x, z, 0.26, { falloff: 13, life: 0.85 });
       const t = now() + 0.01;
       const f0 = 168 + rand(-14, 18);
       // Brushwood hinge wooden socket rub + stick-slip grain ticks + twig rustle
-      tone(out, 'triangle', f0, f0 * 1.16, t + 0.015, 0.24, 0.048, {
+      tone(out, 'triangle', f0, f0 * 1.16, t + 0.015, 0.24, 0.058, {
         env: 'breath', attack: 0.045, sustain: 0.65, bp: 540, q: 3.2
       });
       for (let k = 0; k < 4; k++) {
         const kt = t + k * (0.044 + rand(-0.005, 0.008));
-        tone(out, 'sine', 580 + k * 45 + rand(-30, 30), 420 + k * 25, kt, 0.026, 0.035 * (0.85 + 0.15 * (k % 2)), {
+        tone(out, 'sine', 580 + k * 45 + rand(-30, 30), 420 + k * 25, kt, 0.026, 0.042 * (0.85 + 0.15 * (k % 2)), {
           bp: 860 + k * 70, q: 3.8, attack: 0.003, body: 0.28
         });
       }
-      noiseBurst(out, t + 0.01, 0.16, 0.032, 'bandpass', 1450, 1.8, { pink: true, attack: 0.015 });
+      noiseBurst(out, t + 0.01, 0.16, 0.040, 'bandpass', 1450, 1.8, { pink: true, attack: 0.015 });
       worldSync.gateCreaks++;
+      return true;
+    } catch (_) { return false; }
+  }
+
+  // Distinct Qin-Han wooden house door acoustics with per-house timber profiles ('heavy' | 'standard' | 'light')
+  function doorSwing(x, z, isOpen = true, volScale = 1, profile = 'standard') {
+    if (!canPlayProcedural()) return false;
+    try {
+      const px = Number.isFinite(x) ? x : listener.x;
+      const pz = Number.isFinite(z) ? z : listener.z;
+      const scale = clamp(Number.isFinite(volScale) ? volScale : 1, 0.25, 1.3);
+      const pName = profile === 'heavy' || profile === 'light' ? profile : 'standard';
+      const pitch = pName === 'heavy' ? 0.78 : pName === 'light' ? 1.24 : 1.0;
+      const dur = pName === 'heavy' ? 1.24 : pName === 'light' ? 0.84 : 1.0;
+      const weight = pName === 'heavy' ? 1.16 : pName === 'light' ? 0.86 : 1.0;
+      const openTicks = pName === 'heavy' ? 6 : pName === 'light' ? 4 : 5;
+      const closeTicks = pName === 'heavy' ? 4 : pName === 'light' ? 2 : 3;
+      const out = spatialOut(px, pz, 0.72 * scale * (pName === 'heavy' ? 1.08 : pName === 'light' ? 0.94 : 1.0), { falloff: 12, life: 1.05 * dur });
+      const t = now() + 0.008;
+      if (isOpen) {
+        // 1. Crisp wooden latch lift + hollow frame release
+        noiseBurst(out, t, 0.028 * dur, 0.24, 'bandpass', 1350 * pitch, 2.6, { pink: true, attack: 0.003 });
+        tone(out, 'sine', (220 + rand(-12, 14)) * pitch, 118 * pitch, t + 0.004, 0.058 * dur, 0.22 * weight, { lp: 520 * pitch, attack: 0.004 });
+        // 2. Organic wooden-socket hinge creak (门枢轻咿) with subtle timber overtone
+        const f0 = (195 + rand(-14, 16)) * pitch;
+        tone(out, 'triangle', f0, f0 * 1.24, t + 0.045 * dur, 0.34 * dur, 0.20 * weight, {
+          env: 'breath', attack: 0.055 * dur, sustain: 0.62, bp: 560 * pitch, q: pName === 'heavy' ? 3.8 : 3.3
+        });
+        tone(out, 'sine', f0 * 1.92, f0 * 2.18, t + 0.06 * dur, 0.24 * dur, 0.085, {
+          env: 'breath', attack: 0.05 * dur, sustain: 0.55, bp: 980 * pitch, q: 4.0
+        });
+        // 3. Irregular wood-grain stick-slip ticks + warm pink rubbing brush
+        for (let k = 0; k < openTicks; k++) {
+          const kt = t + (0.05 + k * (0.052 + rand(-0.007, 0.011))) * dur;
+          tone(out, 'sine', (520 + k * 44 + rand(-28, 28)) * pitch, (390 + k * 24) * pitch, kt, 0.028 * dur, 0.11 * (0.82 + 0.18 * (k % 2)), {
+            bp: (820 + k * 65) * pitch, q: 3.6, attack: 0.003, body: 0.26
+          });
+        }
+        noiseBurst(out, t + 0.04 * dur, 0.30 * dur, 0.14 * weight, 'bandpass', 920 * pitch, 1.8, { pink: true, attack: 0.03 * dur, freqEnd: 1280 * pitch });
+        // 4. Soft wooden door leaf settle
+        tone(out, 'sine', (155 + rand(-10, 10)) * pitch, 88 * pitch, t + 0.36 * dur, 0.072 * dur, 0.14 * weight, { lp: 380 * pitch, attack: 0.005 });
+      } else {
+        // 1. Brief descending wooden hinge sweep (门枢回转)
+        const f1 = (242 + rand(-14, 14)) * pitch;
+        tone(out, 'triangle', f1, f1 * 0.78, t, 0.20 * dur, 0.16 * weight, {
+          env: 'breath', attack: 0.03 * dur, sustain: 0.55, bp: 510 * pitch, q: 3.0
+        });
+        for (let k = 0; k < closeTicks; k++) {
+          const kt = t + (0.018 + k * (0.048 + rand(-0.006, 0.008))) * dur;
+          tone(out, 'sine', (600 - k * 48 + rand(-22, 22)) * pitch, (410 - k * 24) * pitch, kt, 0.024 * dur, 0.095, {
+            bp: (780 - k * 55) * pitch, q: 3.4, attack: 0.003, body: 0.24
+          });
+        }
+        noiseBurst(out, t + 0.01 * dur, 0.18 * dur, 0.11, 'bandpass', 1020 * pitch, 1.8, { pink: true, attack: 0.02 * dur, freqEnd: 680 * pitch });
+        // 2. Weighty timber-on-frame close thud (合扇沉响)
+        tone(out, 'sine', (142 + rand(-8, 8)) * pitch, 58 * pitch, t + 0.20 * dur, 0.115 * dur, 0.32 * weight, { lp: 360 * pitch, attack: 0.003 });
+        noiseBurst(out, t + 0.20 * dur, 0.062 * dur, 0.26 * weight, 'bandpass', 620 * pitch, 1.4, { pink: true, attack: 0.003 });
+        // 3. Crisp wooden latch drop (落闩轻咔)
+        noiseBurst(out, t + 0.245 * dur, 0.024, 0.22, 'bandpass', 1680 * pitch, 2.8, { pink: true, attack: 0.002 });
+        tone(out, 'triangle', (440 + rand(-18, 18)) * pitch, 260 * pitch, t + 0.248 * dur, 0.034, 0.15, { bp: 820 * pitch, q: 2.6, attack: 0.002 });
+      }
+      worldSync.doorSwings++;
+      worldSync.lastDoorProfile = pName;
+      return true;
+    } catch (_) { return false; }
+  }
+
+  // Soft muted rain-on-thatch overhead patter inside enclosed cottages (filtered noise only, zero oscillators)
+  function thatchPatter(x, z, rainLevel = 0.6) {
+    if (!canPlayProcedural()) return false;
+    try {
+      const out = spatialOut(x, z, 0.08 + 0.08 * clamp(rainLevel, 0, 1), { falloff: 10, life: 0.32 });
+      const t = now() + 0.008;
+      const fc = 420 + rand(0, 260);
+      noiseBurst(out, t, 0.045 + rand(0, 0.03), 0.042, 'bandpass', fc, 1.6, { pink: true, attack: 0.006 });
+      if (Math.random() < 0.48) {
+        noiseBurst(out, t + 0.05 + rand(0, 0.04), 0.036, 0.028, 'bandpass', fc * 1.18, 1.9, { pink: true, attack: 0.005 });
+      }
+      worldSync.thatchPatters++;
+      return true;
+    } catch (_) { return false; }
+  }
+
+  // Cozy pine-wood indoor hearth ember snap & warm crackle (filtered noise only, zero oscillators)
+  function hearthCrackle(x, z, intensity = 0.7) {
+    if (!canPlayProcedural()) return false;
+    try {
+      const level = clamp(intensity, 0.3, 1.6);
+      const out = spatialOut(x, z, 0.095 * level, { falloff: 9, life: 0.28 });
+      const t = now() + 0.008;
+      noiseBurst(out, t, 0.022 + rand(0, 0.014), 0.052, 'bandpass', 1750 + rand(0, 950), 2.4, { white: true, attack: 0.002 });
+      if (Math.random() < 0.55) {
+        noiseBurst(out, t + 0.028 + rand(0, 0.045), 0.018, 0.034, 'bandpass', 2400 + rand(0, 700), 2.8, { white: true, attack: 0.002 });
+      }
+      worldSync.hearthCrackles++;
       return true;
     } catch (_) { return false; }
   }
@@ -1457,7 +1673,9 @@ export function createSound(deps) {
     const gz = Number.isFinite(z) ? z : listener.z;
     try {
       const freq = GUQIN_PENTATONIC[Math.abs(noteIdx | 0) % GUQIN_PENTATONIC.length];
-      const out = spatialOut(gx, gz, 0.25, { falloff: 24, life: 2.35 });
+      const mGain = 0.25 * channelMix.music;
+      if (mGain <= 0.0005) return false;
+      const out = spatialOut(gx, gz, mGain, { falloff: 24, life: 2.35 });
       const t = now() + 0.01;
       // Silk-string guqin: upward yin-nao pitch settle + 2nd/3rd silk harmonics + nail pluck + soundboard
       tone(out, 'triangle', freq * 0.994, freq, t, 1.48, 0.145, {
@@ -1484,13 +1702,14 @@ export function createSound(deps) {
     const g = ctx.createGain();
     g.gain.value = gainVal;
     const p = pannerNode();
+    const mDest = musicBus || master;
     if (p) {
       p.pan.value = clamp(panVal, -0.72, 0.72);
       g.connect(p);
-      p.connect(master);
+      p.connect(mDest);
       if (revSend) {
         const w = ctx.createGain();
-        w.gain.value = 0.62;
+        w.gain.value = 0.62 * channelMix.music;
         p.connect(w);
         w.connect(revSend);
         autoDisconnect([g, p, w], life + 0.5);
@@ -1498,10 +1717,10 @@ export function createSound(deps) {
         autoDisconnect([g, p], life + 0.5);
       }
     } else {
-      g.connect(master);
+      g.connect(mDest);
       if (revSend) {
         const w = ctx.createGain();
-        w.gain.value = 0.62;
+        w.gain.value = 0.62 * channelMix.music;
         g.connect(w);
         w.connect(revSend);
         autoDisconnect([g, w], life + 0.5);
@@ -1796,6 +2015,33 @@ export function createSound(deps) {
       tone(out, 'sine', 990, 978, tc, 0.14, 0.044, { attack: 0.003, body: 0.28 });
       noiseBurst(out, tc, 0.018, 0.026, 'bandpass', 1650, 2.6, { pink: true, attack: 0.002 });
       worldSync.toasts++;
+      return true;
+    } catch (_) { return false; }
+  }
+
+  // Delicate celadon ceramic cup clink + warm tea sip + gentle satisfied exhale on covered verandas
+  function teaSip(x, z) {
+    if (!canPlayProcedural()) return false;
+    const sx = Number.isFinite(x) ? x : listener.x;
+    const sz = Number.isFinite(z) ? z : listener.z;
+    if (hasListener && Number.isFinite(x) && Number.isFinite(z) && Math.hypot(sx - listener.x, sz - listener.z) > 40) return false;
+    try {
+      const out = spatialOut(sx, sz, 0.44, { falloff: 12, life: 1.05 });
+      const t = now() + 0.008;
+      // 1. Crisp celadon porcelain rim clink (青瓷轻碰)
+      tone(out, 'sine', 1180 + rand(-35, 35), 1162, t, 0.14, 0.14, { attack: 0.002, body: 0.28 });
+      tone(out, 'triangle', 2370 + rand(-60, 60), 2330, t, 0.075, 0.065, { lp: 4200, attack: 0.002, body: 0.22 });
+      noiseBurst(out, t, 0.016, 0.09, 'bandpass', 2400, 3.0, { pink: true, attack: 0.002 });
+      // 2. Gentle warm tea sip murmur (轻啜热茶)
+      noiseBurst(out, t + 0.09, 0.17, 0.085, 'bandpass', 1180, 1.8, { pink: true, attack: 0.025, freqEnd: 1680 });
+      tone(out, 'sine', 360, 520, t + 0.11, 0.075, 0.052, { attack: 0.008, body: 0.30 });
+      // 3. Soft warm breath exhale (微幅热气呼出)
+      noiseBurst(out, t + 0.29, 0.28, 0.095, 'bandpass', 620, 1.3, { pink: true, attack: 0.045, freqEnd: 380 });
+      // 4. Gentle porcelain cup set-down on wood (轻放茶盏)
+      const td = t + 0.54;
+      tone(out, 'sine', 515 + rand(-18, 18), 462, td, 0.12, 0.10, { attack: 0.003, body: 0.30 });
+      noiseBurst(out, td, 0.022, 0.08, 'bandpass', 1520, 2.4, { pink: true, attack: 0.002 });
+      worldSync.teaSips++;
       return true;
     } catch (_) { return false; }
   }
@@ -2619,23 +2865,29 @@ export function createSound(deps) {
     const gust = 0.7 + 0.3 * Math.sin(windPhase) + 0.12 * Math.sin(windPhase * 2.7 + 1.2);
     const windBase = (0.55 + 0.45 * w) * gust * (1 - 0.7 * region.cave) * portalDuck;
     const tc = immediate ? 0.05 : 0.3;
-    smoothBed('windLow', beds.windLow.gain, 0.095 * (BEDS.wind || 0.5) * windBase, step, tc, immediate);
-    smoothBed('windMid', beds.windMid.gain, 0.035 * (BEDS.wind || 0.5) * windBase, step, tc, immediate);
-    smoothBed('leaves', beds.leaves.gain, 0.022 * (BEDS.leaves || 0.32) * (0.25 + 0.75 * w) * gust * gust * natureBoost * portalDuck, step, tc, immediate);
+    const phen = syncState.phenology || 'spring';
+    const winterHushLeaves = phen === 'winter' ? 0.52 : 1.0;
+    const winterHushWater = phen === 'winter' ? 0.65 : 1.0;
+    const indoor = clamp(syncState.indoor || 0, 0, 1);
+    const indoorOutDamp = 1 - 0.44 * indoor;
+    smoothBed('windLow', beds.windLow.gain, 0.095 * (BEDS.wind || 0.5) * windBase * (1 - 0.22 * indoor), step, tc, immediate);
+    smoothBed('windMid', beds.windMid.gain, 0.035 * (BEDS.wind || 0.5) * windBase * indoorOutDamp, step, tc, immediate);
+    smoothBed('leaves', beds.leaves.gain, 0.022 * (BEDS.leaves || 0.32) * (0.25 + 0.75 * w) * gust * gust * natureBoost * portalDuck * winterHushLeaves * indoorOutDamp, step, tc, immediate);
     const flow = 0.9 + 0.1 * Math.sin(waterPhase) + 0.05 * Math.sin(waterPhase * 2.3 + 1.1);
     const pondFlow = 0.92 + 0.08 * Math.sin(waterPhase * 0.6 + 2.2);
-    smoothBed('river', beds.river.gain, 0.12 * (BEDS.river || 0.55) * region.river * flow * natureBoost * portalDuck, step, tc, immediate);
-    smoothBed('riverHigh', beds.riverHigh.gain, 0.022 * region.river * (0.75 + 0.25 * Math.sin(waterPhase * 1.7 + 0.4)) * natureBoost * portalDuck, step, tc, immediate);
-    smoothBed('pond', beds.pond.gain, 0.05 * (BEDS.pond || 0.34) * region.pond * pondFlow * natureBoost * portalDuck, step, tc, immediate);
+    smoothBed('river', beds.river.gain, 0.12 * (BEDS.river || 0.55) * region.river * flow * natureBoost * portalDuck * (1 - 0.35 * indoor), step, tc, immediate);
+    smoothBed('riverHigh', beds.riverHigh.gain, 0.022 * region.river * (0.75 + 0.25 * Math.sin(waterPhase * 1.7 + 0.4)) * natureBoost * portalDuck * winterHushWater * indoorOutDamp, step, tc, immediate);
+    smoothBed('pond', beds.pond.gain, 0.05 * (BEDS.pond || 0.34) * region.pond * pondFlow * natureBoost * portalDuck * (1 - 0.32 * indoor), step, tc, immediate);
     smoothBed('cave', beds.cave.gain, 0.09 * (BEDS.cave || 0.5) * Math.max(region.cave, portalOcc * 0.95), step, tc, immediate);
-    smoothBed('village', beds.village.gain, 0.055 * (BEDS.village || 0.32) * region.village * clutterScale * portalDuck, step, tc, immediate);
-    smoothBed('villageHigh', beds.villageHigh.gain, 0.016 * (BEDS.village || 0.32) * region.village * clutterScale * portalDuck, step, tc, immediate);
+    smoothBed('village', beds.village.gain, 0.055 * (BEDS.village || 0.32) * region.village * clutterScale * portalDuck * (1 - 0.28 * indoor), step, tc, immediate);
+    smoothBed('villageHigh', beds.villageHigh.gain, 0.016 * (BEDS.village || 0.32) * region.village * clutterScale * portalDuck * indoorOutDamp, step, tc, immediate);
     const rain = clamp(ambience.rain, 0, 1);
     const sh = clamp(Math.max(syncState.shelter, syncState.skiffCanopy), 0, 1);
-    smoothBed('rain', beds.rain.gain, 0.1 * (BEDS.rain || 0.52) * rain * (1 - 0.38 * sh) * portalDuck, step, tc, immediate);
-    smoothBed('rainLow', beds.rainLow.gain, 0.04 * rain * (1 + 0.36 * sh) * portalDuck, step, tc, immediate);
-    smoothBed('rainHigh', beds.rainHigh.gain, 0.018 * rain * (1 - 0.76 * sh) * portalDuck, step, tc, immediate);
-    if (beds.rain.filter) beds.rain.filter.frequency.value = (6000 - 3700 * sh) * (1 - 0.65 * portalOcc);
+    // Inside enclosed thatched cottages, rain warms into a deeper low-passed thatch thrum while outdoor hiss hushes
+    smoothBed('rain', beds.rain.gain, 0.1 * (BEDS.rain || 0.52) * rain * (1 - 0.38 * sh) * (1 - 0.18 * indoor) * portalDuck, step, tc, immediate);
+    smoothBed('rainLow', beds.rainLow.gain, 0.04 * rain * (1 + 0.36 * sh + 0.28 * indoor) * portalDuck, step, tc, immediate);
+    smoothBed('rainHigh', beds.rainHigh.gain, 0.018 * rain * (1 - 0.76 * sh) * (1 - 0.55 * indoor) * portalDuck, step, tc, immediate);
+    if (beds.rain.filter) beds.rain.filter.frequency.value = (6000 - 3700 * sh - 920 * indoor) * (1 - 0.65 * portalOcc);
     if (beds.river.filter) beds.river.filter.frequency.value = 380 + (1450 - 380) * (1 - 0.85 * portalOcc) * (0.35 + 0.65 * bloomOpen);
     if (beds.village.filter) beds.village.filter.frequency.value = 280 + (500 - 280) * (1 - 0.75 * portalOcc) * (0.45 + 0.55 * bloomOpen);
 
@@ -2668,6 +2920,78 @@ export function createSound(deps) {
     if (beds.pineWind && beds.pineWind.filter) {
       beds.pineWind.filter.frequency.value = (495 + 55 * qf) + 110 * Math.sin(e * 0.31 + 1.6) + 42 * Math.sin(e * 0.77 + 0.4);
     }
+    // 四季分层环境床柔和交叉渐变（优先融合 CC0 四季实录循环，离线/未解码时无感回退程序滤波底床）
+    if (!immediate && !lastFrozen && step > 0) ensureRecordedSeasonalBeds();
+    const outdoorSeason = (1 - 0.85 * region.cave) * portalDuck;
+    const clearFactor = 1 - 0.78 * rain;
+    const dayScale = 1 - 0.78 * clamp(ambience.night, 0, 1);
+    const summerBreath = 0.64 + 0.36 * Math.sin(e * 0.42 + 0.5) * Math.cos(e * 0.17);
+    const winterSnowBoost = 0.68 + 0.32 * clamp(syncState.snow || 0, 0, 1);
+    const recSpring = recordedBeds ? recordedBeds.spring : null;
+    const recSummer = recordedBeds ? recordedBeds.summer : null;
+    const recAutumn = recordedBeds ? recordedBeds.autumn : null;
+    const recWinter = recordedBeds ? recordedBeds.winter : null;
+    const hasRecSummer = Boolean(recSummer);
+    const hasRecAutumn = Boolean(recAutumn);
+    const hasRecWinter = Boolean(recWinter);
+
+    const summerTarget = phen === 'summer'
+      ? 0.0115 * (hasRecSummer ? 0.20 : 1.0) * summerBreath * dayScale * clearFactor * natureBoost * outdoorSeason
+      : 0;
+    const autumnTarget = phen === 'autumn'
+      ? 0.021 * (hasRecAutumn ? 0.22 : 1.0) * (0.35 + 0.65 * w) * gust * clearFactor * natureBoost * outdoorSeason
+      : 0;
+    const winterTarget = phen === 'winter'
+      ? 0.036 * (hasRecWinter ? 0.25 : 1.0) * (0.45 + 0.55 * w) * gust * winterSnowBoost * natureBoost * outdoorSeason
+      : 0;
+    smoothBed('summerCicada', beds.summerCicada.gain, summerTarget, step, tc, immediate);
+    smoothBed('autumnGrain', beds.autumnGrain.gain, autumnTarget, step, tc, immediate);
+    smoothBed('winterSnowWind', beds.winterSnowWind.gain, winterTarget, step, tc, immediate);
+    if (beds.summerCicada?.filter) {
+      beds.summerCicada.filter.frequency.value = 4650 + 240 * Math.sin(e * 0.38 + 0.9);
+    }
+    if (beds.autumnGrain?.filter) {
+      beds.autumnGrain.filter.frequency.value = 2350 + 290 * Math.sin(e * 0.27 + 1.4);
+    }
+    if (beds.winterSnowWind?.filter) {
+      beds.winterSnowWind.filter.frequency.value = 305 + 52 * Math.sin(e * 0.19 + 0.6) - 45 * clamp(syncState.snow || 0, 0, 1);
+    }
+    if (beds.summerCicada?.pan) beds.summerCicada.pan.value = Math.sin(e * 0.21 + 0.4) * 0.36;
+    if (beds.autumnGrain?.pan) beds.autumnGrain.pan.value = Math.sin(windPhase * 0.78 + 2.1) * 0.34;
+    if (beds.winterSnowWind?.pan) beds.winterSnowWind.pan.value = Math.sin(windPhase * 0.44 + 0.9) * 0.22;
+
+    if (recordedBeds) {
+      const recTc = immediate ? 0.05 : 0.42;
+      const openScale = (1 - 0.86 * portalOcc) * (1 - 0.42 * sh) * (0.32 + 0.68 * bloomOpen);
+      const recTargets = {
+        spring: phen === 'spring'
+          ? 0.125 * (0.06 + 0.94 * dayScale) * (0.28 + 0.72 * clearFactor) * natureBoost * outdoorSeason * (1 - 0.35 * sh)
+          : 0,
+        summer: phen === 'summer'
+          ? 0.118 * (0.08 + 0.92 * dayScale) * (0.20 + 0.80 * clearFactor) * (0.76 + 0.24 * summerBreath) * natureBoost * outdoorSeason * (1 - 0.32 * sh)
+          : 0,
+        autumn: phen === 'autumn'
+          ? 0.148 * (0.56 + 0.44 * w) * (0.82 + 0.18 * gust) * (0.35 + 0.65 * clearFactor) * natureBoost * outdoorSeason * (1 - 0.30 * sh)
+          : 0,
+        winter: phen === 'winter'
+          ? 0.145 * (0.56 + 0.44 * w) * (0.82 + 0.18 * gust) * winterSnowBoost * natureBoost * outdoorSeason * (1 - 0.35 * sh)
+          : 0
+      };
+      for (let i = 0; i < SEASON_REC_KEYS.length; i++) {
+        const key = SEASON_REC_KEYS[i];
+        const rec = recordedBeds[key];
+        if (!rec) continue;
+        const spec = SEASON_REC_SPECS[key];
+        smoothBed('rec_' + key, rec.gain, recTargets[key], step, recTc, immediate);
+        if (rec.filter) {
+          rec.filter.frequency.value = 340 + (rec.baseLp - 340) * openScale;
+        }
+        if (rec.pan) {
+          rec.pan.value = Math.sin(e * spec.panRate + spec.panPhase) * spec.panAmp;
+        }
+      }
+    }
+
     smoothBed('night', beds.night.gain, 0.03 * (BEDS.night || 0.34) * clamp(ambience.night, 0, 1) * (1 - region.cave * 0.6), step, tc, immediate);
     smoothBed('caveSend', caveSend.gain, 0.05 + Math.max(region.cave * 0.65, portalOcc * 0.74), step, tc, immediate);
     if (sampleCaveSend) {
@@ -2900,6 +3224,9 @@ export function createSound(deps) {
     }
   }
 
+  let bedAccum = 0;
+  let hasAppliedBeds = false;
+
   function update(dt, elapsed, camera, playerState, frozen) {
     if (!ctx) return;
     lastFrozen = Boolean(frozen);
@@ -2907,7 +3234,10 @@ export function createSound(deps) {
     if (master) master.gain.value = effectiveMasterGain();
     const mutedNow = Boolean(frozen || userMuted || userVolume <= 0.001 || (master && master.gain.value <= 0));
     samples.setMuted(mutedNow);
-    if (mutedNow) stopActiveCrows();
+    if (mutedNow) {
+      stopActiveCrows();
+      silenceRecordedBeds();
+    }
     if (frozen || dt === 0) {
       // Main calls this branch before its pause/hidden/map early return.
       // Freeze clocks/events too: no background one-shots or catch-up footsteps on resume.
@@ -2935,7 +3265,12 @@ export function createSound(deps) {
     listener.x = px; listener.z = pz; listener.y = py;
     samples.setListener(listener);
     updateRegion(px, pz, dt);
-    applyBeds(false, dt, lfoClock);
+    bedAccum += dt;
+    if (!hasAppliedBeds || bedAccum >= 0.05 || dt >= 0.045) {
+      applyBeds(false, bedAccum, lfoClock);
+      bedAccum = 0;
+      hasAppliedBeds = true;
+    }
 
     if (playerState && !frozen) {
       const airborne = Boolean(playerState.airborne);
@@ -3156,7 +3491,10 @@ export function createSound(deps) {
     syncState.skiffCanopy += (targetSkiffCanopy - syncState.skiffCanopy) * Math.min(1, step * 5);
     const prevShelter = syncState.shelter;
     syncState.shelter += (targetShelter - syncState.shelter) * Math.min(1, step * 6);
-    if (Math.abs(targetShelter - prevShelter) > 0.002 && ready && beds) {
+    const targetIndoor = activeShelter && activeShelter.kind === 'indoor' ? 1.0 : 0;
+    const prevIndoor = syncState.indoor;
+    syncState.indoor += (targetIndoor - syncState.indoor) * Math.min(1, step * 5.5);
+    if ((Math.abs(targetShelter - prevShelter) > 0.002 || Math.abs(targetIndoor - prevIndoor) > 0.002) && ready && beds) {
       applyBeds(false, step, lfoClock);
     }
     if (syncState.shelter > 0.25 && rain > 0.08 && activeShelter) {
@@ -3176,6 +3514,21 @@ export function createSound(deps) {
         const sn = Math.sin(activeShelter.rot || 0);
         drip(activeShelter.x + lx * c + lz * sn, activeShelter.z - lx * sn + lz * c, 0.52 + 0.35 * rain);
         worldSync.eaveDrips++;
+      }
+    }
+    if (syncState.indoor > 0.45 && rain > 0.10 && activeShelter) {
+      syncState.thatchPatterTimer -= step;
+      if (syncState.thatchPatterTimer <= 0) {
+        syncState.thatchPatterTimer = 0.26 + (1 - clamp(rain, 0, 1)) * 0.38 + Math.random() * 0.22;
+        thatchPatter(listener.x + (Math.random() - 0.5) * 1.4, listener.z + (Math.random() - 0.5) * 1.4, rain);
+      }
+    }
+    if (sync.indoorHearth?.active) {
+      syncState.hearthCrackleTimer -= step;
+      if (syncState.hearthCrackleTimer <= 0) {
+        const boost = clamp(sync.indoorHearth.intensity || 0.7, 0.4, 1.8);
+        syncState.hearthCrackleTimer = (0.42 + Math.random() * 0.78) / Math.max(0.7, boost);
+        hearthCrackle(sync.indoorHearth.x, sync.indoorHearth.z, boost);
       }
     }
 
@@ -3244,7 +3597,9 @@ export function createSound(deps) {
       raftKnocks: { value: worldSync.raftKnocks, enumerable: false },
       netRustles: { value: worldSync.netRustles, enumerable: false },
       snowSteps: { value: worldSync.snowSteps, enumerable: false },
-      springDrips: { value: worldSync.springDrips, enumerable: false }
+      springDrips: { value: worldSync.springDrips, enumerable: false },
+      doorSwings: { value: worldSync.doorSwings, enumerable: false },
+      teaSips: { value: worldSync.teaSips, enumerable: false }
     });
     return {
       ready: ready,
@@ -3310,11 +3665,17 @@ export function createSound(deps) {
         netRustles: worldSync.netRustles,
         snowSteps: worldSync.snowSteps,
         springDrips: worldSync.springDrips,
+        thatchPatters: worldSync.thatchPatters,
+        hearthCrackles: worldSync.hearthCrackles,
+        doorSwings: worldSync.doorSwings,
+        teaSips: worldSync.teaSips,
+        lastDoorProfile: worldSync.lastDoorProfile,
         tunnelOcclusion: Math.round(syncState.tunnelOcclusion * 1000) / 1000,
         portalBloom: Math.round(syncState.portalBloom * 1000) / 1000,
         phenology: syncState.phenology,
         quietFocus: Math.round(syncState.quietBlend * 1000) / 1000,
-        shelter: Math.round(syncState.shelter * 1000) / 1000
+        shelter: Math.round(syncState.shelter * 1000) / 1000,
+        indoor: Math.round(syncState.indoor * 1000) / 1000
       },
       beds: ready && beds ? {
         rainCutoffHz: beds.rain.filter ? beds.rain.filter.frequency.value : 0,
@@ -3324,6 +3685,19 @@ export function createSound(deps) {
         cascadeGain: beds.cascade.gain.value,
         cascadeHighGain: beds.cascadeHigh.gain.value,
         pineWindGain: beds.pineWind.gain.value,
+        summerCicadaGain: beds.summerCicada.gain.value,
+        autumnGrainGain: beds.autumnGrain.gain.value,
+        winterSnowWindGain: beds.winterSnowWind.gain.value,
+        recordedSeasonalActive: {
+          spring: Boolean(recordedBeds?.spring),
+          summer: Boolean(recordedBeds?.summer),
+          autumn: Boolean(recordedBeds?.autumn),
+          winter: Boolean(recordedBeds?.winter)
+        },
+        recordedSpringGain: recordedBeds?.spring ? recordedBeds.spring.gain.value : 0,
+        recordedSummerGain: recordedBeds?.summer ? recordedBeds.summer.gain.value : 0,
+        recordedAutumnGain: recordedBeds?.autumn ? recordedBeds.autumn.gain.value : 0,
+        recordedWinterGain: recordedBeds?.winter ? recordedBeds.winter.gain.value : 0,
         cascadePan: beds.cascade.pan ? beds.cascade.pan.value : 0,
         pineWindPan: beds.pineWind.pan ? beds.pineWind.pan.value : 0
       } : null,
@@ -3376,6 +3750,7 @@ export function createSound(deps) {
     laundryPound: laundryPound,
     wheelCreak: wheelCreak,
     gateCreak: gateCreak,
+    doorSwing: doorSwing,
     roosterFlap: roosterFlap,
     roosterCrow: roosterCrow,
     guqinPluck: guqinPluck,
@@ -3389,6 +3764,7 @@ export function createSound(deps) {
     fouBeat: fouBeat,
     waterCup: waterCup,
     toastCup: toastCup,
+    teaSip: teaSip,
     stagCall: stagCall,
     loomClack: loomClack,
     mortarThud: mortarThud,
@@ -3414,12 +3790,14 @@ export function createSound(deps) {
     setAmbience: setAmbience,
     setUserVolume: setUserVolume,
     setUserMuted: setUserMuted,
+    setChannelMix: setChannelMix,
+    getChannelMix: getChannelMix,
     cycleAudioMode: cycleAudioMode,
     getAudioPrefs: getAudioPrefs,
     getLevels: getLevels,
     getStats: getStats,
     debugRecord: debugRecord,
-    disposeSamples: () => { stopActiveCrows(); samples.dispose(); },
+    disposeSamples: () => { stopActiveCrows(); disposeRecordedBeds(); samples.dispose(); },
     get muted() { return Boolean(userMuted || userVolume <= 0.001); },
     get ready() { return ready; },
     get context() { return ctx; }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createCommunityActors } from './community-actors.js';
 import { sampleGroundSurface } from '../world/ground-surface.js';
 import { livingStep, sightClear } from './living-behavior.js';
+import { PLAYER_ENTITY_RADIUS, isPlayerOnFoot } from './entity-collision.js';
 
 const KINDS=['wash','trap','elder','child-grass','child-stones','child-top','beekeeper','liubo'];
 const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
@@ -266,7 +267,8 @@ export function createCommunityLife({world={},field,stations=[],sound,blockers=[
     rig.begin();
     const hasPlayer=playerState&&Number.isFinite(playerState.x)&&Number.isFinite(playerState.z);
     for(const a of actors){
-      if(a.sheltered){returnProp(a,1);returnCloth(a,1);continue;}
+      if(a.sheltered){a.interactable.active=false;returnProp(a,1);returnCloth(a,1);continue;}
+      a.interactable.active=true;
       const {p,desired,u}=pose(a);
       let poseState=p;
       let glanceYaw=0,glanceW=0;
@@ -301,7 +303,19 @@ export function createCommunityLife({world={},field,stations=[],sound,blockers=[
       }
       // Continuous bounded travel, including return/rest transitions. Every proposed micro-step is revalidated.
       const dx=desired.x-a.root.x,dz=desired.z-a.root.z,d=Math.hypot(dx,dz),move=Math.min(d,step*.58)*(1-a.rest);
-      if(d>1e-8&&move>0){const next={x:a.root.x+dx/d*move,z:a.root.z+dz/d*move};if(safeLeg(a.root,next)){a.root.x=next.x;a.root.z=next.z;a.root.y=floor(next.x,next.z);}}
+      if(d>1e-8&&move>0){
+        const nx=a.root.x+dx/d*move,nz=a.root.z+dz/d*move;
+        let blockedByPlayer=false;
+        if(isPlayerOnFoot(playerState)){
+          const minSep=PLAYER_ENTITY_RADIUS+.31*a.scale+.04;
+          const nextD=Math.hypot(nx-playerState.x,nz-playerState.z);
+          if(nextD<minSep&&nextD<Math.hypot(a.root.x-playerState.x,a.root.z-playerState.z)-1e-4){
+            const yOk=!Number.isFinite(playerState.y)||!Number.isFinite(a.root.y)||(playerState.y<a.root.y+1.65*a.scale&&playerState.y+1.72>a.root.y+.08);
+            if(yOk)blockedByPlayer=true;
+          }
+        }
+        if(!blockedByPlayer&&safeLeg(a.root,{x:nx,z:nz})){a.root.x=nx;a.root.z=nz;a.root.y=floor(nx,nz);}
+      }
       a.interactable.x=a.root.x;a.interactable.y=a.root.y;a.interactable.z=a.root.z;
       rig.actor(a.root.x,a.root.y,a.root.z,a.station.yaw,a.scale);a.hands=rig.human(a,poseState);tools(a,poseState,u);
     }
@@ -316,9 +330,10 @@ export function createCommunityLife({world={},field,stations=[],sound,blockers=[
     }
   }
   function rigContact(a,p){const c=Math.cos(a.station.yaw),s=Math.sin(a.station.yaw);return {x:a.root.x+a.scale*(p[0]*c+p[2]*s),y:a.root.y+a.scale*p[1],z:a.root.z+a.scale*(-p[0]*s+p[2]*c)};}
+  let hasRenderedOnce = false;
   function update(dt,elapsed,sky={},playerState={}){
     const step=livingStep(dt);if(!step||disposed)return;clock+=step;
-    const appearance=sky.getAppearance?.();
+    const appearance=sky.getAppearanceState?.() || sky.getAppearance?.();
     const isNight=sky.timeId==='night'||(sky.night??appearance?.night??0)>.55;
     const rainAmt=sky.rainIntensity??sky.rain??appearance?.rain??0;
     const isRaining=rainAmt>.16;
@@ -346,7 +361,10 @@ export function createCommunityLife({world={},field,stations=[],sound,blockers=[
         a.phase=turn[a.phaseIndex][0];
       }
     }
-    render(step,playerState);
+    if(group.visible!==false || !hasRenderedOnce){
+      render(step,playerState);
+      hasRenderedOnce=true;
+    }
     // Contacts/tools are now the visible current pose, not the previous frame's guessed timer position.
     for(const [a,key] of pending)emit(a,key,playerState);
   }

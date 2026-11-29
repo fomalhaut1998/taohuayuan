@@ -591,6 +591,9 @@ export function createPoeticWayfinder({
     const playerR = Math.hypot(px - cliffCx, pz - cliffCz);
     const destR = Math.hypot(dest.x - cliffCx, dest.z - cliffCz);
     const distToSlit = Math.hypot(px - slitX, pz - slitZ);
+    const destDistToSlit = Math.hypot(dest.x - slitX, dest.z - slitZ);
+    const destIsCaveMouth = dest.id === 'kou' || (destDistToSlit <= 12 && dest.z >= -20);
+    const caveSealed = Boolean(act3Finale?.getState?.()?.caveSealed ?? act3Finale?.caveSealed);
 
     const destIsExterior = destR > cliffR && dest.z >= cliffFlankZ;
     let playerIsExterior;
@@ -606,14 +609,27 @@ export function createPoeticWayfinder({
       // 在岩环厚度带但远离山口：仍按内外侧归类，使其沿山壁引往山口
       playerIsExterior = playerR >= cliffR && pz >= cliffFlankZ;
       playerIsInterior = !playerIsExterior;
+    } else if (caveSealed) {
+      // 封洞后狭道不可穿越，按玩家相对洞口内外侧归类
+      playerIsExterior = playerR >= cliffR || pz >= slitZ;
+      playerIsInterior = !playerIsExterior;
     } else {
       // 身处一线天狭道之中：直接穿洞引向彼端
       playerIsExterior = destIsExterior;
       playerIsInterior = !destIsExterior;
     }
 
+    // 封洞后，洞外目标为「山有小口 / 迷津山口」时仍需沿外溪引至封洞巨石前，不可误判为谷内封锁
+    if (caveSealed && playerIsExterior && destIsCaveMouth) {
+      routingViaCave = false;
+      hasCurveCtrl = false;
+      routeMode = 'direct';
+      waypointX = slitX + slitUx * 4;
+      waypointZ = slitZ + slitUz * 4;
+      return true;
+    }
+
     const oppositeSides = (playerIsExterior && !destIsExterior) || (playerIsInterior && destIsExterior);
-    const caveSealed = Boolean(act3Finale?.getState?.()?.caveSealed);
     if (caveSealed && oppositeSides) {
       routingViaCave = false;
       hasCurveCtrl = false;

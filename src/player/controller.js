@@ -1,5 +1,6 @@
 import { getBlockerGrid } from '../systems/spatial-grid.js';
 import { isJumpableBlocker } from '../systems/barrier.js';
+import { createPointerLookFilter } from './pointer-look-filter.js';
 
 function isForward(code) {
   return code === 'KeyW' || code === 'ArrowUp';
@@ -30,6 +31,7 @@ export function createPlayer(canvas, cfg, field, terrainCfg, hintEl, options) {
   const touchMove = { x: 0, z: 0 };
   const blockers = opts.blockers || [];
   const cliff = opts.cliff || null;
+  let indoorQuery = typeof opts.getIndoorState === 'function' ? opts.getIndoorState : null;
   const viewCfg = cfg.view || {};
   const third = viewCfg.third || {};
   const viewKey = viewCfg.key || 'KeyV';
@@ -41,6 +43,7 @@ export function createPlayer(canvas, cfg, field, terrainCfg, hintEl, options) {
   const SUPPORT_PAD = 0.36;
   let coyoteTimer = COYOTE_TIME;
   let jumpBufferTimer = 0;
+  let smoothCamDist = -1;
 
   let slitFrame = null;
   if (cliff && cliff.slit) {
@@ -100,7 +103,7 @@ export function createPlayer(canvas, cfg, field, terrainCfg, hintEl, options) {
     touchMoveZ: 0,
     touchSprint: false,
     locked: false,
-    view: 'third',
+    view: opts.initialView === 'first' ? 'first' : 'third',
     eyeHeight: cfg.eyeHeight,
     camDist: 0,
     focus: false,
@@ -145,19 +148,49 @@ export function createPlayer(canvas, cfg, field, terrainCfg, hintEl, options) {
   }
   applyViewUI();
 
-  function setView(next) {
+  let lookSensitivityScale = 1;
+  let invertY = false;
+  let motionReduced = Boolean(
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)')?.matches
+  );
+  const lookFilter = createPointerLookFilter();
+  const lookMeta = { sensitivity: cfg.lookSensitivity, viewportW: 1280, viewportH: 720 };
+
+  function setLookConfig(next = {}) {
+    if (Number.isFinite(Number(next.sensitivityScale))) {
+      lookSensitivityScale = Math.max(0.4, Math.min(2.4, Number(next.sensitivityScale)));
+    }
+    if (typeof next.invertY === 'boolean') invertY = next.invertY;
+  }
+
+  function setMotionReduced(on) {
+    motionReduced = Boolean(on);
+    if (motionReduced) {
+      state.bobAmount = 0;
+      state.landImpulse = 0;
+    }
+  }
+
+  function setView(next, notify = true) {
     if (next !== 'first' && next !== 'third') return;
+    const changed = state.view !== next;
     state.view = next;
     if (next === 'third') {
       state.camYaw = state.yaw;
       state.camPitch = state.pitch;
+      smoothCamDist = -1;
     }
+    if (changed) lookFilter.reset();
     applyViewUI();
+    if (notify && changed && typeof opts.onViewChange === 'function') {
+      try { opts.onViewChange(next); } catch (_) {}
+    }
   }
 
   function toggleView() {
-    if (state.godFlight || document.body.classList.contains('map-open') || document.body.classList.contains('field-guide-open') || document.getElementById('journal')?.open) return;
-    setView(state.view === 'first' ? 'third' : 'first');
+    if (state.godFlight || document.body.classList.contains('map-open') || document.body.classList.contains('field-guide-open') || document.body.classList.contains('settings-open') || document.getElementById('journal')?.open) return;
+    setView(state.view === 'first' ? 'third' : 'first', true);
   }
 
   function setFocus(target) {
@@ -191,15 +224,42 @@ export function createPlayer(canvas, cfg, field, terrainCfg, hintEl, options) {
   }
 
   function onPointerLockChange() {
-    state.locked = document.pointerLockElement === canvas;
+    const nextLocked = document.pointerLockElement === canvas;
+    if (nextLocked && !state.locked) {
+      lookFilter.onLockAcquired();
+    } else if (!nextLocked && state.locked) {
+      lookFilter.reset();
+      state.targetYaw = state.yaw;
+      state.targetPitch = state.pitch;
+    }
+    state.locked = nextLocked;
     if (hintEl) hintEl.classList.toggle('hidden', state.locked);
     if (!state.locked) keys.clear();
   }
 
   function onMouseMove(e) {
-    if (!state.locked || state.godFlight) return;
-    state.targetYaw -= e.movementX * cfg.lookSensitivity;
-    state.targetPitch -= e.movementY * cfg.lookSensitivity;
+    if (!state.locked || state.godFlight) {
+      if (state.godFlight) lookFilter.reset();
+      return;
+    }
+    if (document.pointerLockElement !== canvas) {
+      state.locked = false;
+      lookFilter.reset();
+      return;
+    }
+    if (document.hidden || isOverlayBlocked()) {
+      lookFilter.reset();
+      return;
+    }
+    const sens = cfg.lookSensitivity * lookSensitivityScale;
+    const ySign = invertY ? -1 : 1;
+    lookMeta.sensitivity = sens;
+    lookMeta.viewportW = typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1280;
+    lookMeta.viewportH = typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 720;
+    const filtered = lookFilter.filter(e.movementX, e.movementY, lookMeta);
+    if (!filtered) return;
+    state.targetYaw -= filtered.dx * sens;
+    state.targetPitch -= filtered.dy * sens * ySign;
     if (state.targetPitch > cfg.maxPitch) state.targetPitch = cfg.maxPitch;
     if (state.targetPitch < -cfg.maxPitch) state.targetPitch = -cfg.maxPitch;
   }
@@ -215,6 +275,7 @@ export function createPlayer(canvas, cfg, field, terrainCfg, hintEl, options) {
         cl.contains('scroll-studio-open') ||
         cl.contains('traveler-guide-open') ||
         cl.contains('quest-open') ||
+        cl.contains('settings-open') ||
         cl.contains('cruise-active') ||
         cl.contains('ink-epilogue-open')
       ) return true;
@@ -245,7 +306,7 @@ export function createPlayer(canvas, cfg, field, terrainCfg, hintEl, options) {
     const target = e.target;
     const inControl = target && (target.isContentEditable ||
       (typeof target.closest === 'function' && target.closest('input, textarea, select, button, a[href], [contenteditable]')));
-    if (e.ctrlKey || e.metaKey || e.altKey || inControl || state.godFlight || document.body?.classList?.contains?.('god-flight') || document.body?.classList?.contains?.('map-open') || document.body?.classList?.contains?.('quest-open') || document.getElementById?.('journal')?.open) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || inControl || state.godFlight || document.body?.classList?.contains?.('god-flight') || document.body?.classList?.contains?.('map-open') || document.body?.classList?.contains?.('quest-open') || document.body?.classList?.contains?.('settings-open') || document.getElementById?.('journal')?.open) return;
     if (suspendedKeys.has(e.code)) return;
     if (e.code === viewKey && !e.repeat) {
       e.preventDefault();
@@ -272,11 +333,13 @@ export function createPlayer(canvas, cfg, field, terrainCfg, hintEl, options) {
     keys.clear();
     jumpBufferTimer = 0;
     state.vx = 0; state.vz = 0; state.speed = 0;
+    lookFilter.reset();
   }
 
   function onBlur() {
     keys.clear();
     suspendedKeys.clear();
+    lookFilter.reset();
   }
 
   canvas.addEventListener('click', onCanvasClick);
@@ -288,6 +351,7 @@ export function createPlayer(canvas, cfg, field, terrainCfg, hintEl, options) {
   window.addEventListener('blur', onBlur);
 
   function checkObbPad(b, x, z, pad) {
+    if (!b || b.disabled || !(b.hw > 0 && b.hd > 0)) return false;
     const dx = x - b.x;
     const dz = z - b.z;
     const reach = b.hw + b.hd + pad;
@@ -358,21 +422,32 @@ export function createPlayer(canvas, cfg, field, terrainCfg, hintEl, options) {
   function placeFirst(camera) {
     const eyeWaterY = waterSurfaceAt(state.x, state.z);
     const minEyeY = Number.isFinite(eyeWaterY) ? eyeWaterY + 0.34 : -Infinity;
-    const landDip = state.landImpulse > 0 ? Math.sin(state.landImpulse * Math.PI) * 0.052 * (state.landImpact || 0.7) : 0;
-    camera.position.set(state.x, Math.max(state.y + cfg.eyeHeight + state.bobAmount - landDip, minEyeY), state.z);
+    const landDip = !motionReduced && state.landImpulse > 0 ? Math.sin(state.landImpulse * Math.PI) * 0.052 * (state.landImpact || 0.7) : 0;
+    const bobOff = motionReduced ? 0 : state.bobAmount;
+    camera.position.set(state.x, Math.max(state.y + cfg.eyeHeight + bobOff - landDip, minEyeY), state.z);
     camera.rotation.set(state.pitch, state.yaw, 0, 'YXZ');
     state.camDist = 0;
   }
 
   function placeThird(camera) {
     const caveK = state.aboardSkiff ? 0 : caveFactorAt(state.x, state.z);
-    const baseMaxDist = third.distance ?? 4.3;
-    const maxDist = baseMaxDist * (1 - 0.48 * caveK);
-    const camY0 = state.y + (third.height ?? 2.18) - 0.60 * caveK;
+    const indoorInfo = (!state.aboardSkiff && indoorQuery) ? indoorQuery(state.x, state.z, state.y) : null;
+    const indoorK = indoorInfo ? (indoorInfo.factor || 0) : 0;
+    const tightK = Math.max(caveK, indoorK * 0.85);
+    const aspect = Number.isFinite(camera?.aspect) && camera.aspect > 0 ? camera.aspect : 1;
+    // 竖屏窄视口下略微拉远机位并收敛过肩偏置，避免自机角色被挤出画面边缘或被下方界面遮挡
+    const portraitDistScale = aspect < 0.85 ? 1 + Math.min(0.14, (0.85 - aspect) * 0.42) * (1 - tightK) : 1;
+    const portraitShoulderScale = aspect < 1 ? Math.max(0.45, aspect * 0.85) : 1;
+    const baseMaxDist = (third.distance ?? 4.3) * portraitDistScale;
+    const maxDist = baseMaxDist * (1 - 0.48 * tightK);
+    let camY0 = state.y + (third.height ?? 2.18) - 0.60 * caveK - 0.30 * indoorK;
+    if (indoorInfo && indoorInfo.inside && Number.isFinite(indoorInfo.ceilingY)) {
+      camY0 = Math.min(camY0, indoorInfo.ceilingY - 0.18);
+    }
     const minGround = third.minGround ?? 0.34;
     const steps = Math.max(24, third.steps ?? 24);
-    // 平时轻微过肩；近观时再让开一点，入洞时自动回中紧随背影避免擦撞岩壁
-    const shoulder = ((third.shoulder ?? 0.55) + (third.focusShoulder ?? 0) * state.shoulderK) * (1 - caveK);
+    // 平时轻微过肩；近观时再让开一点，入洞/入室时自动回中紧随背影避免擦撞墙壁
+    const shoulder = ((third.shoulder ?? 0.55) + (third.focusShoulder ?? 0) * state.shoulderK) * portraitShoulderScale * (1 - tightK);
     const sy = Math.sin(state.yaw);
     const cyw = Math.cos(state.yaw);
     let hit = maxDist;
@@ -398,7 +473,17 @@ export function createPlayer(canvas, cfg, field, terrainCfg, hintEl, options) {
 
     // 撞到墙/坡就把相机收回来；收得太近时主循环会藏掉自机角色，避免糊在镜头上
     // A hard minimum can place the camera beyond a very nearby wall.
-    const dist = blocked ? Math.max(0, hit - (third.pad ?? 0.28)) : maxDist;
+    const targetDist = blocked ? Math.max(0, hit - (third.pad ?? 0.28)) : maxDist;
+    const camDt = Number.isFinite(state.dt) && state.dt > 0 ? Math.min(state.dt, 0.05) : 0;
+    if (smoothCamDist < 0 || camDt <= 0 || Math.abs(targetDist - smoothCamDist) > 3.5) {
+      smoothCamDist = targetDist;
+    } else if (blocked && targetDist < smoothCamDist) {
+      smoothCamDist = targetDist;
+    } else {
+      const rate = targetDist < smoothCamDist ? 16 : 8;
+      smoothCamDist += (targetDist - smoothCamDist) * (1 - Math.exp(-rate * camDt));
+    }
+    const dist = smoothCamDist;
     // 过肩偏移：让自机角色站到画面一侧，不挡住正在近观的人物
     const shoulderNow = dist < (third.shoulderMinDistance ?? 1.2) ? 0 : shoulder;
     let cx = state.x + sy * dist + cyw * shoulderNow;
@@ -481,7 +566,7 @@ export function createPlayer(canvas, cfg, field, terrainCfg, hintEl, options) {
       state.landImpulse = 0;
       jumpBufferTimer = 0;
       coyoteTimer = COYOTE_TIME;
-      placeCamera(camera);
+      if (camera) placeCamera(camera);
       return;
     }
 
@@ -498,7 +583,7 @@ export function createPlayer(canvas, cfg, field, terrainCfg, hintEl, options) {
       state.landImpulse = 0;
       jumpBufferTimer = 0;
       coyoteTimer = COYOTE_TIME;
-      placeCamera(camera);
+      if (camera) placeCamera(camera);
       return;
     }
 
@@ -640,7 +725,7 @@ export function createPlayer(canvas, cfg, field, terrainCfg, hintEl, options) {
       if (coyoteTimer > 0) coyoteTimer = Math.max(0, coyoteTimer - dt);
       state.vy -= gravity * dt;
       state.y += state.vy * dt;
-      // 洞穴窄段拱顶净空保护，避免起跳穿顶
+      // 洞穴窄段与屋舍室内拱顶净空保护，避免起跳穿顶
       const caveK = caveFactorAt(state.x, state.z);
       if (caveK > 0.1 && state.vy > 0) {
         const caveHeadroom = Math.max(0.45, 2.34 - cfg.eyeHeight);
@@ -648,6 +733,16 @@ export function createPlayer(canvas, cfg, field, terrainCfg, hintEl, options) {
         if (state.y > maxCaveY) {
           state.y = maxCaveY;
           state.vy = 0;
+        }
+      }
+      if (indoorQuery && state.vy > 0) {
+        const inSt = indoorQuery(state.x, state.z, state.y);
+        if (inSt && inSt.inside && Number.isFinite(inSt.ceilingY)) {
+          const maxInY = Math.max(floor, inSt.ceilingY - cfg.eyeHeight - 0.14);
+          if (state.y > maxInY) {
+            state.y = maxInY;
+            state.vy = 0;
+          }
         }
       }
       if (state.y <= floor && state.vy <= 0) {
@@ -692,13 +787,13 @@ export function createPlayer(canvas, cfg, field, terrainCfg, hintEl, options) {
     const vel = Math.hypot(state.vx, state.vz);
     state.speed = vel;
     if (!state.airborne) state.bob += dt * vel * 1.9;
-    state.bobAmount = Math.sin(state.bob) * 0.028 * Math.min(1, vel / cfg.walkSpeed) * (1 - state.jumpPhase);
+    state.bobAmount = motionReduced ? 0 : Math.sin(state.bob) * 0.028 * Math.min(1, vel / cfg.walkSpeed) * (1 - state.jumpPhase);
 
-    placeCamera(camera);
+    if (camera) placeCamera(camera);
   }
 
   function syncCamera(camera) {
-    placeCamera(camera);
+    if (camera) placeCamera(camera);
   }
 
   function dispose() {
@@ -724,9 +819,11 @@ export function createPlayer(canvas, cfg, field, terrainCfg, hintEl, options) {
 
   function addTouchLook(dx, dy) {
     if (state.godFlight) return;
-    if (Number.isFinite(dx)) state.targetYaw -= dx * cfg.lookSensitivity * 1.45;
+    const sens = cfg.lookSensitivity * lookSensitivityScale;
+    const ySign = invertY ? -1 : 1;
+    if (Number.isFinite(dx)) state.targetYaw -= dx * sens * 1.45;
     if (Number.isFinite(dy)) {
-      state.targetPitch -= dy * cfg.lookSensitivity * 1.35;
+      state.targetPitch -= dy * sens * 1.35 * ySign;
       if (state.targetPitch > cfg.maxPitch) state.targetPitch = cfg.maxPitch;
       if (state.targetPitch < -cfg.maxPitch) state.targetPitch = -cfg.maxPitch;
     }
@@ -737,6 +834,9 @@ export function createPlayer(canvas, cfg, field, terrainCfg, hintEl, options) {
     syncCamera: syncCamera,
     setView: setView,
     toggleView: toggleView,
+    setLookConfig: setLookConfig,
+    getLookConfig: function () { return { sensitivityScale: lookSensitivityScale, invertY: invertY, motionReduced: motionReduced }; },
+    setMotionReduced: setMotionReduced,
     setFocus: setFocus,
     jump: jump,
     setTouchMove: setTouchMove,

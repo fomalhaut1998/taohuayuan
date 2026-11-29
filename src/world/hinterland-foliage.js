@@ -91,12 +91,12 @@ export function createHinterlandFoliage(hinterland, field, palette = {}) {
         const yaw = a + (node === 3 ? -1 : 1) * (0.9 + rand() * 0.65);
         const anchor = [x + Math.cos(a) * 0.03 * node, ground + h * node / 6, z + Math.sin(a) * 0.03 * node];
         const source = { clump, culm, node, anchor };
-        const branchLength = 0.28 + rand() * 0.055;
+        const branchLength = 0.25 + rand() * 0.045;
         const branch = row(twigs, ...anchor, branchLength, 1, 1, yaw, twigColor.clone(), source);
         const spray = [branch];
         for (let k = 0; k < 4; k++) {
           const t = 0.18 + k * 0.245, sign = k % 2 ? 1 : -1;
-          const length = 0.43 + rand() * 0.11;
+          const length = 0.40 + rand() * 0.095;
           const c = leafColor.clone().offsetHSL((rand() - 0.5) * 0.018, 0, (rand() - 0.5) * 0.075);
           spray.push(row(leaves, anchor[0] + Math.cos(yaw) * branchLength * t,
             anchor[1] - 0.08 * t, anchor[2] - Math.sin(yaw) * branchLength * t,

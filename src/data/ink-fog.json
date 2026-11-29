@@ -1,0 +1,14 @@
+{
+  "enabled": true,
+  "aerialNear": 0.25,
+  "aerialFar": 0.9,
+  "aerialDesaturation": 0.4,
+  "aerialTint": 0.55,
+  "mottleScale": 0.0145,
+  "mottleStrength": 0.3,
+  "valleyDrop": 6,
+  "valleyDepth": 40,
+  "valleyStrength": 0.32,
+  "valleyNear": 0.25,
+  "valleyFar": 0.7
+}

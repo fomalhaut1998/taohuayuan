@@ -1151,6 +1151,14 @@ export function createRiverSkiff({ world, field, stream, riverCurve, distanceToR
     }
   }
 
+  let motionReduced = Boolean(
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)')?.matches
+  );
+  function setMotionReduced(on) {
+    motionReduced = Boolean(on);
+  }
+
   function syncPlayerAndCamera(playerState, camera, dt, elapsedTime, freeCam, deferWake = false) {
     if (!playerState || !state.aboard) return;
     const fr = spineFrame(state.t, state.lat);
@@ -1183,8 +1191,9 @@ export function createRiverSkiff({ world, field, stream, riverCurve, distanceToR
     if (!freeCam && camera) {
       boundCtx?.player?.syncCamera?.(camera);
       if (playerState.view === 'first' && state.aboard && camera.rotation) {
-        const heavePitchOff = Math.max(-0.008, Math.min(0.008, state.strokePitch * 0.24));
-        const heaveRollOff = Math.max(-0.008, Math.min(0.008, state.hullRoll * 0.16));
+        const motionScale = motionReduced ? 0.15 : 1;
+        const heavePitchOff = Math.max(-0.008, Math.min(0.008, state.strokePitch * 0.24)) * motionScale;
+        const heaveRollOff = Math.max(-0.008, Math.min(0.008, state.hullRoll * 0.16)) * motionScale;
         camera.rotation.x += heavePitchOff;
         camera.rotation.z += heaveRollOff;
       }
@@ -1942,6 +1951,7 @@ export function createRiverSkiff({ world, field, stream, riverCurve, distanceToR
     toggleDrift,
     isAboard,
     isDrifting: () => state.drifting,
+    setMotionReduced,
     getAnchor,
     consumeEvents,
     getStats,

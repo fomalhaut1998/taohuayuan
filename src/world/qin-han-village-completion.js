@@ -205,6 +205,7 @@ export function createQinHanCompletion(options = {}) {
   const targets = [];
   const shelters = [];
   const sheltersRaw = [];
+  const staticBlockers = [];
   const emberAnchors = [];
   const rand = lcg(20261114);
   const surface = (x, z) => (field ? field.sample(x, z) : 0);
@@ -353,59 +354,229 @@ export function createQinHanCompletion(options = {}) {
       pushQuadPts(staticSk, [tx0, hi.gy + 0.03, tz0], [bx0, by0, bz0], [bx1, by1, bz1], [tx1, hi.gy + 0.03, tz1],
         s % 2 === 0 ? cEarth : cEarthDark);
     }
-    // 2-tier chamfered bluestone doorstep grounded into actual ground height
-    const [dx, dz] = localToWorld(hi.x, hi.z, hi.rot, 0, hi.d * 0.5 + 0.42);
+    // 2-tier chamfered bluestone doorstep grounded into actual ground height (shifted out past front veranda when present)
+    const porchD = hi.porchDepth || 0;
+    const plinthH = hi.plinthH ?? 0.16;
+    const [dx, dz] = localToWorld(hi.x, hi.z, hi.rot, 0, hi.d * 0.5 + porchD + 0.42);
     const stepBase = Math.min(hi.gy - 0.1, surface(dx, dz) - 0.2);
-    const stepTop = hi.gy + 0.04;
+    const stepTop = hi.gy + plinthH - 0.02;
     const stepH = Math.max(0.22, stepTop - stepBase);
-    putLocal(hi, boxGeo, 0, stepBase + stepH * 0.36, hi.d * 0.5 + 0.44, 1.54, stepH * 0.72, 0.88, '#7A7E71');
-    putLocal(hi, boxGeo, 0, stepTop - 0.045, hi.d * 0.5 + 0.32, 1.34, 0.09, 0.56, cStone);
+    putLocal(hi, boxGeo, 0, stepBase + stepH * 0.36, hi.d * 0.5 + porchD + 0.44, 1.85, stepH * 0.72, 0.88, '#7A7E71');
+    putLocal(hi, boxGeo, 0, stepTop - 0.045, hi.d * 0.5 + porchD + 0.30, 1.56, 0.09, 0.56, cStone);
 
-    // 2B. Thick Qin-Han thatch eave bundles, ridge binding beam & ridge wasong
-    const W = hi.w + overhang * 2;
-    const D = hi.d + overhang * 2;
+    // 2B. Architecture-specific exterior trim: thatch rolls ONLY on thatch roofs; front verandas, side sheds & yingshan parapets!
+    const houseOvh = hi.overhang ?? overhang;
+    const houseRoofH = hi.roofHeight ?? roofH;
+    const W = hi.w + houseOvh * 2;
+    const D = hi.d + houseOvh * 2;
     const baseRoofY = hi.gy + hi.h - 0.16;
-    for (const s of [-1, 1]) {
-      putLocal(hi, boxGeo, s * (W * 0.5 - 0.02), baseRoofY + 0.04, 0, 0.26, 0.18, D + 0.14, cThatchDark, 0, 0, s * 0.25);
-      putLocal(hi, cylGeo, s * (W * 0.5 + 0.05), baseRoofY + 0.01, 0, 0.09, D + 0.12, 0.09, cThatch, Math.PI * 0.5, 0, 0);
-    }
-    putLocal(hi, cylGeo, 0, baseRoofY + roofH + 0.07, 0, 0.18, D + 0.18, 0.18, cTimber, Math.PI * 0.5, 0, 0);
-    for (let t = 0; t < 3; t++) {
-      const wz = -D * 0.3 + t * D * 0.3;
-      putLocal(hi, rockGeo, (t % 2 === 0 ? 0.08 : -0.07), baseRoofY + roofH + 0.12, wz, 0.18, 0.14, 0.18, cMoss, 0, t * 1.1, 0);
+    const isX = hi.ridgeAxis !== 'z';
+    const isThatch = !hi.roofMat || hi.roofMat === 'thatch';
+    const cTrim = hi.bodyVariant === 0 ? '#40362E' : cTimber;
+    const cTrimLt = hi.bodyVariant === 0 ? '#5C4F43' : cTimberLight;
+
+    if (isThatch) {
+      if (isX) {
+        for (const s of [-1, 1]) {
+          putLocal(hi, cylGeo, 0, baseRoofY + 0.01, s * (D * 0.5 + 0.04), 0.09, W + 0.10, 0.09, cThatch, 0, 0, Math.PI * 0.5);
+        }
+        const rSpan = hi.roofStyle === 'wudian' ? Math.max(1.1, (W - D) * 1.04) : W + 0.14;
+        putLocal(hi, cylGeo, 0, baseRoofY + houseRoofH + 0.07, 0, 0.17, rSpan, 0.17, cTimber, 0, 0, Math.PI * 0.5);
+        for (let t = 0; t < 3; t++) {
+          const wx = -rSpan * 0.32 + t * rSpan * 0.32;
+          putLocal(hi, rockGeo, wx, baseRoofY + houseRoofH + 0.12, (t % 2 === 0 ? 0.07 : -0.06), 0.18, 0.13, 0.18, cMoss, 0, t * 1.1, 0);
+        }
+      } else {
+        for (const s of [-1, 1]) {
+          putLocal(hi, cylGeo, s * (W * 0.5 + 0.04), baseRoofY + 0.01, 0, 0.09, D + 0.10, 0.09, cThatch, Math.PI * 0.5, 0, 0);
+        }
+        putLocal(hi, cylGeo, 0, baseRoofY + houseRoofH + 0.07, 0, 0.17, D + 0.14, 0.17, cTimber, Math.PI * 0.5, 0, 0);
+        for (let t = 0; t < 3; t++) {
+          const wz = -D * 0.3 + t * D * 0.3;
+          putLocal(hi, rockGeo, (t % 2 === 0 ? 0.08 : -0.07), baseRoofY + houseRoofH + 0.12, wz, 0.18, 0.14, 0.18, cMoss, 0, t * 1.1, 0);
+        }
+      }
+    } else if (hi.roofStyle === 'yingshan' && isX) {
+      // Crisp hard-gable raised end-wall coping shoulders (硬山墀头)
+      for (const s of [-1, 1]) {
+        const gx = s * (hi.w * 0.5 + 0.04);
+        putLocal(hi, boxGeo, gx, hi.gy + hi.h * 0.5, 0, 0.14, hi.h + 0.12, hi.d + 0.20, hi.wallTint || '#ECE6DA');
+        putLocal(hi, boxGeo, gx, baseRoofY + 0.08, 0, 0.22, 0.12, D + 0.08, '#464E56');
+      }
     }
 
-    // 2C. Qin-Han vertical-mullion windows & propped casement shutters covering front & side cross-grids
-    const winY = (hi.gy - 0.15) + 0.565 * hi.h;
-    const frontWinW = 0.17 * hi.w;
-    const frontWinH = 0.26 * hi.h;
-    for (const wx of [-0.29 * hi.w, 0.29 * hi.w]) {
+    // Front columned wooden veranda (前廊立柱、木地台与低栏杆: #0, #1, #6)
+    if (porchD > 0) {
+      const pzFront = hi.d * 0.5 + porchD;
+      const deckY = hi.gy + plinthH - 0.02;
+      const deckBase = hi.gy - 0.18;
+      const deckH = Math.max(0.20, deckY - deckBase);
+      // Raised stone-and-timber veranda podium
+      putLocal(hi, boxGeo, 0, deckBase + deckH * 0.5, hi.d * 0.5 + porchD * 0.5, hi.w + 0.26, deckH, porchD + 0.12, '#7D7E73');
+      putLocal(hi, boxGeo, 0, deckY - 0.02, hi.d * 0.5 + porchD * 0.5, hi.w + 0.16, 0.05, porchD + 0.02, '#896B49');
+      // Four stout veranda columns (flanking doorway + outer corners) + front tie beam + roof rafters
+      const doorHalf = Math.max(0.75, hi.w * (hi.doorHalfFrac ?? 0.09) + 0.28);
+      const colXs = [-hi.w * 0.5 + 0.16, -doorHalf, doorHalf, hi.w * 0.5 - 0.16];
+      const colTopY = baseRoofY - 0.36;
+      const colH = Math.max(1.8, colTopY - deckY);
+      for (const cx of colXs) {
+        putLocal(hi, cylGeo, cx, deckY + 0.08, pzFront - 0.08, 0.24, 0.16, 0.24, cStone); // stone column plinth (柱础)
+        putLocal(hi, cylGeo, cx, deckY + colH * 0.5, pzFront - 0.08, 0.16, colH, 0.16, cTrim);
+        // Sloped veranda rafter tying column back to main wall
+        putLocal(hi, boxGeo, cx, colTopY + 0.18, hi.d * 0.5 + porchD * 0.5, 0.09, 0.10, porchD + 0.30, cTrimLt, 0.28, 0, 0);
+      }
+      putLocal(hi, boxGeo, 0, colTopY, pzFront - 0.08, hi.w + 0.34, 0.14, 0.14, cTrim);
+      if (hi.porchRail) {
+        // Low classical wooden balustrades on left & right bays (central entry wide open!)
+        for (const s of [-1, 1]) {
+          const x0 = s > 0 ? doorHalf : -hi.w * 0.5 + 0.16;
+          const x1 = s > 0 ? hi.w * 0.5 - 0.16 : -doorHalf;
+          const span = Math.abs(x1 - x0);
+          const midX = (x0 + x1) * 0.5;
+          putLocal(hi, boxGeo, midX, deckY + 0.68, pzFront - 0.08, span, 0.07, 0.09, cTrim);
+          putLocal(hi, boxGeo, midX, deckY + 0.26, pzFront - 0.08, span, 0.06, 0.07, cTrimLt);
+          for (let bIdx = 1; bIdx <= 3; bIdx++) {
+            const bx = x0 + (span * bIdx) / 4;
+            putLocal(hi, boxGeo, bx, deckY + 0.46, pzFront - 0.08, 0.055, 0.42, 0.055, cTrimLt);
+          }
+        }
+      }
+    }
+
+    // Side lean-to workshop / granary timber shed (披檐附棚: #4 酿酒坊, #7 粮仓)
+    if (hi.sideShed) {
+      const sh = hi.sideShed;
+      const s = sh.side;
+      const sxOuter = s * (hi.w * 0.5 + sh.w);
+      const sxMid = s * (hi.w * 0.5 + sh.w * 0.5);
+      const postH = sh.h - 0.04;
+      for (const pz of [-sh.d * 0.46, 0, sh.d * 0.46]) {
+        putLocal(hi, cylGeo, sxOuter, hi.gy + 0.08, pz, 0.22, 0.16, 0.22, cStone);
+        putLocal(hi, cylGeo, sxOuter, hi.gy + postH * 0.5, pz, 0.14, postH, 0.14, cTrim);
+        putLocal(hi, boxGeo, sxMid, hi.gy + sh.h + 0.18, pz, sh.w + 0.36, 0.09, 0.09, cTrimLt, 0, 0, s * -0.24);
+      }
+      putLocal(hi, boxGeo, sxOuter, hi.gy + postH, 0, 0.12, 0.13, sh.d + 0.28, cTrim);
+      // Stacked wine amphorae (#4) or timber firewood/grain crates (#7) sheltered neatly under the lean-to
+      for (let k = -1; k <= 1; k++) {
+        if (i === 4) {
+          putLocal(hi, cylGeo, sxMid, hi.gy + 0.34, k * 1.05, 0.54, 0.68, 0.54, k === 0 ? '#8E5F47' : '#7B6D62');
+          putLocal(hi, cylGeo, sxMid, hi.gy + 0.70, k * 1.05, 0.30, 0.08, 0.30, '#8E3829');
+        } else {
+          putLocal(hi, boxGeo, sxMid, hi.gy + 0.30, k * 1.05, 0.82, 0.58, 0.72, k === 0 ? '#91744F' : '#7A5F3E');
+        }
+      }
+    }
+
+    // Scholar's Study (#5) refined bamboo woven courtyard fence + dark-slate miniature gatehouse (竹编院篱＋黛瓦柴门楼)
+    if (i === 5) {
+      const halfW = hi.w * 0.5 + 0.85; // 5.55m (clear of nearby mulberry & trees)
+      const frontZ = hi.d * 0.5 + 3.65; // 6.75m (encloses vat & front cabbages, clear of bamboo at 8.62m)
+      const backZ = -1.2;
+      const gateGap = 1.15; // 2.30m wide open scholar gateway
+      const fenceH = 0.92;
+      const cGateWood = '#40362E';
+      const cGateWoodLt = '#5A4D41';
+      const cSlateCap = '#4B545C';
+      const cSlateDark = '#373E45';
+      const cBamDark = '#7E8E52';
+      const cBamLt = '#9AA768';
+      const sideLen = frontZ - backZ;
+      const sideMidZ = (frontZ + backZ) * 0.5;
+
+      // Left & right bamboo-screen courtyard side fences
+      for (const s of [-1, 1]) {
+        const fx = s * halfW;
+        for (const zPost of [backZ, backZ + sideLen * 0.33, backZ + sideLen * 0.67, frontZ]) {
+          putLocal(hi, boxGeo, fx, hi.gy + fenceH * 0.5 + 0.04, zPost, 0.11, fenceH + 0.12, 0.11, cGateWood);
+        }
+        putLocal(hi, boxGeo, fx, hi.gy + 0.18, sideMidZ, 0.07, 0.07, sideLen, cGateWoodLt);
+        putLocal(hi, boxGeo, fx, hi.gy + fenceH - 0.04, sideMidZ, 0.08, 0.07, sideLen, cGateWood);
+        // Woven vertical bamboo slats
+        const sideSlats = Math.round(sideLen / 0.36);
+        for (let k = 0; k < sideSlats; k++) {
+          const sz = backZ + 0.18 + (k / Math.max(1, sideSlats - 1)) * (sideLen - 0.36);
+          putLocal(hi, cylGeo, fx, hi.gy + fenceH * 0.5 + 0.02, sz, 0.045, fenceH - 0.14, 0.045, k % 2 === 0 ? cBamLt : cBamDark);
+        }
+        const [bxW, bzW] = localToWorld(hi.x, hi.z, hi.rot, fx, sideMidZ);
+        const bgy = surface(bxW, bzW);
+        staticBlockers.push({ x: bxW, z: bzW, hw: 0.11, hd: sideLen * 0.5, rot: hi.rot, minY: bgy - 0.15, maxY: bgy + fenceH + 0.1, source: 'qh-study-courtyard' });
+      }
+
+      // Split front bamboo-screen walls flanking the central archway gate
+      const frontSeg = halfW - gateGap;
+      const frontMidX = gateGap + frontSeg * 0.5;
+      for (const s of [-1, 1]) {
+        const mx = s * frontMidX;
+        putLocal(hi, boxGeo, s * (gateGap + frontSeg * 0.5), hi.gy + fenceH * 0.5 + 0.04, frontZ, 0.11, fenceH + 0.12, 0.11, cGateWood);
+        putLocal(hi, boxGeo, mx, hi.gy + 0.18, frontZ, frontSeg, 0.07, 0.07, cGateWoodLt);
+        putLocal(hi, boxGeo, mx, hi.gy + fenceH - 0.04, frontZ, frontSeg, 0.07, 0.08, cGateWood);
+        const fSlats = Math.round(frontSeg / 0.34);
+        for (let k = 0; k < fSlats; k++) {
+          const sx = s * (gateGap + 0.18 + (k / Math.max(1, fSlats - 1)) * (frontSeg - 0.36));
+          putLocal(hi, cylGeo, sx, hi.gy + fenceH * 0.5 + 0.02, frontZ, 0.045, fenceH - 0.14, 0.045, k % 2 === 0 ? cBamLt : cBamDark);
+        }
+        const [fxW, fzW] = localToWorld(hi.x, hi.z, hi.rot, mx, frontZ);
+        const fgy = surface(fxW, fzW);
+        staticBlockers.push({ x: fxW, z: fzW, hw: frontSeg * 0.5, hd: 0.11, rot: hi.rot, minY: fgy - 0.15, maxY: fgy + fenceH + 0.1, source: 'qh-study-courtyard' });
+      }
+
+      // Scholar's miniature dark-slate capped bamboo archway gate (黛瓦竹门楼)
+      const gateH = 2.28;
+      for (const s of [-1, 1]) {
+        const gx = s * (gateGap + 0.04);
+        putLocal(hi, boxGeo, gx, hi.gy + 0.12, frontZ, 0.28, 0.24, 0.28, cStone); // bluestone post plinth
+        putLocal(hi, cylGeo, gx, hi.gy + gateH * 0.5 + 0.04, frontZ, 0.16, gateH + 0.08, 0.16, cGateWood);
+        // Half-open welcoming woven bamboo gate leaf swung gracefully inward (clear of central walking lane)
+        const leafW = 0.86;
+        const leafAngle = s * -0.92;
+        const leafX = gx - s * (Math.cos(0.92) * leafW * 0.5 + 0.05);
+        const leafZ = frontZ - Math.sin(0.92) * leafW * 0.5;
+        putLocal(hi, boxGeo, leafX, hi.gy + 0.62, leafZ, leafW, 1.06, 0.05, cBamLt, 0, leafAngle, 0);
+        putLocal(hi, boxGeo, leafX, hi.gy + 1.15, leafZ, leafW + 0.04, 0.07, 0.07, cGateWood, 0, leafAngle, 0);
+        putLocal(hi, boxGeo, leafX, hi.gy + 0.16, leafZ, leafW + 0.04, 0.07, 0.07, cGateWood, 0, leafAngle, 0);
+      }
+      // Upper tie-beam, lattice transom & overhanging twin-slope dark-slate miniature gate roof
+      putLocal(hi, boxGeo, 0, hi.gy + gateH - 0.18, frontZ, gateGap * 2 + 0.36, 0.10, 0.12, cGateWood);
+      putLocal(hi, boxGeo, 0, hi.gy + gateH + 0.06, frontZ, gateGap * 2 + 0.52, 0.12, 0.16, cGateWood);
+      for (let m = -3; m <= 3; m++) {
+        putLocal(hi, cylGeo, m * 0.28, hi.gy + gateH - 0.06, frontZ, 0.025, 0.22, 0.025, cBamLt);
+      }
+      const roofBase = hi.gy + gateH + 0.28;
+      putLocal(hi, boxGeo, 0, roofBase, frontZ + 0.36, gateGap * 2 + 0.86, 0.09, 0.86, cSlateCap, 0.34, 0, 0);
+      putLocal(hi, boxGeo, 0, roofBase, frontZ - 0.36, gateGap * 2 + 0.86, 0.09, 0.86, cSlateCap, -0.34, 0, 0);
+      putLocal(hi, boxGeo, 0, roofBase + 0.18, frontZ, gateGap * 2 + 0.94, 0.12, 0.14, cSlateDark);
+    }
+
+    // 2C. Qin-Han open vertical-mullion windows & propped casement shutters (aligned per wall variant)
+    const winY = (hi.gy - 0.15) + (hi.winMidYFrac ?? 0.565) * hi.h;
+    const frontWinW = (hi.winWFrac ?? 0.17) * hi.w;
+    const frontWinH = (hi.winHFrac ?? 0.26) * hi.h;
+    const winCenterX = (hi.winCenterFrac ?? 0.29) * hi.w;
+    for (const wx of [-winCenterX, winCenterX]) {
       const zFace = hi.d * 0.5 + 0.014;
-      putLocal(hi, boxGeo, wx, winY, zFace, frontWinW + 0.04, frontWinH + 0.02, 0.02, cDarkAlcove);
-      putLocal(hi, boxGeo, wx, winY + frontWinH * 0.5 + 0.02, zFace + 0.01, frontWinW + 0.12, 0.05, 0.04, cTimber);
-      putLocal(hi, boxGeo, wx, winY - frontWinH * 0.5 - 0.02, zFace + 0.01, frontWinW + 0.14, 0.05, 0.05, cTimberLight);
+      putLocal(hi, boxGeo, wx, winY + frontWinH * 0.5 + 0.02, zFace + 0.01, frontWinW + 0.12, 0.05, 0.04, cTrim);
+      putLocal(hi, boxGeo, wx, winY - frontWinH * 0.5 - 0.02, zFace + 0.01, frontWinW + 0.14, 0.05, 0.05, cTrimLt);
       for (let mIdx = 0; mIdx < 5; mIdx++) {
         const mx = wx - frontWinW * 0.4 + (mIdx / 4) * frontWinW * 0.8;
-        putLocal(hi, cylGeo, mx, winY, zFace + 0.012, 0.025, frontWinH + 0.01, 0.025, cBamboo);
+        putLocal(hi, cylGeo, mx, winY, zFace + 0.012, 0.022, frontWinH + 0.01, 0.022, cBamboo);
       }
-      // Outward-propped casement leaf angled overhead (above player shoulder clearance)
-      if ((i + (wx > 0 ? 1 : 0)) % 2 === 0) {
+      // Outward-propped casement leaf angled overhead (only on houses without a front veranda)
+      if (!porchD && (i + (wx > 0 ? 1 : 0)) % 2 === 0) {
         const topY = winY + frontWinH * 0.5;
         putLocal(hi, boxGeo, wx, topY + 0.06, zFace + 0.26, frontWinW + 0.04, 0.032, 0.54, cThatchDark, 0.36, 0, 0);
-        putLocal(hi, cylGeo, wx - frontWinW * 0.28, winY + 0.05, zFace + 0.22, 0.024, 0.50, 0.024, cTimberLight, 0.72, 0, 0);
+        putLocal(hi, cylGeo, wx - frontWinW * 0.28, winY + 0.05, zFace + 0.22, 0.024, 0.50, 0.024, cTrimLt, 0.72, 0, 0);
       }
     }
     if (i < 2) {
       const sideSign = i % 2 === 0 ? 1 : -1;
       const sx = sideSign * (hi.w * 0.5 + 0.016);
-      const sideWinW = 0.23 * hi.d;
-      const sideWinH = 0.26 * hi.h;
-      putLocal(hi, boxGeo, sx, winY, 0, 0.02, sideWinH + 0.02, sideWinW + 0.03, cDarkAlcove);
-      putLocal(hi, boxGeo, sx + sideSign * 0.01, winY + sideWinH * 0.5 + 0.02, 0, 0.04, 0.05, sideWinW + 0.10, cTimber);
-      putLocal(hi, boxGeo, sx + sideSign * 0.01, winY - sideWinH * 0.5 - 0.02, 0, 0.05, 0.05, sideWinW + 0.12, cTimberLight);
+      const sideWinW = (hi.sideWinFrac ?? 0.23) * hi.d;
+      const sideWinH = (hi.winHFrac ?? 0.26) * hi.h;
+      putLocal(hi, boxGeo, sx + sideSign * 0.01, winY + sideWinH * 0.5 + 0.02, 0, 0.04, 0.05, sideWinW + 0.10, cTrim);
+      putLocal(hi, boxGeo, sx + sideSign * 0.01, winY - sideWinH * 0.5 - 0.02, 0, 0.05, 0.05, sideWinW + 0.12, cTrimLt);
       for (let mIdx = 0; mIdx < 4; mIdx++) {
         const mz = -sideWinW * 0.36 + (mIdx / 3) * sideWinW * 0.72;
-        putLocal(hi, cylGeo, sx + sideSign * 0.012, winY, mz, 0.022, sideWinH + 0.01, 0.022, cBamboo);
+        putLocal(hi, cylGeo, sx + sideSign * 0.012, winY, mz, 0.020, sideWinH + 0.01, 0.020, cBamboo);
       }
     }
 
@@ -413,80 +584,64 @@ export function createQinHanCompletion(options = {}) {
     const isOpenDoor = openDoorIndices.has(i);
     if (isOpenDoor) {
       openHearthCount++;
-      // Sculpted pitched thatched doorway hood (厚茅草挑檐门罩 + 椽木檐枋 + 门柱斜撑雀替)
-      const hoodY = hi.gy + hi.h - 0.10;
       const wallZ = hi.d * 0.5 + 0.05;
-      // Wall header ledger beam + front eave purlin + 4 sloped rafters
-      putLocal(hi, boxGeo, 0, hoodY + 0.14, wallZ + 0.06, 2.04, 0.10, 0.12, cTimber);
-      putLocal(hi, boxGeo, 0, hoodY - 0.12, wallZ + 0.76, 2.08, 0.08, 0.09, cTimber);
-      for (const rx of [-0.82, -0.28, 0.28, 0.82]) {
-        putLocal(hi, boxGeo, rx, hoodY + 0.02, wallZ + 0.42, 0.065, 0.075, 0.86, cTimberLight, 0.32, 0, 0);
-      }
-      // Thick sloped thatched canopy + rounded straw eave roll + ridge binding bar
-      putLocal(hi, boxGeo, 0, hoodY + 0.08, wallZ + 0.44, 2.18, 0.14, 0.94, cThatch, 0.32, 0, 0);
-      putLocal(hi, boxGeo, 0, hoodY + 0.12, wallZ + 0.40, 2.12, 0.08, 0.86, cThatchDark, 0.32, 0, 0);
-      putLocal(hi, cylGeo, 0, hoodY - 0.07, wallZ + 0.86, 0.11, 2.20, 0.11, cThatchDark, 0, 0, Math.PI * 0.5);
-      putLocal(hi, cylGeo, 0, hoodY + 0.22, wallZ + 0.06, 0.075, 2.16, 0.075, cTimber, 0, 0, Math.PI * 0.5);
-      // Sturdy corbel brackets & diagonal timber knee braces anchored into door frame jambs
-      for (const bx of [-0.66, 0.66]) {
-        putLocal(hi, boxGeo, bx, hoodY - 0.12, wallZ + 0.38, 0.08, 0.09, 0.72, cTimber);
-        putLocal(hi, boxGeo, bx, hoodY - 0.34, wallZ + 0.28, 0.075, 0.075, 0.62, cTimberLight, -0.68, 0, 0);
+      const jambX = Math.max(0.64, hi.w * (hi.doorHalfFrac ?? 0.094) + 0.065);
+      // Only add standalone doorway hood when house does not already have a full-width front veranda canopy
+      if (!porchD) {
+        const hoodY = hi.gy + hi.h - 0.12;
+        putLocal(hi, boxGeo, 0, hoodY + 0.14, wallZ + 0.06, jambX * 2 + 0.76, 0.10, 0.12, cTrim);
+        putLocal(hi, boxGeo, 0, hoodY - 0.12, wallZ + 0.76, jambX * 2 + 0.80, 0.08, 0.09, cTrim);
+        for (const rx of [-0.82, -0.28, 0.28, 0.82]) {
+          putLocal(hi, boxGeo, rx, hoodY + 0.02, wallZ + 0.42, 0.065, 0.075, 0.86, cTrimLt, 0.32, 0, 0);
+        }
+        const hoodCol = hi.roofColor || cThatch;
+        const hoodDark = hi.roofColorDark || cThatchDark;
+        putLocal(hi, boxGeo, 0, hoodY + 0.08, wallZ + 0.44, jambX * 2 + 0.92, 0.14, 0.94, hoodCol, 0.32, 0, 0);
+        putLocal(hi, boxGeo, 0, hoodY + 0.12, wallZ + 0.40, jambX * 2 + 0.86, 0.08, 0.86, hoodDark, 0.32, 0, 0);
+        putLocal(hi, cylGeo, 0, hoodY - 0.07, wallZ + 0.86, 0.11, jambX * 2 + 0.94, 0.11, hoodDark, 0, 0, Math.PI * 0.5);
+        putLocal(hi, cylGeo, 0, hoodY + 0.22, wallZ + 0.06, 0.075, jambX * 2 + 0.90, 0.075, cTrim, 0, 0, Math.PI * 0.5);
+        for (const s of [-1, 1]) {
+          putLocal(hi, boxGeo, s * (jambX + 0.02), hoodY - 0.12, wallZ + 0.38, 0.08, 0.09, 0.72, cTrim);
+          putLocal(hi, boxGeo, s * (jambX + 0.02), hoodY - 0.34, wallZ + 0.28, 0.075, 0.075, 0.62, cTrimLt, -0.68, 0, 0);
+        }
       }
 
-      // Dark interior alcove vignette + ajar brushwood/plank door + indoor hearth & low bed
+      // Open walk-in portal: heavy timber frame surrounds the genuine doorway
       const doorPlane = hi.d * 0.5 + 0.064;
-      putLocal(hi, boxGeo, 0, hi.gy + 0.92, doorPlane, 1.16, 2.02, 0.024, cDarkAlcove);
-      // Heavy timber door frame
-      putLocal(hi, boxGeo, -0.62, hi.gy + 0.96, doorPlane + 0.06, 0.11, 2.08, 0.15, cTimber);
-      putLocal(hi, boxGeo, 0.62, hi.gy + 0.96, doorPlane + 0.06, 0.11, 2.08, 0.15, cTimber);
-      putLocal(hi, boxGeo, 0, hi.gy + 1.98, doorPlane + 0.07, 1.42, 0.14, 0.18, cTimber);
-      // Sculpted interior relief: left low timber couch (矮榻) & shouldered gray clay storage jar (灰陶瓮)
-      putLocal(hi, boxGeo, -0.28, hi.gy + 0.26, doorPlane + 0.032, 0.52, 0.26, 0.04, '#6A533B');
-      putLocal(hi, boxGeo, -0.28, hi.gy + 0.40, doorPlane + 0.035, 0.48, 0.04, 0.04, cMat);
-      putLocal(hi, cylGeo, -0.05, hi.gy + 0.26, doorPlane + 0.042, 0.24, 0.26, 0.13, cPottery);
-      putLocal(hi, cylGeo, -0.05, hi.gy + 0.42, doorPlane + 0.042, 0.15, 0.08, 0.10, '#6A635B');
-      // Right sunken clay hearth ring (土灶火塘) + iron/clay cooking pot + warm charcoal bed
-      putLocal(hi, cylGeo, 0.25, hi.gy + 0.16, doorPlane + 0.042, 0.36, 0.14, 0.10, cPottery);
-      putLocal(hi, boxGeo, 0.25, hi.gy + 0.24, doorPlane + 0.046, 0.26, 0.06, 0.05, '#3E2B1E');
+      const portalH = Math.max(2.0, hi.h * (hi.doorTopFrac ?? 0.735) - 0.15);
+      putLocal(hi, boxGeo, -jambX, hi.gy + portalH * 0.5 + 0.04, doorPlane + 0.05, 0.11, portalH + 0.08, 0.15, cTrim);
+      putLocal(hi, boxGeo, jambX, hi.gy + portalH * 0.5 + 0.04, doorPlane + 0.05, 0.11, portalH + 0.08, 0.15, cTrim);
+      putLocal(hi, boxGeo, 0, hi.gy + portalH + 0.12, doorPlane + 0.06, jambX * 2 + 0.24, 0.14, 0.18, cTrim);
+      void cDarkAlcove;
+      void cPottery;
+      void cMat;
 
-      // Glowing ember relief placed in dedicated emberSk (skyIgnore: true)
-      const [ex, ez] = localToWorld(hi.x, hi.z, hi.rot, 0.25, doorPlane + 0.052);
-      const ey = hi.gy + 0.28;
+      // Glowing ember coals placed inside the real walk-in clay hearth (skyIgnore: true)
+      const hearthLx = Math.min(1.45, hi.w * 0.16);
+      const hearthLz = -0.35;
+      const [ex, ez] = localToWorld(hi.x, hi.z, hi.rot, hearthLx, hearthLz);
+      const ey = hi.gy + plinthH + 0.15;
       emberAnchors.push({ x: ex, y: ey, z: ez, phase: i * 1.4 });
-      putLocal(hi, rockGeo, 0.25, ey, doorPlane + 0.054, 0.22, 0.12, 0.06, '#E86A28', 0, 0, 0, emberSk);
-      putLocal(hi, boxGeo, 0.25, ey + 0.08, doorPlane + 0.055, 0.11, 0.14, 0.04, '#FFBA49', 0, 0, 0.18, emberSk);
-
-      // Ajar brushwood/plank door leaf swung partially open (protrudes < 0.45 m, stays clear of path)
-      const hingeX = -0.54;
-      const hingeZ = doorPlane + 0.10;
-      const openAngle = 0.62; // ~35 deg ajar
-      const leafX = hingeX + Math.sin(openAngle) * 0.32;
-      const leafZ = hingeZ + Math.cos(openAngle) * 0.32;
-      putLocal(hi, boxGeo, leafX, hi.gy + 0.90, leafZ, 0.05, 1.88, 0.66, '#7C6140', 0, openAngle, 0);
-      for (const bz of [-0.18, 0, 0.18]) {
-        putLocal(hi, cylGeo,
-          hingeX + Math.sin(openAngle) * (0.32 + bz),
-          hi.gy + 0.90,
-          hingeZ + Math.cos(openAngle) * (0.32 + bz),
-          0.032, 1.84, 0.032, cBamboo, 0, openAngle, 0);
-      }
+      putLocal(hi, rockGeo, hearthLx, ey, hearthLz, 0.28, 0.13, 0.24, '#E86A28', 0, 0, 0, emberSk);
+      putLocal(hi, boxGeo, hearthLx, ey + 0.09, hearthLz, 0.12, 0.16, 0.10, '#FFBA49', 0, 0.35, 0.14, emberSk);
 
       if (openHearthCount === 1) {
-        const [tx, tz] = localToWorld(hi.x, hi.z, hi.rot, 0, doorPlane + 0.55);
-        targets.push({ id: 'hearth-alcove', x: tx, y: hi.gy + 0.9, z: tz, range: 5.5 });
+        const [tx, tz] = localToWorld(hi.x, hi.z, hi.rot, hearthLx, hearthLz);
+        targets.push({ id: 'hearth-alcove', x: tx, y: hi.gy + 0.55, z: tz, range: 6.5 });
       }
     }
 
     if (i < 8) {
-      const [sx, sz] = localToWorld(hi.x, hi.z, hi.rot, 0, hi.d * 0.5 + 0.34);
+      const hasVeranda = porchD > 0;
+      const [sx, sz] = localToWorld(hi.x, hi.z, hi.rot, 0, hi.d * 0.5 + (hasVeranda ? porchD * 0.5 : 0.34));
       sheltersRaw.push({
-        kind: isOpenDoor ? 'porch' : 'eave',
+        kind: (isOpenDoor || hasVeranda) ? 'porch' : 'eave',
         x: sx,
         z: sz,
-        rx: isOpenDoor ? 1.15 : hi.w * 0.45,
-        rz: isOpenDoor ? 0.68 : 0.48,
+        rx: hasVeranda ? hi.w * 0.48 : (isOpenDoor ? 1.15 : hi.w * 0.45),
+        rz: hasVeranda ? (porchD * 0.54) : (isOpenDoor ? 0.68 : 0.48),
         rot: hi.rot,
-        eaveY: hi.gy + hi.h - 0.1,
+        eaveY: hi.gy + hi.h - (hasVeranda ? 0.32 : 0.1),
         roofY: hi.gy + hi.h + 1.2
       });
     }
@@ -936,6 +1091,7 @@ export function createQinHanCompletion(options = {}) {
     putSolid(cylGeo, cupX, walkY(cupX, cupZ) + 0.055, cupZ, 0.13, 0.09, 0.13, '#9E4B37', 0, gYaw, 0, nightSk);
   }
 
+  const nightBlockers = [];
   for (let i = 0; i < chosenSeats.length; i++) {
     const s = chosenSeats[i];
     const faceYaw = Math.atan2(hearth.x - s.x, hearth.z - s.z);
@@ -949,6 +1105,7 @@ export function createQinHanCompletion(options = {}) {
       const fy = walkY(fx, fz);
       putSolid(cylGeo, fx, fy + 0.16, fz, 0.36, 0.32, 0.36, cPottery, 0, 0, 0, nightSk);
       putSolid(cylGeo, fx, fy + 0.33, fz, 0.24, 0.05, 0.24, '#5A524B', 0, 0, 0, nightSk);
+      nightBlockers.push({ x: fx, z: fz, hw: 0.22, hd: 0.22, rot: 0, minY: fy - 0.1, maxY: fy + 0.38, disabled: true, source: 'qh-night-fou' });
     } else {
       // Low Han wooden dining table (矮木食案) with clay jar & ear-cup in front of feasters
       const tx = s.x + Math.sin(faceYaw) * 0.58;
@@ -962,6 +1119,7 @@ export function createQinHanCompletion(options = {}) {
         }
       }
       putSolid(cylGeo, tx, ty + 0.28, tz, 0.14, 0.11, 0.14, '#A44F3B', 0, 0, 0, nightSk);
+      nightBlockers.push({ x: tx, z: tz, hw: 0.39, hd: 0.24, rot: faceYaw, minY: ty - 0.1, maxY: ty + 0.30, disabled: true, source: 'qh-night-table' });
     }
 
     const isSinger = i === 0;
@@ -1219,7 +1377,8 @@ export function createQinHanCompletion(options = {}) {
     // 水田浅水面随天时与云雾微调色温（晓泛晨雾冷碧微绯，昼映青玉留白，暮染暖金桃霞，夜涵月华银靛，雨漾烟青微澜）
     if (paddyWaterMesh.visible) {
       paddyWaterUniforms.uPaddyTime.value = simTime;
-      const app = sky?.getAppearance?.();
+      const live = typeof sky?.getAppearanceState === 'function' ? sky.getAppearanceState() : null;
+      const app = live || sky?.getAppearance?.();
       const tw = sky?.getTwilightState?.();
       if (tw?.direction && Number.isFinite(tw.direction.x)) {
         paddyWaterUniforms.uPaddySunDir.value.copy(tw.direction).normalize();
@@ -1233,26 +1392,47 @@ export function createQinHanCompletion(options = {}) {
         paddyWaterUniforms.uPaddySunDir.value.set(0.44, 0.72, 0.39).normalize();
       }
 
-      const duskAmt = Math.max(tw?.dusk ?? 0, w.timeId === 'dusk' ? 0.90 : 0);
-      const dawnAmt = Math.max(tw?.dawn ?? 0, w.timeId === 'dawn' ? 0.88 : 0);
-      const nightAmt = Math.max(Number.isFinite(app?.night) ? app.night : 0, w.isTrueNight ? 1 : 0);
+      const hasSmoothPhase = Boolean(
+        live &&
+        Number.isFinite(live.day) &&
+        Number.isFinite(live.dawn) &&
+        Number.isFinite(live.dusk) &&
+        Number.isFinite(live.night)
+      );
+      const duskAmt = hasSmoothPhase
+        ? Math.max(0, Math.min(1, tw?.dusk ?? live.dusk))
+        : Math.max(tw?.dusk ?? 0, w.timeId === 'dusk' ? 0.90 : 0);
+      const dawnAmt = hasSmoothPhase
+        ? Math.max(0, Math.min(1, tw?.dawn ?? live.dawn))
+        : Math.max(tw?.dawn ?? 0, w.timeId === 'dawn' ? 0.88 : 0);
+      const nightAmt = hasSmoothPhase
+        ? Math.max(0, Math.min(1, live.night))
+        : Math.max(Number.isFinite(app?.night) ? app.night : 0, w.isTrueNight ? 1 : 0);
       const rainDamp = Math.min(1, w.rain * 1.1);
       const skyMist = Math.max(0, Math.min(1, Number(sky?.mistIntensity ?? (app?.weatherId === 'mist' ? 0.85 : 0)) || 0));
 
       const parseHex = raw => (typeof raw === 'string' && raw.length >= 6) ? (raw.startsWith('#') ? raw : '#' + raw) : null;
-      const liveTop = parseHex(app?.skyTop);
-      const liveBot = parseHex(app?.skyBottom);
-      if (liveTop) paddyWaterUniforms.uPaddySkyTop.value.set(liveTop);
-      else if (w.timeId === 'dusk') paddyWaterUniforms.uPaddySkyTop.value.set('#8D88A8');
-      else if (w.timeId === 'dawn') paddyWaterUniforms.uPaddySkyTop.value.set('#94B6C6');
-      else if (w.isTrueNight) paddyWaterUniforms.uPaddySkyTop.value.set('#233246');
-      else paddyWaterUniforms.uPaddySkyTop.value.set('#B8D0DD');
+      if (live?.skyTop?.isColor) {
+        paddyWaterUniforms.uPaddySkyTop.value.copy(live.skyTop);
+      } else {
+        const liveTop = parseHex(app?.skyTop);
+        if (liveTop) paddyWaterUniforms.uPaddySkyTop.value.set(liveTop);
+        else if (w.timeId === 'dusk') paddyWaterUniforms.uPaddySkyTop.value.set('#8D88A8');
+        else if (w.timeId === 'dawn') paddyWaterUniforms.uPaddySkyTop.value.set('#94B6C6');
+        else if (w.isTrueNight) paddyWaterUniforms.uPaddySkyTop.value.set('#233246');
+        else paddyWaterUniforms.uPaddySkyTop.value.set('#B8D0DD');
+      }
 
-      if (liveBot) paddyWaterUniforms.uPaddySkyHorizon.value.set(liveBot);
-      else if (w.timeId === 'dusk') paddyWaterUniforms.uPaddySkyHorizon.value.set('#EEAD7E');
-      else if (w.timeId === 'dawn') paddyWaterUniforms.uPaddySkyHorizon.value.set('#E6D0C6');
-      else if (w.isTrueNight) paddyWaterUniforms.uPaddySkyHorizon.value.set('#3C5068');
-      else paddyWaterUniforms.uPaddySkyHorizon.value.set('#E8ECE0');
+      if (live?.skyBottom?.isColor) {
+        paddyWaterUniforms.uPaddySkyHorizon.value.copy(live.skyBottom);
+      } else {
+        const liveBot = parseHex(app?.skyBottom);
+        if (liveBot) paddyWaterUniforms.uPaddySkyHorizon.value.set(liveBot);
+        else if (w.timeId === 'dusk') paddyWaterUniforms.uPaddySkyHorizon.value.set('#EEAD7E');
+        else if (w.timeId === 'dawn') paddyWaterUniforms.uPaddySkyHorizon.value.set('#E6D0C6');
+        else if (w.isTrueNight) paddyWaterUniforms.uPaddySkyHorizon.value.set('#3C5068');
+        else paddyWaterUniforms.uPaddySkyHorizon.value.set('#E8ECE0');
+      }
 
       let baseR = 0.49, baseG = 0.74, baseB = 0.66;
       let shimR = 0.90, shimG = 0.96, shimB = 0.94;
@@ -1260,7 +1440,23 @@ export function createQinHanCompletion(options = {}) {
       let targetOpacity = 0.66;
       let mistVeil = skyMist * 0.72;
 
-      if (nightAmt > 0.45 && duskAmt < 0.25 && dawnAmt < 0.25) {
+      if (hasSmoothPhase) {
+        const wDay = Math.max(0, Math.min(1, live.day));
+        const wDawn = Math.max(0, Math.min(1, live.dawn));
+        const wDusk = Math.max(0, Math.min(1, live.dusk));
+        const wNight = nightAmt;
+        baseR = wDay * 0.49 + wDawn * 0.50 + wDusk * 0.89 + wNight * 0.38;
+        baseG = wDay * 0.74 + wDawn * 0.71 + wDusk * 0.60 + wNight * 0.51;
+        baseB = wDay * 0.66 + wDawn * 0.73 + wDusk * 0.40 + wNight * 0.70;
+        shimR = wDay * 0.90 + wDawn * 0.95 + wDusk * 1.00 + wNight * 0.64;
+        shimG = wDay * 0.96 + wDawn * 0.85 + wDusk * 0.77 + wNight * 0.76;
+        shimB = wDay * 0.94 + wDawn * 0.82 + wDusk * 0.48 + wNight * 0.92;
+        shimAmt = wDay * 0.70 + wDawn * 0.82 + wDusk * 1.04 + wNight * 0.56;
+        targetOpacity = wDay * 0.66 + wDawn * 0.70 + wDusk * 0.72 + wNight * 0.65;
+        mistVeil = Math.max(mistVeil, 0.44 * dawnAmt);
+        if (duskAmt > 0.005) paddyWaterUniforms.uPaddySkyHorizon.value.lerp(_col.set('#F4B27A'), 0.45 * duskAmt);
+        if (dawnAmt > 0.005) paddyWaterUniforms.uPaddySkyTop.value.lerp(_col.set('#8EB6C4'), 0.48 * dawnAmt);
+      } else if (nightAmt > 0.45 && duskAmt < 0.25 && dawnAmt < 0.25) {
         // 夜：月华银靛
         const nk = Math.min(1, nightAmt);
         baseR = baseR * (1 - nk) + 0.38 * nk;
@@ -1293,7 +1489,7 @@ export function createQinHanCompletion(options = {}) {
       }
 
       if (rainDamp > 0.08) {
-        const slate = w.isTrueNight ? 0.38 : 0.62;
+        const slate = 0.62 * (1 - nightAmt) + 0.38 * nightAmt;
         const rk = rainDamp * 0.56;
         baseR = baseR * (1 - rk) + slate * 0.85 * rk;
         baseG = baseG * (1 - rk) + slate * 0.95 * rk;
@@ -1333,7 +1529,9 @@ export function createQinHanCompletion(options = {}) {
       paddyWaterUniforms.uPaddyShimmerAmt.value = shimAmt;
       paddyWaterUniforms.uPaddyMist.value = Math.min(1, mistVeil);
       paddyWaterUniforms.uPaddyRain.value = Math.min(1, w.rain);
-      const paddyDayBase = w.timeId === 'day' ? 1 : w.timeId === 'dawn' ? 0.35 : 0;
+      const paddyDayBase = hasSmoothPhase
+        ? (Math.max(0, Math.min(1, live.day)) + Math.max(0, Math.min(1, live.dawn)) * 0.35)
+        : (w.timeId === 'day' ? 1 : w.timeId === 'dawn' ? 0.35 : 0);
       paddyWaterUniforms.uPaddyDay.value = Math.max(0, Math.min(1, paddyDayBase * (1 - rainDamp * 0.7)));
     }
 
@@ -1346,6 +1544,7 @@ export function createQinHanCompletion(options = {}) {
     // Clear-night bonfire gatherers
     nightActive = w.isNight && w.rain < 0.25 && nightVillagers.length > 0;
     nightFeastGroup.visible = nightActive;
+    for (let i = 0; i < nightBlockers.length; i++) nightBlockers[i].disabled = !nightActive;
     if (nightActive) {
       renderNightActors(sky, playerState);
     }
@@ -1397,9 +1596,11 @@ export function createQinHanCompletion(options = {}) {
     animate(sky, playerState);
   }
 
+  const EMPTY_INTERACTABLES = [];
+  const cachedNightInteractables = nightVillagers.map(v => v.interactable);
   function getInteractables() {
-    if (!nightActive || disposed) return [];
-    return nightVillagers.map(v => v.interactable);
+    if (!nightActive || disposed || group.visible === false) return EMPTY_INTERACTABLES;
+    return cachedNightInteractables;
   }
 
   function greet(id, px, pz, dur = 3.5) {
@@ -1457,6 +1658,10 @@ export function createQinHanCompletion(options = {}) {
   function dispose() {
     if (disposed) return;
     disposed = true;
+    for (let i = 0; i < staticBlockers.length; i++) staticBlockers[i].disabled = true;
+    staticBlockers.length = 0;
+    for (let i = 0; i < nightBlockers.length; i++) nightBlockers[i].disabled = true;
+    nightBlockers.length = 0;
     nightActorRig.dispose();
     staticGeo.dispose();
     staticMat.dispose();
@@ -1479,6 +1684,7 @@ export function createQinHanCompletion(options = {}) {
   return {
     group,
     targets,
+    blockers: nightBlockers.concat(staticBlockers),
     shelters,
     update,
     setPhenology(id) {

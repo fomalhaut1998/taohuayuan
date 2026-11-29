@@ -221,7 +221,8 @@ export function createPoeticInteractions(options = {}) {
   for (let i = 0; i < MOTE_CAPACITY; i++) motesMesh.setColorAt(i, cWhite);
   sharedGroup.add(motesMesh);
 
-  const guideMesh = new THREE.InstancedMesh(guideGeo, lambertMat, GUIDE_PARTS);
+  const guideMat = lambertMat.clone();
+  const guideMesh = new THREE.InstancedMesh(guideGeo, guideMat, GUIDE_PARTS);
   guideMesh.name = 'poetic-child-dog-guide';
   guideMesh.frustumCulled = false;
   guideMesh.visible = false;
@@ -307,6 +308,8 @@ export function createPoeticInteractions(options = {}) {
 
   // Pentatonic state
   let pentatonicCount = 0;
+  let guqinCount = 0;
+  let fouCount = 0;
   let lastPentatonicNote = -1;
   let echoPending = false;
   let echoTimer = 0;
@@ -626,6 +629,8 @@ export function createPoeticInteractions(options = {}) {
     }
 
     pentatonicCount++;
+    if (spot.mode === 'fou') fouCount++;
+    else guqinCount++;
     lastPentatonicNote = idx;
     echoPending = true;
     echoTimer = 0.48;
@@ -1457,6 +1462,7 @@ export function createPoeticInteractions(options = {}) {
     moteGeo.dispose();
     guideGeo.dispose();
     lambertMat.dispose();
+    guideMat.dispose();
     moteMat.dispose();
     group.removeFromParent();
   }
@@ -1469,6 +1475,8 @@ export function createPoeticInteractions(options = {}) {
     interiorGroup,
     sharedGroup,
     get pentatonicCount() { return pentatonicCount; },
+    get guqinCount() { return guqinCount; },
+    get fouCount() { return fouCount; },
     registerSky,
     pickTarget,
     interact,

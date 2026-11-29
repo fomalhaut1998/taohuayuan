@@ -29,6 +29,7 @@ import { createQinHanHomestead } from './world/qin-han-homestead.js';
 import { createSeasonalGathering } from './systems/seasonal-gathering.js';
 import { createRiverSkiff } from './systems/river-skiff.js';
 import { createQinHanCompletion } from './world/qin-han-village-completion.js';
+import { createHouseInteriors } from './world/house-interiors.js';
 import { createOxPlowing } from './world/ox-plowing.js';
 import { createWorldClock, createNightMeteors } from './systems/world-clock.js';
 import { createEasterEggs } from './world/easter-eggs.js';
@@ -48,6 +49,9 @@ import { createArchitecturalCraft } from './systems/architectural-craft.js';
 import { createLazyScrollStudio as createScrollStudio } from './systems/scroll-studio-lazy.js';
 import { createPoeticWayfinder } from './systems/poetic-wayfinder.js';
 import { createAudioHud } from './systems/audio-hud.js';
+import { createSettings, QUALITY_PRESETS } from './systems/settings.js';
+import { createSessionResume } from './systems/session-resume.js';
+import { createOnboardingHints } from './systems/onboarding-hints.js';
 import { createQianmoPaths } from './world/qianmo-paths.js';
 import { createOuterWilds } from './world/outer-wilds.js';
 import { createDeepHollows } from './world/deep-hollows.js';
@@ -78,11 +82,17 @@ import { registerExtraRegions } from './bootstrap/world-registry.js';
 import { isModalBusy, isControlTarget } from './systems/modal-state.js';
 import { PROJECT_META } from './systems/project-meta.js';
 import { createCommunityActorPool } from './systems/community-actors.js';
+import { createKinMemory } from './systems/kin-memory.js';
+import { createSolarFestivals } from './systems/solar-festivals.js';
+import { createSeasonalActivities } from './systems/seasonal-activities.js';
+import { createMidgroundEnclosure } from './world/midground-enclosure.js';
+import { resolvePlayerLivingCollision } from './systems/entity-collision.js';
+import { createSeasonTransition } from './systems/season-transition.js';
 // Round 6: imports end
 import { createVillageScenes } from './world/village-scenes.js';
 import { createVillageLife } from './world/village-life.js';
 import { createMysteries } from './world/mysteries.js';
-import { createMysterySystem } from './systems/mysteries.js';
+import { createMysterySystem, beginFrameUiCache, endFrameUiCache } from './systems/mysteries.js';
 import { createPetals, createFallenPetals } from './systems/petals.js';
 import { createSubtitles } from './systems/subtitles.js';
 import { createBarrier } from './systems/barrier.js';
@@ -94,6 +104,7 @@ import { createInteraction } from './systems/interaction.js';
 import { createPlayer } from './player/controller.js';
 import { createAvatar } from './player/avatar.js';
 import { createMap } from './systems/map.js';
+import { createMapTeleport } from './systems/map-teleport.js';
 import { createJournal } from './systems/journal.js';
 import { createDiscovery } from './systems/discovery.js';
 import './field-guide.css';
@@ -106,7 +117,11 @@ import { createWeather } from './systems/weather.js';
 import { createQuiet } from './systems/quiet.js';
 import { createHouseLight } from './systems/house-light.js';
 import { createRendererSurface } from './systems/renderer-surface.js';
+import { installInkFog } from './systems/ink-fog.js';
+import { installInkEdge, markInkEdges } from './systems/ink-edge.js';
 
+installInkFog();
+installInkEdge();
 const canvas = document.getElementById('scene');
 const hintEl = document.getElementById('hint');
 const viewEl = document.getElementById('view');
@@ -137,12 +152,14 @@ function isMobileViewport() {
   );
 }
 let cachedMobileViewport = isMobileViewport();
+let qualityMaxDpr = null;
+let qualityDistScale = 1;
+let userFovBase = null;
 function targetMaxDpr() {
   if (dprOverride !== null) return dprOverride;
   const nativeMax = Math.min(window.devicePixelRatio || 1, world.render.maxPixelRatio);
-  if (cachedMobileViewport) return Math.min(nativeMax, 1.5);
-  if (nativeMax > 1.5 && window.innerWidth * window.innerHeight > 1800000) return 1.5;
-  return nativeMax;
+  const cap = Number.isFinite(qualityMaxDpr) ? qualityMaxDpr : (cachedMobileViewport ? 1.5 : (nativeMax > 1.5 && window.innerWidth * window.innerHeight > 1800000 ? 1.5 : nativeMax));
+  return Math.min(nativeMax, cap);
 }
 let currentDpr = targetMaxDpr();
 let dprCooldownMs = 0;
@@ -159,10 +176,11 @@ scene.fog = new THREE.Fog(world.render.fogColor, world.render.fogNear, world.ren
 
 const camCfg = world.render.camera;
 function baseCameraFov() {
+  const baseFov = Number.isFinite(userFovBase) ? userFovBase : camCfg.fov;
   const aspect = (window.innerWidth || 1) / Math.max(1, window.innerHeight || 1);
-  if (aspect >= 1) return camCfg.fov;
+  if (aspect >= 1) return baseFov;
   const k = Math.min(1, Math.max(0, (1 - aspect) / 0.5));
-  return camCfg.fov + k * 16;
+  return baseFov + k * 16;
 }
 let cachedBaseFov = baseCameraFov();
 const camera = new THREE.PerspectiveCamera(
@@ -472,8 +490,19 @@ const wulingOutskirts = createWulingOutskirts({
 });
 scene.add(wulingOutskirts.group);
 leisureGrove.wulingOutskirts = wulingOutskirts;
-registerExtraRegions(leisureGrove, [easterEggs, valleyBorderlands, { targets: qianmoPaths.targets }, outerWilds, deepHollows, wildsEasterEggs, wulingOutskirts]);
+const houseInteriors = createHouseInteriors({
+  world,
+  field: terrain.field,
+  village,
+  valleyBorderlands,
+  outerWilds
+});
+scene.add(houseInteriors.group);
+registerExtraRegions(leisureGrove, [easterEggs, valleyBorderlands, { targets: qianmoPaths.targets }, outerWilds, deepHollows, wildsEasterEggs, wulingOutskirts, houseInteriors, { blockers: qinHanCompletion.blockers }, { blockers: props.blockers }, { blockers: villageScenes.detailBlockers }, { blockers: village.floraBlockers }, { blockers: flora.blockers }, { blockers: boats.blockers }]);
 groundSurface.register({ leisureGrove, oxPlowing, valleyBorderlands, qianmoPaths, outerWilds, deepHollows, wulingOutskirts });
+if (village.wallBlockers && village.wallBlockers.length) {
+  village.blockers.splice(0, village.blockers.length, ...village.wallBlockers);
+}
 // Round 6: scene end
 // 人物、镜头、交互与观察共用实景碰撞，不另建一套只供外围使用的障碍。
 const colliders = cliff.blockers.concat(village.blockers, hinterland.blockers, villageScenes.blockers, mysteryWorld.blockers, villageLife.blockers, exterior.blockers, pondLife.blockers, waterworks.blockers, leisureGrove.blockers);
@@ -511,12 +540,98 @@ const footstepFx = createFootstepFx({ field: terrain.field, world, people, fauna
 scene.add(footstepFx.group);
 const footstepFxOpts = { phenologyId: 'spring' };
 let warmedFrames = 0;
+let settings = null;
+let sessionResume = null;
+let onboardingHints = null;
+let pendingResumeSession = null;
+let didResumeSession = false;
+const onboardingCtx = {
+  curtainOpen: false,
+  aboardSkiff: false,
+  seated: false,
+  hasDiscoveryLabel: false,
+  nearTalker: false,
+  inValley: false,
+  isNight: false,
+  nearQuietSpot: false
+};
+function applyResumeSession(saved) {
+  if (!saved || typeof player === 'undefined') return false;
+  didResumeSession = true;
+  if (saved.phenologyId && phenology && phenology.currentId !== saved.phenologyId) {
+    phenology.setPhenology(saved.phenologyId, false);
+    if (map?.setPhenology) map.setPhenology(phenology.currentId);
+  }
+  if (saved.timeId && typeof sky !== 'undefined') sky.setTime(saved.timeId);
+  if (saved.weatherId && typeof sky !== 'undefined') sky.setWeather(saved.weatherId);
+  if (worldClock && Number.isFinite(saved.clockMinute)) {
+    worldClock.setMinuteOfDay?.(saved.clockMinute);
+  }
+  if (saved.aboardSkiff && riverSkiff?._bound) {
+    riverSkiff.board?.(false);
+  } else {
+    if (riverSkiff?.isAboard?.()) riverSkiff.disembark?.();
+    player.state.aboardSkiff = false;
+    player.state.still = false;
+    player.state.x = saved.x;
+    player.state.z = saved.z;
+    player.state.yaw = saved.yaw;
+    player.state.targetYaw = saved.yaw;
+    player.state.camYaw = saved.yaw;
+    player.state.pitch = saved.pitch;
+    player.state.targetPitch = saved.pitch;
+    player.state.camPitch = saved.pitch;
+    player.state.y = typeof terrain.field.walkSurface === 'function'
+      ? terrain.field.walkSurface(saved.x, saved.z)
+      : terrain.field.sample(saved.x, saved.z);
+    player.state.vy = 0;
+    player.state.grounded = true;
+    player.state.airborne = false;
+    barrier?.resolve?.(player.state, 0.42);
+    if (typeof round6LivingObstacles !== 'undefined' && resolvePlayerLivingCollision(player.state, round6LivingObstacles, playerLivingColOpts)) {
+      barrier?.resolve?.(player.state, 0.42);
+    }
+  }
+  if (saved.view === 'first' || saved.view === 'third') {
+    player.setView(saved.view, false);
+  }
+  if (saved.act3Stage && saved.act3Stage !== 'idle' && typeof act3Finale?.restoreState === 'function') {
+    act3Finale.restoreState({
+      stage: saved.act3Stage,
+      placedIds: saved.act3Placed || [],
+      reposition: false,
+      silent: true
+    });
+  }
+  player.syncCamera(camera);
+  return true;
+}
 const openingCurtain = createOpeningCurtain({
   sound,
   veilEl: document.getElementById('veil'),
   prepareEntry: {
-    triggerWarmup(season) {
+    getResumeInfo() {
+      const qs = new URLSearchParams(window.location.search);
+      if (qs.has('bench') || qs.has('shot') || qs.has('at')) return { available: false };
+      if (!sessionResume) {
+        sessionResume = createSessionResume({ doc: document, win: window });
+      }
+      if (!sessionResume.hasSaved()) return { available: false };
+      const saved = sessionResume.getSaved();
+      return {
+        available: true,
+        label: sessionResume.getResumeLabel(),
+        season: saved?.phenologyId || 'spring'
+      };
+    },
+    triggerWarmup(season, entryOpts) {
       try { ensureRound6Runtime(); } catch (_) {}
+      const wantResume = Boolean(entryOpts && entryOpts.resume && sessionResume?.hasSaved?.());
+      if (wantResume) {
+        pendingResumeSession = sessionResume.getSaved();
+        try { applyResumeSession(pendingResumeSession); } catch (_) {}
+        return;
+      }
       try {
         if (season && phenology && phenology.currentId !== season) {
           phenology.setPhenology(season, false);
@@ -538,16 +653,22 @@ const openingCurtain = createOpeningCurtain({
       }
       return { runtimeReady, shadersReady, audioRatio, framesReady: warmedFrames >= 2 };
     },
-    getWelcomeText() {
+    getWelcomeText(entryOpts) {
       const isTouch = Boolean(touchControls?.enabled || isMobileViewport());
+      if (entryOpts?.resume && didResumeSession) {
+        const where = pendingResumeSession?.regionName || '桃源';
+        return isTouch
+          ? `已续前游 · ${where} · 划屏环顾续步溪山`
+          : `已续前游 · ${where} · 轻点画面续步溪山`;
+      }
       if (isTouch) {
         return typeof player !== 'undefined' && player?.state?.aboardSkiff
           ? '左推摇杆撑篙 · 划屏环顾 · 点「观」登岸'
           : '左推摇杆漫步 · 划屏环顾 · 轻点提示交互';
       }
       return typeof player !== 'undefined' && player?.state?.aboardSkiff
-        ? '轻点画面环顾溪山 · W/S 撑篙泛舟 · E 舍船登岸 · K 换四时'
-        : '轻点画面环顾四周 · WASD 漫步溪岸 · E 近观交谈 · K 换四时';
+        ? '轻点画面环顾溪山 · W/S 撑篙 · E 舍船登岸'
+        : '轻点画面环顾四周 · WASD 漫步溪岸 · E 近观交谈';
     }
   }
 });
@@ -636,15 +757,22 @@ communityLife.greet = function (id, px, pz, dur) {
   deepHollows.greet?.(id, px, pz, dur);
   wulingOutskirts.greet?.(id, typeof player !== 'undefined' ? player.state : null);
 };
-const allRound6Shelters = [...(qinHanCompletion.shelters || []), ...(valleyBorderlands.shelters || []), ...(outerWilds.shelters || []), ...(deepHollows.shelters || []), ...(wulingOutskirts.shelters || [])];
+const allRound6Shelters = [...(qinHanCompletion.shelters || []), ...(houseInteriors.shelters || []), ...(valleyBorderlands.shelters || []), ...(outerWilds.shelters || []), ...(deepHollows.shelters || []), ...(wulingOutskirts.shelters || [])];
 let worldClock = null;
 let godFlight = null;
 let portalVisibility = null;
 let villagerDialogue = null;
 let floraWind = null;
 let situationalRest = null;
+const kinMemory = createKinMemory({
+  storage: (() => { try { return window.localStorage; } catch { return null; } })()
+});
 let phenology = null;
+let seasonTransition = null;
 let seasonalCycle = null;
+let solarFestivals = null;
+let seasonalActivities = null;
+let midgroundEnclosure = null;
 let architecturalCraft = null;
 let poeticWayfinder = null;
 let poeticInteractions = null;
@@ -727,6 +855,8 @@ function ensureRound6Runtime() {
       valleyBorderlands,
       outerWilds,
       deepHollows,
+      houseInteriors,
+      people,
       mysteries,
       doc: document,
       win: window
@@ -760,6 +890,13 @@ function ensureRound6Runtime() {
     scene.add(seasonalCycle.group);
     sky.registerMaterials(seasonalCycle.group);
     portalVisibility?.addInterior?.(seasonalCycle.group);
+  }
+  if (!seasonTransition) {
+    seasonTransition = createSeasonTransition({
+      durationSec: 1.3,
+      win: window,
+      isReducedMotion: () => Boolean(settings?.get?.()?.reducedMotion)
+    });
   }
   if (!phenology && typeof sky !== 'undefined') {
     phenology = createPhenologySystem({
@@ -796,6 +933,19 @@ function ensureRound6Runtime() {
       oxPlowing,
       seasonalCycle,
       sky,
+      onBeforeChange(nextId, prevId, meta) {
+        if (!seasonTransition || typeof staticVisibility === 'undefined') return;
+        if (!openingCurtain.isOpen() || openingCurtain.isTransitioning()) return;
+        if (benchMode || params.has('shot')) return;
+        if (meta && meta.initial) return;
+        const nightAmt = sky?.getAppearanceState?.()?.night ?? (sky?.timeId === 'night' ? 1 : 0);
+        seasonTransition.capture(
+          renderer,
+          camera,
+          () => staticVisibility.render(renderer, camera),
+          { nextSeason: nextId, prevSeason: prevId, night: nightAmt }
+        );
+      },
       doc: document,
       win: window
     });
@@ -811,6 +961,8 @@ function ensureRound6Runtime() {
       getWorldClock: () => worldClock,
       getPhenology: () => phenology,
       getWildsEasterEggs: () => wildsEasterEggs,
+      getSeasonalGathering: () => seasonalGathering,
+      kinMemory,
       people,
       communityLife,
       sound,
@@ -832,6 +984,50 @@ function ensureRound6Runtime() {
         sound.roosterCrow(rh?.x ?? 28, rh?.z ?? -118);
       }
     });
+  }
+  if (!solarFestivals && seasonalCycle && worldClock && phenology && typeof sky !== 'undefined' && typeof player !== 'undefined' && typeof camera !== 'undefined' && typeof mysteries !== 'undefined') {
+    solarFestivals = createSolarFestivals({
+      world,
+      field: terrain.field,
+      village,
+      props,
+      leisureGrove,
+      qinHanHomestead,
+      getWorldClock: () => worldClock,
+      getPhenology: () => phenology,
+      kinMemory,
+      player,
+      camera,
+      sky,
+      sound,
+      mysteries,
+      onCelebrate: (info) => questSystem?.onFestivalCelebrated?.(info),
+      doc: document
+    });
+    scene.add(solarFestivals.group);
+    sky.registerMaterials(solarFestivals.group);
+    portalVisibility?.addInterior?.(solarFestivals.group);
+  }
+  if (!seasonalActivities && seasonalCycle && phenology && typeof sky !== 'undefined' && typeof player !== 'undefined' && typeof camera !== 'undefined' && typeof mysteries !== 'undefined') {
+    seasonalActivities = createSeasonalActivities({
+      seasonalCycle,
+      getPhenology: () => phenology,
+      kinMemory,
+      player,
+      camera,
+      sound,
+      mysteries,
+      doc: document
+    });
+    scene.add(seasonalActivities.group);
+    sky.registerMaterials(seasonalActivities.group);
+    portalVisibility?.addInterior?.(seasonalActivities.group);
+  }
+  if (!midgroundEnclosure && typeof sky !== 'undefined') {
+    midgroundEnclosure = createMidgroundEnclosure({ world });
+    scene.add(midgroundEnclosure.group);
+    sky.registerMaterials(midgroundEnclosure.group);
+    portalVisibility?.addInterior?.(midgroundEnclosure.group);
   }
   if (!architecturalCraft && typeof sky !== 'undefined' && typeof avatar !== 'undefined') {
     architecturalCraft = createArchitecturalCraft({
@@ -928,6 +1124,8 @@ function ensureRound6Runtime() {
       getTravelerGuide: () => travelerGuide,
       getGodFlight: () => godFlight,
       getQuestSystem: () => questSystem,
+      kinMemory,
+      sound,
       getSceneContext: () => ({
         village,
         flora,
@@ -953,7 +1151,8 @@ function ensureRound6Runtime() {
         inkAtmosphere,
         seasonalCycle,
         architecturalCraft,
-        houseLight
+        houseLight,
+        houseInteriors
       }),
       renderSceneNow() {
         const vis = staticVisibility;
@@ -1006,19 +1205,29 @@ function ensureRound6Runtime() {
       cliff,
       interiorGroups: [
         pondLife.group, leisureGrove.group,
+        typeof village !== 'undefined' ? village.group : null,
+        typeof props !== 'undefined' ? props.group : null,
+        typeof hinterland !== 'undefined' ? hinterland.group : null,
+        typeof villageScenes !== 'undefined' ? villageScenes.group : null,
+        typeof villageLife !== 'undefined' ? villageLife.group : null,
         typeof people !== 'undefined' ? people.group : null,
+        typeof fauna !== 'undefined' ? fauna.group : null,
+        typeof smoke !== 'undefined' ? smoke.points : null,
         typeof houseLight !== 'undefined' ? houseLight.mesh : null,
-        hospitalityFeast.group, qinHanHomestead.group, qinHanCompletion.group,
+        hospitalityFeast.group, qinHanHomestead.group, qinHanCompletion.group, houseInteriors.group,
         seasonalGathering.group, communityLife.group, waterworks.group, easterEggs.group,
         neighborTheaters.group, tactileProps.group, smoothHinterlandPaths, inkAtmosphere.interiorGroup,
         valleyBorderlands.group, qianmoPaths.group, oxPlowing.group,
         outerWilds.interiorGroup, deepHollows.group, wildsEasterEggs.group, wulingOutskirts.interiorGroup,
         interiorCommunityActorsGroup,
-        architecturalCraft?.interiorGroup, phenology?.interiorGroup, seasonalCycle?.group, poeticInteractions?.interiorGroup
+        architecturalCraft?.interiorGroup, phenology?.interiorGroup, seasonalCycle?.group, poeticInteractions?.interiorGroup,
+        solarFestivals?.group, seasonalActivities?.group, midgroundEnclosure?.group
       ],
       exteriorGroups: [
         typeof boats !== 'undefined' ? boats.group : null,
         typeof fish !== 'undefined' ? fish.group : null,
+        typeof exterior !== 'undefined' ? exterior.group : null,
+        typeof stream !== 'undefined' ? stream.mesh : null,
         riverSkiff.group, inkAtmosphere.exteriorGroup, outerWilds.exteriorGroup, wulingOutskirts.exteriorGroup,
         architecturalCraft?.exteriorGroup, phenology?.exteriorGroup
       ],
@@ -1085,6 +1294,11 @@ function ensureRound6Runtime() {
     });
     sky.registerMaterials(wildsEasterEggs.group);
   }
+  if (!houseInteriors._bound && typeof mysteries !== 'undefined' && typeof player !== 'undefined' && typeof sky !== 'undefined') {
+    houseInteriors._bound = true;
+    houseInteriors.bind({ mysteries, sound, player, field: terrain.field, blockers: colliders, doc: document });
+    sky.registerMaterials(houseInteriors.group);
+  }
   if (!wulingOutskirts._bound && typeof mysteries !== 'undefined' && typeof player !== 'undefined' && typeof sky !== 'undefined') {
     wulingOutskirts._bound = true;
     wulingOutskirts.bind({ mysteries, sound, player, doc: document, journal: typeof journal !== 'undefined' ? journal : null });
@@ -1115,7 +1329,9 @@ function ensureRound6Runtime() {
       sky,
       sound,
       journal,
-      camera
+      camera,
+      getPhenology: () => phenology,
+      getEarnedSeals: () => questSystem?.getEarnedSeals?.() || []
     });
     sky.registerMaterials(act3Finale.group);
   }
@@ -1135,7 +1351,8 @@ function ensureRound6Runtime() {
     deepHollows._bound &&
     wulingOutskirts._bound &&
     poeticInteractions &&
-    situationalRest
+    situationalRest &&
+    solarFestivals
   ) {
     questSystem = createQuestSystem({
       world,
@@ -1152,21 +1369,112 @@ function ensureRound6Runtime() {
       qinHanCompletion,
       waterworks,
       leisureGrove,
+      valleyBorderlands,
+      deepHollows,
       oxPlowing,
       poeticInteractions,
       situationalRest,
       villagerDialogue,
       mysteries,
+      openingCurtain,
       quiet: typeof quiet !== 'undefined' ? quiet : null,
       sound,
       getPhenology: () => phenology,
+      getSolarFestivals: () => solarFestivals,
       getGodFlight: () => godFlight,
       getScrollStudio: () => scrollStudio,
       getTravelerGuide: () => travelerGuide,
+      getSessionResume: () => sessionResume,
       doc: document,
       win: window
     });
     map.setRuntimeSources?.({ questSystem });
+  }
+  if (!settings && typeof player !== 'undefined' && typeof sound !== 'undefined') {
+    settings = createSettings({
+      doc: document,
+      win: window,
+      canvas,
+      player,
+      sound,
+      getFpsMode: () => fpsMode,
+      setFpsMode: (mode) => setFpsMode(mode),
+      onAudioChanged: () => audioHud?.sync?.(),
+      onResetHints: () => onboardingHints?.reset?.(),
+      onChange: (cfg) => {
+        const preset = QUALITY_PRESETS[cfg.quality] || QUALITY_PRESETS.balanced;
+        qualityMaxDpr = cachedMobileViewport ? Math.min(preset.maxDpr, 1.5) : preset.maxDpr;
+        qualityDistScale = preset.distScale;
+        userFovBase = cfg.fov;
+        cachedBaseFov = baseCameraFov();
+        if (!caveGleam.getEmergenceEffect?.()?.active) {
+          camera.fov = cachedBaseFov;
+          lastAppliedFov = cachedBaseFov;
+          camera.updateProjectionMatrix();
+        }
+        const nextDpr = targetMaxDpr();
+        if (Math.abs(nextDpr - currentDpr) > 0.01) {
+          currentDpr = nextDpr;
+          renderSurface.sync(window.innerWidth || 1, window.innerHeight || 1, currentDpr);
+        }
+        riverSkiff?.setMotionReduced?.(cfg.reducedMotion);
+        onboardingHints?.setEnabled?.(cfg.onboardingEnabled);
+      }
+    });
+    const initSet = settings.get();
+    if (!params.get('view') && !didResumeSession) {
+      player.setView(initSet.defaultView, false);
+      player.syncCamera(camera);
+      avatar.group.visible = player.state.view === 'third' &&
+        player.state.camDist >= world.player.view.third.hideDistance;
+    }
+    if (!onboardingHints) {
+      onboardingHints = createOnboardingHints({
+        doc: document,
+        win: window,
+        isTouch: () => Boolean(touchControls?.enabled || cachedMobileViewport),
+        initialSeen: initSet.seenHints,
+        initialEnabled: initSet.onboardingEnabled,
+        onSeenChange: (list) => settings?.update?.({ seenHints: list }, { silent: true })
+      });
+    }
+  }
+  if (!sessionResume?._bound && typeof player !== 'undefined' && typeof sky !== 'undefined') {
+    sessionResume?.dispose?.();
+    sessionResume = createSessionResume({
+      doc: document,
+      win: window,
+      canSave: () => Boolean(
+        !benchMode && !params.has('shot') && !params.has('at') &&
+        openingCurtain.isOpen() &&
+        !openingCurtain.isTransitioning() &&
+        !openingCurtain.isEpilogueOpen() &&
+        !godFlight?.active &&
+        !travelerGuide?.cruiseActive
+      ),
+      getSnapshot: () => {
+        const wcState = worldClock?.getState?.();
+        const regionLabel = document.getElementById('minimap-region')?.textContent?.trim() || '武陵溪';
+        return {
+          x: player.state.x,
+          z: player.state.z,
+          yaw: player.state.yaw,
+          pitch: player.state.pitch,
+          view: player.state.view,
+          aboardSkiff: Boolean(player.state.aboardSkiff),
+          timeId: sky.timeId,
+          weatherId: sky.weatherId,
+          phenologyId: phenology?.currentId || 'spring',
+          clockMinute: wcState?.minuteOfDay ?? null,
+          clockDay: wcState?.dayOfYear ?? null,
+          regionName: regionLabel,
+          act3Stage: act3Finale?.stage || 'idle',
+          act3Placed: act3Finale?.placedIds || [],
+          savedAt: Date.now()
+        };
+      }
+    });
+    sessionResume._bound = true;
   }
   if (
     !shadersPrewarmed &&
@@ -1177,39 +1485,108 @@ function ensureRound6Runtime() {
     architecturalCraft &&
     phenology &&
     seasonalCycle &&
+    solarFestivals &&
+    seasonalActivities &&
+    midgroundEnclosure &&
     typeof renderer !== 'undefined' &&
     typeof renderer.compile === 'function' &&
     typeof camera !== 'undefined'
   ) {
     shadersPrewarmed = true;
+    // Pre-build spatial bounds/chunks for ALL entries (including portal-culled interior) during loading so entering the cave mouth never stalls.
+    if (typeof staticVisibility !== 'undefined') {
+      try { staticVisibility.prewarm?.(); } catch (_) {}
+      // Break Three.js scene.matrixAutoUpdate=true force=true cascade across 684 nodes; keep dynamic children updating cleanly.
+      try {
+        scene.matrixAutoUpdate = false;
+        const staticRootsToFreeze = [
+          terrain.mesh, cliff.group, flora.group, scatter.group, props.group,
+          hinterland.group, smoothHinterlandPaths, reeds.group, fallen.mesh, qianmoPaths.group
+        ];
+        for (let i = 0; i < staticRootsToFreeze.length; i++) {
+          const r = staticRootsToFreeze[i];
+          if (!r) continue;
+          r.traverse((o) => {
+            if (!o.userData?.dynamic) o.matrixAutoUpdate = false;
+          });
+          r.matrixWorldAutoUpdate = false;
+        }
+        const staticContainersToFreeze = [
+          village.group, villageScenes.group, villageLife.group, exterior.group,
+          people.group, fauna.group, communityLife.group, interiorCommunityActorsGroup,
+          pondLife.group, waterworks.group, leisureGrove.group, hospitalityFeast.group,
+          qinHanHomestead.group, qinHanCompletion.group, houseInteriors.group, cavePassage.group,
+          valleyBorderlands.group, outerWilds.group, outerWilds.interiorGroup, outerWilds.exteriorGroup,
+          deepHollows.group, wulingOutskirts.group, wulingOutskirts.interiorGroup, wulingOutskirts.exteriorGroup,
+          neighborTheaters.group, tactileProps.group, easterEggs.group, wildsEasterEggs.group,
+          midgroundEnclosure?.group, architecturalCraft?.group, inkAtmosphere.group, oxPlowing.group
+        ];
+        for (let i = 0; i < staticContainersToFreeze.length; i++) {
+          const c = staticContainersToFreeze[i];
+          if (c) c.matrixAutoUpdate = false;
+        }
+        for (let i = 0; i < staticVisibility.entries.length; i++) {
+          const src = staticVisibility.entries[i].source;
+          if (src && !src.userData?.dynamic) src.matrixAutoUpdate = false;
+        }
+      } catch (_) {}
+    }
+    try { portalVisibility?.prewarm?.(); } catch (_) {}
     const savedObjs = [];
     const savedVis = [];
+    const savedCulled = [];
     const savedInstMeshes = [];
     const savedCounts = [];
+    const savedDrawRanges = [];
     scene.traverse(function (obj) {
       savedObjs.push(obj);
       savedVis.push(obj.visible);
+      savedCulled.push(obj.frustumCulled);
       obj.visible = true;
+      if (obj.isMesh || obj.isPoints || obj.isLine) obj.frustumCulled = false;
       if (obj.isInstancedMesh && obj.count === 0 && obj.instanceMatrix && obj.instanceMatrix.count > 0) {
         savedInstMeshes.push(obj);
         savedCounts.push(obj.count);
         obj.count = 1;
+      } else if (obj.isMesh && !obj.isInstancedMesh && obj.geometry && obj.geometry.drawRange && obj.geometry.drawRange.count === 0) {
+        const cap = obj.geometry.index ? obj.geometry.index.count : (obj.geometry.attributes?.position?.count || 0);
+        if (cap >= 3) {
+          savedDrawRanges.push([obj.geometry, obj.geometry.drawRange.start, obj.geometry.drawRange.count]);
+          obj.geometry.setDrawRange(0, 3);
+        }
       }
     });
+    let warmTarget = null;
+    const prevTarget = typeof renderer.getRenderTarget === 'function' ? renderer.getRenderTarget() : null;
     try {
       renderer.compile(scene, camera);
+      try { seasonTransition?.prewarm?.(renderer); } catch (_) {}
+      // 4x4 offscreen warmup pass pre-uploads VBOs, IBOs, VAOs and textures (including static-visibility proxies) behind the cover screen.
+      if (typeof renderer.setRenderTarget === 'function' && typeof renderer.render === 'function') {
+        warmTarget = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: true, stencilBuffer: false });
+        renderer.setRenderTarget(warmTarget);
+        renderer.render(scene, camera);
+        renderer.setRenderTarget(prevTarget);
+      }
     } catch (_) {
-      // Headless or mocked renderers without full WebGL program compilation safely ignore
+      try { if (typeof renderer.setRenderTarget === 'function') renderer.setRenderTarget(prevTarget); } catch (_) {}
     } finally {
+      warmTarget?.dispose?.();
+      for (let i = 0; i < savedDrawRanges.length; i++) {
+        const dr = savedDrawRanges[i];
+        dr[0].setDrawRange(dr[1], dr[2]);
+      }
       for (let i = 0; i < savedInstMeshes.length; i++) {
         savedInstMeshes[i].count = savedCounts[i];
       }
       for (let i = 0; i < savedObjs.length; i++) {
         savedObjs[i].visible = savedVis[i];
+        savedObjs[i].frustumCulled = savedCulled[i];
       }
     }
   }
 }
+const EMPTY_LIVING_LIST = [];
 const round6ExtraAnimals = [];
 const round6ExtraActors = [];
 const round6LivingObstacles = {
@@ -1218,33 +1595,66 @@ const round6LivingObstacles = {
   extraAnimals: round6ExtraAnimals,
   extraActors: round6ExtraActors
 };
+const playerLivingColOpts = { blockers: colliders, field: terrain.field };
 function syncRound6LivingObstacles() {
+  round6LivingObstacles.people = people.group?.visible === false ? EMPTY_LIVING_LIST : people.list;
+  round6LivingObstacles.animals = fauna.group?.visible === false ? EMPTY_LIVING_LIST : fauna.animals;
   round6ExtraAnimals.length = 0;
-  const qhAnimals = qinHanHomestead.getAnimalObstacles?.();
-  if (qhAnimals) {
-    for (let i = 0; i < qhAnimals.length; i++) round6ExtraAnimals.push(qhAnimals[i]);
+  if (qinHanHomestead.group?.visible !== false) {
+    const qhAnimals = qinHanHomestead.getAnimalObstacles?.();
+    if (qhAnimals) {
+      for (let i = 0; i < qhAnimals.length; i++) round6ExtraAnimals.push(qhAnimals[i]);
+    }
   }
-  const oxAnimals = oxPlowing.getAnimalObstacles?.();
-  if (oxAnimals) { for (let i = 0; i < oxAnimals.length; i++) round6ExtraAnimals.push(oxAnimals[i]); }
-  const owAnimals = outerWilds.getAnimalObstacles?.();
-  if (owAnimals) { for (let i = 0; i < owAnimals.length; i++) round6ExtraAnimals.push(owAnimals[i]); }
+  if (oxPlowing.group?.visible !== false) {
+    const oxAnimals = oxPlowing.getAnimalObstacles?.();
+    if (oxAnimals) { for (let i = 0; i < oxAnimals.length; i++) round6ExtraAnimals.push(oxAnimals[i]); }
+  }
+  if (valleyBorderlands.group?.visible !== false) {
+    const vbAnimals = valleyBorderlands.getAnimalObstacles?.();
+    if (vbAnimals) { for (let i = 0; i < vbAnimals.length; i++) round6ExtraAnimals.push(vbAnimals[i]); }
+  }
+  if (outerWilds.interiorGroup?.visible !== false) {
+    const owAnimals = outerWilds.getAnimalObstacles?.();
+    if (owAnimals) { for (let i = 0; i < owAnimals.length; i++) round6ExtraAnimals.push(owAnimals[i]); }
+  }
   round6ExtraActors.length = 0;
-  const base = baseCommunityInteractables?.();
-  if (base) { for (let i = 0; i < base.length; i++) round6ExtraActors.push(base[i]); }
-  const feast = hospitalityFeast.getInteractables?.();
-  if (feast) { for (let i = 0; i < feast.length; i++) round6ExtraActors.push(feast[i]); }
-  const qh = qinHanHomestead.getInteractables?.();
-  if (qh) { for (let i = 0; i < qh.length; i++) round6ExtraActors.push(qh[i]); }
-  const oxActors = oxPlowing.getInteractables?.();
-  if (oxActors) { for (let i = 0; i < oxActors.length; i++) round6ExtraActors.push(oxActors[i]); }
-  const nt = neighborTheaters.getInteractables?.();
-  if (nt) { for (let i = 0; i < nt.length; i++) round6ExtraActors.push(nt[i]); }
-  const vb = valleyBorderlands.getInteractables?.();
-  if (vb) { for (let i = 0; i < vb.length; i++) round6ExtraActors.push(vb[i]); }
-  const owActors = outerWilds.getInteractables?.();
-  if (owActors) { for (let i = 0; i < owActors.length; i++) round6ExtraActors.push(owActors[i]); }
-  const dhActors = deepHollows.getInteractables?.();
-  if (dhActors) { for (let i = 0; i < dhActors.length; i++) round6ExtraActors.push(dhActors[i]); }
+  if (communityLife.group?.visible !== false) {
+    const base = baseCommunityInteractables?.();
+    if (base) { for (let i = 0; i < base.length; i++) round6ExtraActors.push(base[i]); }
+  }
+  if (hospitalityFeast.group?.visible !== false) {
+    const feast = hospitalityFeast.getInteractables?.();
+    if (feast) { for (let i = 0; i < feast.length; i++) round6ExtraActors.push(feast[i]); }
+  }
+  if (qinHanHomestead.group?.visible !== false) {
+    const qh = qinHanHomestead.getInteractables?.();
+    if (qh) { for (let i = 0; i < qh.length; i++) round6ExtraActors.push(qh[i]); }
+  }
+  if (qinHanCompletion.group?.visible !== false) {
+    const qhc = qinHanCompletion.getInteractables?.();
+    if (qhc) { for (let i = 0; i < qhc.length; i++) round6ExtraActors.push(qhc[i]); }
+  }
+  if (oxPlowing.group?.visible !== false) {
+    const oxVillagers = oxPlowing.getVillagers?.();
+    if (oxVillagers) { for (let i = 0; i < oxVillagers.length; i++) round6ExtraActors.push(oxVillagers[i]); }
+  }
+  if (neighborTheaters.group?.visible !== false) {
+    const nt = neighborTheaters.getInteractables?.();
+    if (nt) { for (let i = 0; i < nt.length; i++) round6ExtraActors.push(nt[i]); }
+  }
+  if (valleyBorderlands.group?.visible !== false) {
+    const vb = valleyBorderlands.getInteractables?.();
+    if (vb) { for (let i = 0; i < vb.length; i++) round6ExtraActors.push(vb[i]); }
+  }
+  if (outerWilds.interiorGroup?.visible !== false) {
+    const owActors = outerWilds.getInteractables?.();
+    if (owActors) { for (let i = 0; i < owActors.length; i++) round6ExtraActors.push(owActors[i]); }
+  }
+  if (deepHollows.group?.visible !== false) {
+    const dhActors = deepHollows.getInteractables?.();
+    if (dhActors) { for (let i = 0; i < dhActors.length; i++) round6ExtraActors.push(dhActors[i]); }
+  }
   const woActors = wulingOutskirts.getInteractables?.();
   if (woActors) {
     for (let i = 0; i < woActors.length; i++) {
@@ -1269,6 +1679,7 @@ scene.add(fish.group);
 
 // ---- 天时与天气：一套参数同时管天空、雾、日光月色与不受光材质的明度 ----
 const weather = createWeather(world.sky, scene);
+weather.setOccluderProvider(houseInteriors.getWeatherOccluders);
 const sky = createSky(world.sky, scene, renderer, camera, {
   weather: weather,
   sound: sound,
@@ -1319,7 +1730,11 @@ const player = createPlayer(canvas, world.player, terrain.field, world.terrain, 
   viewEl: viewEl,
   viewNameEl: viewNameEl,
   blockers: colliders,
-  cliff: world.cliff
+  cliff: world.cliff,
+  getIndoorState: houseInteriors.getIndoorState,
+  onViewChange: function (nextView) {
+    settings?.update?.({ defaultView: nextView }, { silent: true });
+  }
 });
 const avatar = createAvatar(world.player.avatar, world.player.walkSpeed);
 avatar.group.visible = false;
@@ -1428,7 +1843,7 @@ const discovery = createDiscovery({ world, field: terrain.field, camera, player,
 window.addEventListener('keydown', function (event) {
   if (event.code !== 'KeyG' || event.repeat || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey ||
       isControlTarget(event.target) ||
-      isModalBusy(document, { includeCruise: true, runtime: { map, journal, discovery, scrollStudio, travelerGuide, questSystem } })) return;
+      isModalBusy(document, { includeCruise: true, runtime: { map, journal, discovery, scrollStudio, travelerGuide, questSystem, settings } })) return;
   if (discovery.openCurrent()) event.preventDefault();
   else if (discovery.nudgeEmpty()) event.preventDefault();
 });
@@ -1459,6 +1874,7 @@ window.addEventListener('keydown', function (e) {
 });
 
 // 舆图：静态地理由已有世界数据推得，小图常驻，全图按 M 开合
+let mapTeleport = null;
 const map = createMap(world.map, world, {
   field: terrain.field,
   spots: flora.spots,
@@ -1479,7 +1895,37 @@ const map = createMap(world.map, world, {
   waterworks: waterworks.layout,
   leisureGrove: leisureGrove.layout,
   visited: journal.visited(),
-  onVisit: journal.visit
+  onVisit: journal.visit,
+  onTeleport: function (target) {
+    seasonTransition?.cancel?.();
+    return mapTeleport ? mapTeleport.teleportTo(target) : null;
+  }
+});
+mapTeleport = createMapTeleport({
+  world: world,
+  field: terrain.field,
+  blockers: colliders,
+  barrier: barrier,
+  player: player,
+  avatar: avatar,
+  camera: camera,
+  sound: sound,
+  mountains: mountains,
+  petals: petals,
+  getMap: () => map,
+  getJournal: () => journal,
+  getScrollStudio: () => scrollStudio,
+  getTravelerGuide: () => travelerGuide,
+  getGodFlight: () => godFlight,
+  getRiverSkiff: () => riverSkiff,
+  getSituationalRest: () => situationalRest,
+  getQuiet: () => quiet,
+  getDialogue: () => dialogue,
+  getAct3Finale: () => act3Finale,
+  getPortalVisibility: () => portalVisibility,
+  getSessionResume: () => sessionResume,
+  doc: document,
+  win: window
 });
 journal.onClear = function () { map.clearVisited(); wildsEasterEggs.clearDiscovered?.(); dialogue.reset(player.state); interaction.resetDialogue(); };
 
@@ -1490,7 +1936,7 @@ document.getElementById('minimap')?.addEventListener('click', function () { soun
 // 纯键盘漫游与交互也可在真实用户手势中解锁音频，不劫持修饰键或输入框。
 window.addEventListener('keydown', function (e) {
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || (e.target && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(e.target.tagName)))) return;
-  if (/^(KeyE|KeyG|KeyJ|KeyM|KeyC|KeyV|KeyT|KeyR|KeyK|KeyO|KeyP|KeyB|KeyQ|KeyL|KeyX|KeyN|Slash|Space)$/.test(e.code)) { sound.unlock(); return; }
+  if (/^(KeyE|KeyG|KeyJ|KeyM|KeyC|KeyV|KeyT|KeyR|KeyK|KeyO|KeyP|KeyB|KeyQ|KeyL|KeyX|KeyN|Slash|Comma|Space)$/.test(e.code)) { sound.unlock(); return; }
   if (!document.body.classList.contains('map-open') && !journal.isOpen() && /^(KeyW|KeyA|KeyS|KeyD|ArrowUp|ArrowLeft|ArrowDown|ArrowRight)$/.test(e.code)) sound.unlock();
 });
 
@@ -1500,22 +1946,25 @@ avatar.group.visible = player.state.view === 'third' &&
   player.state.camDist >= world.player.view.third.hideDistance;
 petals.fill(camera.position.x, camera.position.y + 1.5, camera.position.z);
 
-// ---- 帧率显示：左下角标常驻，F 键循环「角标 → 角标+详情 → 全隐」 ----
+// ---- 帧率显示：默认隐去，F 键（或行装卷）循环「角标 → 详览 → 隐去」 ----
 const FPS_RING = 240; // 最近 240 帧，60fps 下约 4 秒
 const frameRing = new Float32Array(FPS_RING);
 const GRAPH_W = 224;
 const GRAPH_H = 54;
-let fpsMode = 0;
+let fpsMode = 2;
 let ringIdx = 0;
 let ringLen = 0;
 let statWarm = 0;
 let graphCtx = null;
 
 try {
-  const savedMode = Number(window.localStorage.getItem('taohua.fps'));
-  if (savedMode === 0 || savedMode === 1 || savedMode === 2) fpsMode = savedMode;
+  const rawSavedFps = window.localStorage.getItem('taohua.fps');
+  if (rawSavedFps !== null && rawSavedFps !== '') {
+    const savedMode = Number(rawSavedFps);
+    if (savedMode === 0 || savedMode === 1 || savedMode === 2) fpsMode = savedMode;
+  }
 } catch (err) {
-  fpsMode = 0;
+  fpsMode = 2;
 }
 
 function sizeFpsGraph() {
@@ -1591,7 +2040,7 @@ applyFpsMode();
 window.addEventListener('keydown', function (e) {
   if (e.code !== 'KeyF' || e.repeat || e.ctrlKey || e.metaKey || e.altKey ||
       isControlTarget(e.target) ||
-      isModalBusy(document, { runtime: { map, journal, discovery, scrollStudio, travelerGuide, questSystem } })) return;
+      isModalBusy(document, { runtime: { map, journal, discovery, scrollStudio, travelerGuide, questSystem, settings } })) return;
   setFpsMode((fpsMode + 1) % 3);
 });
 
@@ -1672,6 +2121,7 @@ function finishBench() {
   if (window.console) console.log('BENCH ' + JSON.stringify(result));
 }
 
+markInkEdges(scene);
 const staticVisibility = optimizeStaticVisibility(scene, {
   extraRoots: ['reeds-group', 'qin-han-completion'],
   allowShader: function (mesh) {
@@ -1696,19 +2146,28 @@ const staticVisibility = optimizeStaticVisibility(scene, {
   },
   cellSize: 12,
   getCellSize: (mesh) => (mesh && mesh.name === 'terrain' ? 24 : 12),
+  cullSchedule: { guardPos: 1.45, guardAngle: 0.068, cohorts: 4 },
   getMaxDistance: function (camera, mesh) {
     const base = scene.fog && scene.fog.far ? scene.fog.far + 6 : Infinity;
     if (!mesh) return base;
     const n = mesh.name;
-    const mobileScale = cachedMobileViewport ? 0.8 : 1;
+    const mobileScale = (cachedMobileViewport ? 0.8 : 1) * qualityDistScale;
+    const pState = portalVisibility?.getState?.();
+    const tw = pState?.tunnelWedge;
+    // Quantized tunnel clutter scale: inside the narrow dark tunnel, sub-pixel distant clutter is hidden behind rock walls/gloom.
+    const tunnelClutter = (tw && tw.active)
+      ? (tw.sCam > -6 ? 0.34 : tw.sCam > -14 ? 0.52 : tw.sCam > -18 ? 0.76 : 1)
+      : 1;
+    const clutterScale = mobileScale * tunnelClutter;
     // 远草/野花与微末植被在雾尾收边，建筑、地形、路径与茶田等大场景地物直达 fog.far+6 绝不突兀冒出
-    if (n === 'grass') return Math.min(base, 170 * mobileScale);
-    if (n === 'flower-stems' || n === 'flower-heads' || n === 'stones') return Math.min(base, 165 * mobileScale);
-    if (n === 'grass-near') return Math.min(base, 125 * mobileScale);
+    if (n === 'grass') return Math.min(base, 170 * clutterScale);
+    if (n === 'flower-stems' || n === 'flower-heads' || n === 'stones') return Math.min(base, 165 * clutterScale);
+    if (n === 'grass-near') return Math.min(base, 125 * clutterScale);
     if (n === 'grass-approach') return Math.min(base, 135 * mobileScale);
-    if (n === 'mulberry-leaves') return Math.min(base, 240 * mobileScale);
-    if (n === 'qin-han-millet-crops') return Math.min(base, 250 * mobileScale);
-    if (n === 'village-props') return Math.min(base, 240 * mobileScale);
+    if (n === 'mulberry-leaves') return Math.min(base, 240 * clutterScale);
+    if (n === 'qin-han-millet-crops') return Math.min(base, 250 * clutterScale);
+    if (n === 'village-props') return Math.min(base, 240 * clutterScale);
+    if (n === 'house-interiors-static') return Math.min(base, 56 * clutterScale);
     if (
       n === 'village-scenes-botanical' ||
       n === 'village-scenes-ground' ||
@@ -1717,15 +2176,15 @@ const staticVisibility = optimizeStaticVisibility(scene, {
       n === 'habitat-details-botanical' ||
       n === 'habitat-details-ground' ||
       n === 'pond-life-underwater'
-    ) return Math.min(base, 210 * mobileScale);
-    if (n === 'valley-borderlands-shrubs') return Math.min(base, 220 * mobileScale);
+    ) return Math.min(base, 210 * clutterScale);
+    if (n === 'valley-borderlands-shrubs') return Math.min(base, 220 * clutterScale);
     if (
       n === 'outer-wilds-tufts' ||
       n === 'deep-hollows-tufts' ||
       n === 'valley-borderlands-tufts' ||
       n === 'outer-wilds-wildflowers' ||
       n === 'valley-borderlands-wildflowers'
-    ) return Math.min(base, 155 * mobileScale);
+    ) return Math.min(base, 155 * clutterScale);
     if (n === 'deep-hollows-tea') return Math.min(base, 125 * mobileScale);
     return base;
   },
@@ -1835,6 +2294,24 @@ let lastTime = performance.now();
 let statAccum = 0;
 let statFrames = 0;
 let lastGloomOpacity = '';
+let cachedDiscLblEl = null;
+let cachedPromptEl = null;
+let cachedQuietNoticeEl = null;
+const hiddenAcc = Object.create(null);
+function scheduledDt(key, group, dt, hiddenInterval = 0.25) {
+  if (!group || group.visible !== false) {
+    const carry = hiddenAcc[key] || 0;
+    if (carry > 0) hiddenAcc[key] = 0;
+    return carry > 0 ? Math.min(0.05, dt + carry) : dt;
+  }
+  const acc = (hiddenAcc[key] || 0) + dt;
+  if (acc >= hiddenInterval) {
+    hiddenAcc[key] = 0;
+    return Math.min(0.05, acc);
+  }
+  hiddenAcc[key] = acc;
+  return 0;
+}
 
 renderer.setAnimationLoop(function () {
   const now = performance.now();
@@ -1843,8 +2320,8 @@ renderer.setAnimationLoop(function () {
 
   const dt = Math.min(clock.getDelta(), 0.05);
 
-  // 开图、游记、识物、画卷工坊、桃源小笺、简册或窗口失焦时统一冻结全部模拟（dt = 0），防止局部继续推进
-  if (map.isOpen() || journal.isOpen() || discovery.isOpen || document.hidden || !document.hasFocus() || scrollStudio?.isOpen?.() || travelerGuide?.isGuideOpen?.() || questSystem?.isOpen?.()) {
+  // 开图、游记、识物、画卷工坊、桃源小笺、简册、行装或窗口失焦时统一冻结全部模拟（dt = 0），防止局部继续推进
+  if (map.isOpen() || journal.isOpen() || discovery.isOpen || document.hidden || !document.hasFocus() || scrollStudio?.isOpen?.() || travelerGuide?.isGuideOpen?.() || questSystem?.isOpen?.() || settings?.isOpen?.()) {
     player.clearInput?.();
     discovery.update(0, false);
     sound.update(0, elapsed, camera, player.state, true);
@@ -1860,38 +2337,58 @@ renderer.setAnimationLoop(function () {
   needsPostResizeRender = false;
   renderSurface.flush(window.innerWidth, window.innerHeight);
 
-  player.update(dt, camera);
+  beginFrameUiCache(document);
+  try {
+  player.update(dt, null);
   barrier.resolve(player.state, 0.42);
+  if (resolvePlayerLivingCollision(player.state, round6LivingObstacles, playerLivingColOpts)) {
+    barrier.resolve(player.state, 0.42);
+  }
   player.syncCamera(camera);
   if (freeCam) {
     camera.position.set(freeCam.x, freeCam.y, freeCam.z);
     camera.rotation.set(freeCam.pitch, freeCam.yaw, 0, 'YXZ');
   }
+  // 提前同步本帧洞口可见性，使后继各区域系统立即知晓显隐、避免空转与无效 GPU 上传
+  portalVisibility?.update(camera, Boolean(godFlight?.active || travelerGuide?.cruiseActive));
 
   // 自机角色只在第三人称、且相机没被墙挤到贴脸时出现
-  avatar.update(dt, elapsed, player.state);
   avatar.group.visible = player.state.view === 'third' &&
     player.state.camDist >= world.player.view.third.hideDistance;
+  if (avatar.group.visible || godFlight?.active || situationalRest?.active) {
+    avatar.update(dt, elapsed, player.state);
+  }
 
   // 天时与天气先算：雾、山色、风都要用这一帧的结果
   sky.update(dt, camera);
   mountains.update(dt, sky, camera);
-  twilightWater.update(dt);
+  const extStreamDt = scheduledDt('stream', stream.mesh, dt);
+  if (extStreamDt > 0) {
+    twilightWater.update(dt);
+    stream.update(extStreamDt, elapsed);
+  }
   map.setTimeAppearance(sky.timeId, dt, sky.weatherId);
-  villageScenes.update(dt, elapsed, sky);
-  villageLife.update(dt, elapsed, sky);
+  const vsDt = scheduledDt('villageScenes', villageScenes.group, dt);
+  if (vsDt > 0) villageScenes.update(vsDt, elapsed, sky);
+  const vlDt = scheduledDt('villageLife', villageLife.group, dt);
+  if (vlDt > 0) villageLife.update(vlDt, elapsed, sky);
   peopleRaining = rainStateForIntensity(sky.rainIntensity, peopleRaining);
   people.setRain(peopleRaining);
-  houseLight.update(dt, sky.timeId);
+  const hlDt = scheduledDt('houseLight', houseLight.mesh, dt);
+  if (hlDt > 0) houseLight.update(hlDt, sky.timeId);
   quiet.update(sky, phenology);
 
-  stream.update(dt, elapsed);
   fish.update(dt, elapsed);
-  boats.update(dt, elapsed);
-  reeds.update(elapsed, sky.wind, phenology?.currentId === 'autumn' ? 1 : 0);
+  const boatsDt = scheduledDt('boats', boats.group, dt);
+  if (boatsDt > 0) boats.update(boatsDt, elapsed);
+  if (stream.mesh.visible !== false) {
+    reeds.update(elapsed, sky.wind, phenology?.currentId === 'autumn' ? 1 : 0);
+  }
   livingContext.timeId = sky.timeId;
   livingContext.rainIntensity = sky.rainIntensity;
   livingContext.playerSpeed = Math.hypot(player.state.vx, player.state.vz);
+  livingContext.playerActive = !player.state.godFlight && !player.state.aboardSkiff;
+  livingContext.playerY = player.state.y;
   fauna.update(dt, elapsed, player.state.x, player.state.z, livingContext);
   people.update(dt, elapsed, player.state.x, player.state.z, livingContext);
   dialogue.update(player.state, dt);
@@ -1914,24 +2411,34 @@ renderer.setAnimationLoop(function () {
   }
   if (!riverSkiff._bound) {
     riverSkiff._bound = true;
-    const wantAutoBoard = (!benchMode && !params.has('at') && !params.has('shot') && !params.has('noskiff')) || params.has('skiff');
+    const resumeWantsLand = Boolean(didResumeSession && pendingResumeSession && !pendingResumeSession.aboardSkiff);
+    const wantAutoBoard = !resumeWantsLand && ((!benchMode && !params.has('at') && !params.has('shot') && !params.has('noskiff')) || params.has('skiff'));
     riverSkiff.bind({
       player, avatar, camera, mysteries, sound, blockers: colliders, hintEl,
       doc: document, win: window, autoBoard: wantAutoBoard
     });
+    if (settings) riverSkiff.setMotionReduced?.(settings.get().reducedMotion);
     sky.registerMaterials(riverSkiff.group);
     sky.registerMaterials(qinHanCompletion.group);
   }
   const r6Dt = dt;
+  livingContext.houseInteriors = houseInteriors;
+  livingContext.snowIntensity = sky.snowIntensity || 0;
   if ((sky.snowIntensity || 0) > 0.05) {
     peopleRaining = rainStateForIntensity(Math.max(sky.rainIntensity, (sky.snowIntensity || 0) * 0.88), peopleRaining);
     people.setRain(peopleRaining);
   }
-  pondLife.update(r6Dt, elapsed, sky);
-  village._pondTwilightWater?.update(r6Dt);
-  waterworks.update(r6Dt, elapsed, sky);
-  leisureGrove.update(r6Dt, elapsed, sky);
-  communityLife.update(r6Dt, elapsed, sky, player.state);
+  const plDt = scheduledDt('pondLife', pondLife.group, r6Dt);
+  if (plDt > 0) {
+    pondLife.update(plDt, elapsed, sky);
+    village._pondTwilightWater?.update(plDt);
+  }
+  const wwDt = scheduledDt('waterworks', waterworks.group, r6Dt);
+  if (wwDt > 0) waterworks.update(wwDt, elapsed, sky);
+  const lgDt = scheduledDt('leisureGrove', leisureGrove.group, r6Dt);
+  if (lgDt > 0) leisureGrove.update(lgDt, elapsed, sky);
+  const clDt = scheduledDt('communityLife', communityLife.group, r6Dt);
+  if (clDt > 0) communityLife.update(clDt, elapsed, sky, player.state);
   caveGleam.update(r6Dt, elapsed, camera.position, sky, handleValleyOpen);
   {
     const ef = caveGleam.getEmergenceEffect?.();
@@ -1943,17 +2450,24 @@ renderer.setAnimationLoop(function () {
     }
   }
   cavePassage.update(camera.position, Boolean(godFlight?.active || travelerGuide?.cruiseActive), Boolean(act3Finale?.caveSealed), r6Dt, sky);
-  hospitalityFeast.update(r6Dt, elapsed, sky, player.state);
+  const hfDt = scheduledDt('hospitalityFeast', hospitalityFeast.group, r6Dt);
+  if (hfDt > 0) hospitalityFeast.update(hfDt, elapsed, sky, player.state);
   smoke.setWeather(sky);
-  qinHanHomestead.update(r6Dt, elapsed, sky, player.state);
-  qinHanCompletion.update(r6Dt, elapsed, sky, player.state);
-  oxPlowing.update(r6Dt, elapsed, sky, player.state);
+  const qhhDt = scheduledDt('qinHanHomestead', qinHanHomestead.group, r6Dt);
+  if (qhhDt > 0) qinHanHomestead.update(qhhDt, elapsed, sky, player.state);
+  if (scheduledDt('qinHanCompletion', qinHanCompletion.group, r6Dt) > 0) {
+    qinHanCompletion.update(r6Dt, elapsed, sky, player.state);
+  }
+  const oxDt = scheduledDt('oxPlowing', oxPlowing.group, r6Dt);
+  if (oxDt > 0) oxPlowing.update(oxDt, elapsed, sky, player.state);
   rainWater.update(r6Dt, elapsed, sky, camera);
-  neighborTheaters.update(r6Dt, elapsed, sky, player.state);
+  const ntDt = scheduledDt('neighborTheaters', neighborTheaters.group, r6Dt);
+  if (ntDt > 0) neighborTheaters.update(ntDt, elapsed, sky, player.state);
   syncRound6LivingObstacles();
   tactileProps.update(r6Dt);
   ensureRound6Runtime();
-  seasonalCycle?.update(r6Dt, elapsed, sky, player.state);
+  const scDt = scheduledDt('seasonalCycle', seasonalCycle?.group, r6Dt);
+  if (scDt > 0) seasonalCycle?.update(scDt, elapsed, sky, player.state);
   phenology?.update(r6Dt, elapsed, sky);
   if (phenology && map.setPhenology) map.setPhenology(phenology.currentId);
   floraWind?.update(r6Dt, elapsed);
@@ -1976,13 +2490,28 @@ renderer.setAnimationLoop(function () {
   footstepFx.update(r6Dt, elapsed, player.state, sky, footstepFxOpts);
   sound.setQuietFocus?.(Boolean(quiet.active || situationalRest?.active));
   worldClock?.update(r6Dt);
+  const sfDt = scheduledDt('solarFestivals', solarFestivals?.group, r6Dt);
+  if (sfDt > 0) solarFestivals?.update(sfDt, elapsed, sky);
+  const saDt = scheduledDt('seasonalActivities', seasonalActivities?.group, r6Dt);
+  if (saDt > 0) seasonalActivities?.update(saDt);
+  if (midgroundEnclosure) {
+    midgroundEnclosure.setPhenology(phenology?.currentId || 'spring');
+    const mgDt = scheduledDt('midgroundEnclosure', midgroundEnclosure.group, r6Dt);
+    if (mgDt > 0) midgroundEnclosure.update(mgDt, sky);
+  }
   nightMeteors.update(r6Dt, sky, camera);
-  easterEggs.update(r6Dt, elapsed, sky, player.state);
-  valleyBorderlands.update(r6Dt, elapsed, sky, player.state);
+  const eeDt = scheduledDt('easterEggs', easterEggs.group, r6Dt);
+  if (eeDt > 0) easterEggs.update(eeDt, elapsed, sky, player.state);
+  const vbDt = scheduledDt('valleyBorderlands', valleyBorderlands.group, r6Dt);
+  if (vbDt > 0) valleyBorderlands.update(vbDt, elapsed, sky, player.state);
   outerWilds.update(r6Dt, elapsed, sky, player.state);
-  deepHollows.update(r6Dt, elapsed, sky, player.state);
-  wildsEasterEggs.update(r6Dt, elapsed, sky, player.state);
+  const dhDt = scheduledDt('deepHollows', deepHollows.group, r6Dt);
+  if (dhDt > 0) deepHollows.update(dhDt, elapsed, sky, player.state);
+  const weeDt = scheduledDt('wildsEasterEggs', wildsEasterEggs.group, r6Dt);
+  if (weeDt > 0) wildsEasterEggs.update(weeDt, elapsed, sky, player.state);
   wulingOutskirts.update(r6Dt, elapsed, sky, player.state);
+  const hiDt = scheduledDt('houseInteriors', houseInteriors.group, r6Dt);
+  if (hiDt > 0) houseInteriors.update(hiDt, elapsed, sky, player.state);
   riverSkiff.update(r6Dt, elapsed, sky, player.state, camera, freeCam || godFlight?.active || travelerGuide?.cruiseActive);
   situationalRest?.update(r6Dt, elapsed, sky, player.state, camera);
   if (situationalRest?.active && player.state.view === 'third') avatar.group.visible = true;
@@ -1992,13 +2521,14 @@ renderer.setAnimationLoop(function () {
   if (travelerGuide?.cruiseActive) avatar.group.visible = false;
   touchControls?.update?.(r6Dt);
   sky.syncCamera?.(camera);
-  seasonalGathering.update(r6Dt, elapsed, sky, player.state, camera);
+  const sgDt = scheduledDt('seasonalGathering', seasonalGathering.group, r6Dt);
+  if (sgDt > 0) seasonalGathering.update(sgDt, elapsed, sky, player.state, camera);
   act3Finale.update(r6Dt, elapsed, sky, player.state, camera);
   questSystem?.update(r6Dt, elapsed);
   sound.setLostMood?.(Boolean(act3Finale?.isLost));
   if (rawHinterlandPaths) rawHinterlandPaths.visible = false;
-  portalVisibility?.update(camera, Boolean(godFlight?.active || travelerGuide?.cruiseActive));
-  interiorCommunityRig.flush(camera, scene.fog?.far ? scene.fog.far + 6 : 326);
+  const portalState = portalVisibility?.update(camera, Boolean(godFlight?.active || travelerGuide?.cruiseActive));
+  interiorCommunityRig.flush(camera, scene.fog?.far ? scene.fog.far + 6 : 326, portalState?.tunnelWedge || null);
   inkAtmosphere.update(r6Dt, elapsed, sky, player.state, camera);
   architecturalCraft?.update(r6Dt, elapsed, sky, phenology, camera);
   poeticWayfinder?.update(r6Dt, elapsed, sky, player.state, camera);
@@ -2020,9 +2550,27 @@ renderer.setAnimationLoop(function () {
   syncWorldPayload.sprinting = Boolean(player.state.sprinting || Math.hypot(player.state.vx || 0, player.state.vz || 0) > 5.6);
   syncWorldPayload.aboardSkiff = Boolean(player.state.aboardSkiff);
   syncWorldPayload.nightFeast = qinHanCompletion.getNightFeastState();
+  syncWorldPayload.indoorHearth = houseInteriors.getActiveIndoorHearth(player.state);
   sound.syncWorld(r6Dt, syncWorldPayload);
+  if (onboardingHints) {
+    onboardingCtx.curtainOpen = openingCurtain.isOpen();
+    onboardingCtx.aboardSkiff = Boolean(player.state.aboardSkiff);
+    onboardingCtx.seated = Boolean(situationalRest?.active || player.state.seated);
+    if (!cachedDiscLblEl || !cachedDiscLblEl.isConnected) cachedDiscLblEl = document.getElementById('discovery-label');
+    onboardingCtx.hasDiscoveryLabel = Boolean(cachedDiscLblEl && !cachedDiscLblEl.hidden);
+    if (!cachedPromptEl || !cachedPromptEl.isConnected) cachedPromptEl = document.getElementById('prompt');
+    onboardingCtx.nearTalker = Boolean(cachedPromptEl && cachedPromptEl.classList?.contains?.('show') && !player.state.aboardSkiff);
+    onboardingCtx.inValley = player.state.z < -42;
+    onboardingCtx.isNight = sky.timeId === 'night';
+    if (!cachedQuietNoticeEl || !cachedQuietNoticeEl.isConnected) cachedQuietNoticeEl = document.getElementById('quiet-notice');
+    onboardingCtx.nearQuietSpot = Boolean(cachedQuietNoticeEl?.classList?.contains?.('show'));
+    onboardingHints.update(r6Dt, onboardingCtx);
+  }
+  sessionResume?.update?.(r6Dt);
+  seasonTransition?.update?.(r6Dt, camera);
 // Round 6: updates end
-  smoke.update(dt, elapsed);
+  const smokeDt = scheduledDt('smoke', smoke.points, dt);
+  if (smokeDt > 0) smoke.update(smokeDt, elapsed);
   petals.update(dt, elapsed, camera.position.x, camera.position.y, camera.position.z, sky.windX, sky.windZ);
   mountains.position.set(camera.position.x, 0, camera.position.z);
   map.update(dt);
@@ -2042,7 +2590,11 @@ renderer.setAnimationLoop(function () {
   }
   contactShadows.update(dt, elapsed, camera, sky);
   staticVisibility.render(renderer, camera);
+  if (seasonTransition?.active) seasonTransition.renderOverlay(renderer, camera);
   if (warmedFrames < 4) warmedFrames++;
+  } finally {
+    endFrameUiCache();
+  }
 
   if (benchMode && !benchDone) {
     if (benchWarm < 60) {
@@ -2180,7 +2732,12 @@ window.__APP__ = {
   wulingOutskirts: wulingOutskirts,
   footstepFx: footstepFx,
   get phenology() { return phenology; },
+  get seasonTransition() { return seasonTransition; },
   get seasonalCycle() { return seasonalCycle; },
+  kinMemory: kinMemory,
+  get solarFestivals() { return solarFestivals; },
+  get seasonalActivities() { return seasonalActivities; },
+  get midgroundEnclosure() { return midgroundEnclosure; },
   get villagerDialogue() { return villagerDialogue; },
   get worldClock() { return worldClock; },
   get godFlight() { return godFlight; },
@@ -2194,6 +2751,9 @@ window.__APP__ = {
   get travelerGuide() { return travelerGuide; },
   get touchControls() { return touchControls; },
   get questSystem() { return questSystem; },
+  get settings() { return settings; },
+  get sessionResume() { return sessionResume; },
+  get onboardingHints() { return onboardingHints; },
   get shadersPrewarmed() { return shadersPrewarmed; },
 // Round 6: debug end
   discovery: discovery,
@@ -2210,6 +2770,7 @@ window.__APP__ = {
   interaction: interaction,
   sound: sound,
   map: map,
+  mapTeleport: mapTeleport,
   sky: sky,
   weather: weather,
   quiet: quiet,

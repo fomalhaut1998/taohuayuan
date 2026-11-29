@@ -65,6 +65,45 @@ const SEAL_PALETTE = {
   petalMuted: '#C57B84',
 };
 
+const ACT3_SEASON_VARIANTS = Object.freeze({
+  spring: {
+    petalHex: 0xd99297,
+    mistHex: 0xdde5e0,
+    rockLightHex: 0xaab0a3,
+    rockMidHex: 0x899084,
+    loneCupNote: '清溪自雾锁岩隙潺潺流出，唯余一只朱黑漆耳杯载着两片落桃随波远去。',
+    transitionPlain: '既出桃花源，乃诣太守陈说始末。\n太守即刻遣人循向所志溯流复寻。',
+    dreamPlain: '孤舟系岸，烟岚徐开，循旧梦重返桃源四时闲居。'
+  },
+  summer: {
+    petalHex: 0x84ae78,
+    mistHex: 0xd2e4da,
+    rockLightHex: 0x99aa98,
+    rockMidHex: 0x778979,
+    loneCupNote: '碧溪自绿荫锁壁处潺潺流出，唯余一只朱黑漆耳杯载着一瓣残荷随波远去。',
+    transitionPlain: '夏阴蔽日，既出桃花源乃诣太守陈说始末。\n太守遣人循向所志溯绿溪复寻。',
+    dreamPlain: '系舟荷风清阴下，重入夏木千章的桃源旧居。'
+  },
+  autumn: {
+    petalHex: 0xc96c45,
+    mistHex: 0xe3dcd0,
+    rockLightHex: 0xb1a898,
+    rockMidHex: 0x8e8474,
+    loneCupNote: '秋溪自丹崖烟岚间潺潺流出，唯余一只朱黑漆耳杯载着两片红枫随波远去。',
+    transitionPlain: '秋风满溪，既出桃花源乃诣太守陈说始末。\n太守遣人循向所志踏霜叶复寻。',
+    dreamPlain: '孤舟停泊霜枫岸，循梦重入秋粟盈畴的桃源旧居。'
+  },
+  winter: {
+    petalHex: 0xebeef2,
+    mistHex: 0xe5ecf2,
+    rockLightHex: 0xd4dce2,
+    rockMidHex: 0xb3bec7,
+    loneCupNote: '寒溪自雪封石隙潺潺流出，唯余一只朱黑漆耳杯载着薄雪霜华随波远去。',
+    transitionPlain: '朔雪盈溪，既出桃花源乃诣太守陈说始末。\n太守遣人循向所志踏寒雪复寻。',
+    dreamPlain: '系舟寒雪静津畔，循梦重返红灯暖炉的桃源旧居。'
+  }
+});
+
 const STAGE_ORDER = ['idle', 'marking', 'transitioning', 'returning', 'lost', 'epilogue', 'linger'];
 
 function sampleField(field, x, z, fallback = 0) {
@@ -471,6 +510,7 @@ export function createAct3Finale(options = {}) {
     autoMarkDialogueFired: false,
     noteTimer: 0,
     savedWeatherId: null,
+    appliedSeason: 'spring',
     disposed: false,
     refs: {
       doc: null,
@@ -484,8 +524,35 @@ export function createAct3Finale(options = {}) {
       sound: null,
       journal: null,
       camera: null,
+      getPhenology: null,
+      getEarnedSeals: null,
     },
   };
+
+  function resolveSeason() {
+    const id = runtime.refs.getPhenology?.()?.currentId || 'spring';
+    return ACT3_SEASON_VARIANTS[id] ? id : 'spring';
+  }
+
+  function applySeasonalPalette(force = false) {
+    const sid = resolveSeason();
+    if (!force && sid === runtime.appliedSeason) return sid;
+    runtime.appliedSeason = sid;
+    const v = ACT3_SEASON_VARIANTS[sid];
+    const sky = runtime.refs.sky;
+    const tintMat = (mat, hex) => {
+      if (!mat) return;
+      if (sky && typeof sky.setMaterialBaseColor === 'function' && sky.setMaterialBaseColor(mat, new THREE.Color(hex))) {
+        return;
+      }
+      mat.color.setHex(hex);
+    };
+    tintMat(petalMat, v.petalHex);
+    tintMat(rockLightMat, v.rockLightHex);
+    tintMat(rockMidMat, v.rockMidHex);
+    mistMat.color.setHex(v.mistHex);
+    return sid;
+  }
 
   function setSealActive(active) {
     sealBuilt.sealGroup.visible = Boolean(active);
@@ -614,10 +681,11 @@ export function createAct3Finale(options = {}) {
     };
 
     if (openingCurtain?.triggerInkTransition && !destPose) {
+      const sVar = ACT3_SEASON_VARIANTS[resolveSeason()];
       openingCurtain.triggerInkTransition({
         seal: '梦返桃源',
         classic: '系舟芳草岸，一枕武陵春。\n云散石门启，重入画中人。',
-        plain: '孤舟系岸，烟岚徐开，循旧梦重返桃源四时闲居。',
+        plain: sVar.dreamPlain,
         holdMs: 1800,
         onMidpoint: applyUnseal,
         onComplete: () => {
@@ -688,7 +756,9 @@ export function createAct3Finale(options = {}) {
       if (camera) player.syncCamera?.(camera);
     }
     if (sky?.setWeather) {
-      if (!runtime.savedWeatherId) runtime.savedWeatherId = sky.weatherId || 'clear';
+      if (!runtime.savedWeatherId) {
+        runtime.savedWeatherId = (sky.weatherId && sky.weatherId !== 'mist') ? sky.weatherId : 'clear';
+      }
       sky.setWeather('mist');
     }
     caveGleam?.setSuppressed?.(true);
@@ -720,10 +790,11 @@ export function createAct3Finale(options = {}) {
 
     const curtain = runtime.refs.openingCurtain;
     if (curtain?.triggerInkTransition) {
+      const sVar = ACT3_SEASON_VARIANTS[resolveSeason()];
       curtain.triggerInkTransition({
         seal: '太守复寻',
         classic: '既出，得其船，便扶向路，处处志之。\n及郡下，诣太守，说如此。\n太守即遣人随其往，寻向所志——',
-        plain: '既出桃花源，乃诣太守陈说始末。\n太守即刻遣人循向所志溯流复寻。',
+        plain: sVar.transitionPlain,
         holdMs: 2500,
         onMidpoint: () => applyReturnWorldShift(),
         onComplete: () => finishReturnTransition(),
@@ -748,9 +819,14 @@ export function createAct3Finale(options = {}) {
     runtime.stage = 'epilogue';
     runtime.stageTimer = 0;
     runtime.epilogueDelay = 0;
+    applySeasonalPalette(true);
     syncSiteVisuals();
     runtime.refs.dialogue?.trigger?.('act3-no-seeker');
+    const season = resolveSeason();
+    const seals = runtime.refs.getEarnedSeals?.() || [];
     runtime.refs.openingCurtain?.showEpilogue?.({
+      season,
+      seals,
       onLinger: () => enterLinger(),
       onReplay: () => reset({ respawn: true }),
     });
@@ -854,6 +930,54 @@ export function createAct3Finale(options = {}) {
       enterEpilogue();
     } else if (targetStage === 'linger') {
       enterLinger();
+    }
+    return true;
+  }
+
+  function restoreState({ stage = 'idle', placedIds = [], reposition = false, silent = true } = {}) {
+    if (runtime.disposed) return false;
+    const normalized = stage === 'transitioning' ? 'returning' : (STAGE_ORDER.includes(stage) ? stage : 'idle');
+    if (normalized === 'idle') {
+      if (runtime.stage !== 'idle') reset({ respawn: false, resetDialogue: false });
+      return true;
+    }
+    runtime.visitedValleyDeep = true;
+    runtime.experiencedVillageLife = true;
+    runtime.placedIds.clear();
+    const validIds = new Set(markers.map((m) => m.id));
+    if (Array.isArray(placedIds)) {
+      for (const id of placedIds) {
+        if (validIds.has(id)) runtime.placedIds.add(id);
+      }
+    }
+    if (normalized === 'marking') {
+      runtime.refs.openingCurtain?.hideEpilogue?.();
+      runtime.stage = 'marking';
+      runtime.stageTimer = 0;
+      runtime.autoMarkDialogueFired = runtime.placedIds.size > 0;
+      runtime.refs.caveGleam?.reset?.();
+      setSealActive(false);
+      syncSiteVisuals();
+      return true;
+    }
+    if (runtime.placedIds.size < 2) {
+      for (const m of markers.slice(0, 2)) runtime.placedIds.add(m.id);
+    }
+    const effective = (normalized === 'epilogue' || normalized === 'lost') ? 'linger' : normalized;
+    const st = runtime.refs.player?.state;
+    const trappedInside = Boolean(st && Number.isFinite(st.z) && st.z < 4);
+    const shouldReposition = Boolean(reposition || trappedInside);
+    runtime.stage = effective;
+    runtime.stageTimer = 0;
+    runtime.epilogueDelay = 0;
+    applyReturnWorldShift({ reposition: shouldReposition });
+    if (!silent) {
+      showNote(
+        effective === 'linger'
+          ? '烟波留白 · 山口可重观终章，武陵孤舟可系舟一梦重返桃源。'
+          : '循向所志溯流复寻，烟水迷离，试往山口觅津。',
+        4.8
+      );
     }
     return true;
   }
@@ -981,7 +1105,8 @@ export function createAct3Finale(options = {}) {
         runtime.refs.sound?.unlock?.();
         runtime.refs.sound?.waterCup?.(runtime.cupX, runtime.cupZ);
       } catch (_) {}
-      showNote('清溪自雾锁岩隙潺潺流出，唯余一只朱黑漆耳杯载着两片落桃随波远去。', 4.8);
+      const sVar = ACT3_SEASON_VARIANTS[resolveSeason()];
+      showNote(sVar.loneCupNote, 4.8);
       return true;
     }
     if (target.act3Kind === 'dream-return') {
@@ -1013,6 +1138,8 @@ export function createAct3Finale(options = {}) {
       sound: ctx.sound ?? runtime.refs.sound,
       journal: ctx.journal ?? runtime.refs.journal,
       camera: ctx.camera ?? runtime.refs.camera,
+      getPhenology: ctx.getPhenology ?? runtime.refs.getPhenology,
+      getEarnedSeals: ctx.getEarnedSeals ?? runtime.refs.getEarnedSeals,
     });
 
     const m = runtime.refs.mysteries;
@@ -1053,6 +1180,7 @@ export function createAct3Finale(options = {}) {
     if (runtime.disposed) return;
     if (sky && !runtime.refs.sky) runtime.refs.sky = sky;
     if (camera && !runtime.refs.camera) runtime.refs.camera = camera;
+    applySeasonalPalette(false);
 
     if (runtime.noteTimer > 0) {
       runtime.noteTimer = Math.max(0, runtime.noteTimer - dt);
@@ -1168,6 +1296,7 @@ export function createAct3Finale(options = {}) {
   function getState() {
     return {
       stage: runtime.stage,
+      season: runtime.appliedSeason,
       placedCount: runtime.placedIds.size,
       placedIds: Array.from(runtime.placedIds),
       visitedValleyDeep: runtime.visitedValleyDeep,
@@ -1236,11 +1365,13 @@ export function createAct3Finale(options = {}) {
     get caveSealed() { return sealBuilt.sealGroup.visible; },
     get stage() { return runtime.stage; },
     get placedCount() { return runtime.placedIds.size; },
+    get placedIds() { return Array.from(runtime.placedIds); },
     departFerryPos: { x: departSite.x, z: departSite.z },
     getNextUnplacedMarker,
     bind,
     update,
     advanceToStage,
+    restoreState,
     dreamReturnToValley,
     reset,
     getState,

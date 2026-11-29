@@ -160,6 +160,9 @@ export function createMap(cfg, world, src) {
     worldClock: null,
     wulingOutskirts: null,
     wildsEasterEggs: null,
+    questSystem: null,
+    mapTeleport: null,
+    onTeleport: typeof src.onTeleport === 'function' ? src.onTeleport : null,
   };
   let currentPhenologyId = 'spring';
   let lastWinterSealsCount = 0;
@@ -186,6 +189,8 @@ export function createMap(cfg, world, src) {
     hoverQuestMark: null,
     destId: null,
     customDest: null,
+    teleportPick: null,
+    teleportMode: false,
     region: '',
     initialised: false,
     visited: new Set(src.visited || []),
@@ -198,6 +203,42 @@ export function createMap(cfg, world, src) {
     viewCz: (extent.z[0] + extent.z[1]) * 0.5,
     toastTimer: 0,
   };
+
+  function canTeleport() {
+    return Boolean(typeof runtime.onTeleport === 'function' || typeof runtime.mapTeleport?.teleportTo === 'function');
+  }
+
+  function activeTeleportTarget() {
+    if (state.destId && byId.has(state.destId)) {
+      const poi = byId.get(state.destId);
+      return {
+        id: poi.id,
+        name: poi.name,
+        x: poi.x,
+        z: poi.z,
+        badge: poi.badge || null,
+        poem: poi.poem || ''
+      };
+    }
+    if (state.customDest) return { ...state.customDest };
+    if (state.teleportPick) return { ...state.teleportPick };
+    return null;
+  }
+
+  function invokeTeleport(target) {
+    if (!target || !Number.isFinite(target.x) || !Number.isFinite(target.z)) return false;
+    const fn = typeof runtime.onTeleport === 'function'
+      ? runtime.onTeleport
+      : (typeof runtime.mapTeleport?.teleportTo === 'function' ? runtime.mapTeleport.teleportTo : null);
+    if (!fn) return false;
+    return Boolean(fn({
+      id: target.id || null,
+      name: target.name || regionAt(target.x, target.z),
+      x: target.x,
+      z: target.z,
+      yaw: target.yaw
+    }));
+  }
 
   const _pose = { x: 0, z: 0, yaw: 0, flying: false, aboardSkiff: false };
   const visibleScrollMarks = [];
@@ -262,7 +303,16 @@ export function createMap(cfg, world, src) {
     rows.set(poi.id, { li: li, btn: btn, poi: poi });
 
     btn.addEventListener('click', function () {
+      if (state.teleportMode && canTeleport()) {
+        invokeTeleport({ id: poi.id, name: poi.name, x: poi.x, z: poi.z });
+        return;
+      }
       toggleDest(poi.id);
+    });
+    btn.addEventListener('contextmenu', function (e) {
+      if (!canTeleport()) return;
+      e.preventDefault?.();
+      invokeTeleport({ id: poi.id, name: poi.name, x: poi.x, z: poi.z });
     });
     btn.addEventListener('mouseenter', function () {
       setHover(poi.id);
@@ -304,7 +354,15 @@ export function createMap(cfg, world, src) {
     return changed;
   }
 
+  let fogSaveTimer = null;
+  let fogSavePending = false;
+
   function saveFog() {
+    if (fogSaveTimer) {
+      clearTimeout(fogSaveTimer);
+      fogSaveTimer = null;
+    }
+    fogSavePending = false;
     if (typeof localStorage === 'undefined') return;
     try {
       const list = [];
@@ -322,6 +380,29 @@ export function createMap(cfg, world, src) {
     } catch (err) {
       /* 隐私模式存不了，无妨 */
     }
+  }
+
+  function scheduleFogSave() {
+    if (typeof localStorage === 'undefined') return;
+    fogSavePending = true;
+    if (fogSaveTimer) return;
+    fogSaveTimer = setTimeout(function () {
+      fogSaveTimer = null;
+      if (fogSavePending) saveFog();
+    }, 1800);
+  }
+
+  function onMapPageHide() {
+    if (fogSavePending) saveFog();
+  }
+  function onMapVisChange() {
+    if (typeof document !== 'undefined' && document.hidden && fogSavePending) saveFog();
+  }
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('pagehide', onMapPageHide);
+  }
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', onMapVisChange);
   }
 
   function syncVisitedFog(allowStorageRead) {
@@ -531,13 +612,16 @@ export function createMap(cfg, world, src) {
     };
   }
 
-  // ---- 可选真实 DOM 控件：缩放按钮与丹青画卷浮层 ----
+  // ---- 可选真实 DOM 控件：缩放按钮、传送按钮与丹青画卷浮层 ----
   let toolsEl = null;
   let cluesBtn = null;
+  let tpModeBtn = null;
   let locateBtn = null;
   let zoomInBtn = null;
   let zoomOutBtn = null;
   let zoomResetBtn = null;
+  let tpPopEl = null;
+  let sideTpBtn = null;
   let scrollCardEl = null;
   let scrollCardImg = null;
   let scrollCardTitle = null;
@@ -549,6 +633,103 @@ export function createMap(cfg, world, src) {
   function canToggleWildsClues() {
     const eggsTotal = getWildsEggSites().length;
     return isMainWorld && state.valleyUnveiled && !isCaveSealed() && eggsTotal > 0 && state.discoveredWildsEggs.size < eggsTotal;
+  }
+
+  function syncHintUi() {
+    const hintNode = mapEl?.querySelector?.('.map__hint');
+    if (!hintNode) return;
+    if (mapHintDefaultHtml === null) mapHintDefaultHtml = hintNode.innerHTML;
+    const isTouch = Boolean(document.body?.classList?.contains?.('touch-active'));
+    if (canTeleport()) {
+      if (state.teleportMode) {
+        hintNode.textContent = isTouch
+          ? '直传已启 · 轻点地图或地名即刻传送'
+          : '直传已启 · 点地图或地名即刻传送 · 再点「传」退出';
+      } else if (isTouch) {
+        hintNode.textContent = '点选设所往并可传送 · 点「传」直传 · 双指缩放';
+      } else {
+        hintNode.innerHTML = '左键选点 · 右键或「传」一键传送<br />M / Esc 合图';
+      }
+      return;
+    }
+    if (isTouch) {
+      hintNode.textContent = '点地名即往 · 双指缩放 · 轻点空白落闲印';
+    } else if (mapHintDefaultHtml !== null) {
+      hintNode.innerHTML = mapHintDefaultHtml;
+    }
+  }
+
+  function syncTeleportPop(p) {
+    if (!tpPopEl) return;
+    const tgt = activeTeleportTarget();
+    if (!state.open || !canTeleport() || !tgt || activeScrollCardItem || !state.geomW || !state.geomH) {
+      tpPopEl.hidden = true;
+      return;
+    }
+    const proj = p || viewProjection(state.geomW, state.geomH);
+    const tx = tgt.badge ? tgt.x + tgt.badge[0] : tgt.x;
+    const tz = tgt.badge ? tgt.z + tgt.badge[1] : tgt.z;
+    const sx = proj.px(tx, tz);
+    const sy = proj.py(tx, tz);
+    if (sx < 8 || sx > state.geomW - 8 || sy < 8 || sy > state.geomH - 8) {
+      tpPopEl.hidden = true;
+      return;
+    }
+    const padX = state.geomW < 580 ? 50 : 56;
+    const left = clamp(sx, padX, Math.max(padX, state.geomW - padX));
+    let placeBelow = sy < 46;
+    // Avoid overlapping bottom-right map toolbar
+    if (placeBelow && left > state.geomW - 220 && sy > state.geomH - 86) placeBelow = false;
+    const top = placeBelow
+      ? Math.min(state.geomH - 36, sy + 18)
+      : Math.max(12, sy - 18);
+    tpPopEl.hidden = false;
+    tpPopEl.classList?.toggle?.('is-below', placeBelow);
+    if (tpPopEl.style) {
+      tpPopEl.style.left = Math.round(left) + 'px';
+      tpPopEl.style.top = Math.round(top) + 'px';
+    }
+    tpPopEl.setAttribute('aria-label', '传送至 ' + tgt.name);
+  }
+
+  function syncTeleportUi(p) {
+    const enabled = canTeleport();
+    if (tpModeBtn) {
+      tpModeBtn.hidden = !enabled;
+      if (!enabled && state.teleportMode) state.teleportMode = false;
+      tpModeBtn.classList?.toggle?.('is-active', Boolean(state.teleportMode));
+      tpModeBtn.setAttribute('aria-pressed', state.teleportMode ? 'true' : 'false');
+    }
+    if (sheetEl) {
+      sheetEl.classList?.toggle?.('is-tp-mode', Boolean(enabled && state.teleportMode));
+    }
+    const tgt = activeTeleportTarget();
+    if (sideTpBtn) {
+      if (enabled && tgt) {
+        sideTpBtn.hidden = false;
+        sideTpBtn.textContent = '传送至此 · ' + tgt.name;
+        sideTpBtn.setAttribute('aria-label', '传送至 ' + tgt.name);
+      } else {
+        sideTpBtn.hidden = true;
+      }
+    }
+    syncTeleportPop(p);
+  }
+
+  function setTeleportMode(on) {
+    const next = Boolean(on) && canTeleport();
+    if (state.teleportMode === next) {
+      syncTeleportUi();
+      syncHintUi();
+      return state.teleportMode;
+    }
+    state.teleportMode = next;
+    syncTeleportUi();
+    syncHintUi();
+    if (canvasEl?.style) {
+      canvasEl.style.cursor = state.teleportMode ? 'crosshair' : (state.zoom > 1.01 ? 'grab' : 'default');
+    }
+    return state.teleportMode;
   }
 
   function syncToolsUi() {
@@ -566,6 +747,7 @@ export function createMap(cfg, world, src) {
       zoomResetBtn.disabled = state.zoom <= zoomMin + 0.02;
       zoomResetBtn.textContent = state.zoom > 1.02 ? state.zoom.toFixed(1) + '×' : '全卷';
     }
+    syncTeleportUi();
   }
 
   function setShowWildsClues(on) {
@@ -583,6 +765,7 @@ export function createMap(cfg, world, src) {
   function hideScrollCard() {
     activeScrollCardItem = null;
     if (scrollCardEl) scrollCardEl.hidden = true;
+    syncTeleportPop();
   }
 
   function showScrollCard(item) {
@@ -603,6 +786,7 @@ export function createMap(cfg, world, src) {
       scrollCardEnter.hidden = !(Number.isFinite(item.x) && Number.isFinite(item.z));
     }
     scrollCardEl.hidden = false;
+    syncTeleportPop();
   }
 
   function applyZoomAt(nextZoom, mx, my) {
@@ -639,6 +823,14 @@ export function createMap(cfg, world, src) {
     cluesBtn.setAttribute('aria-label', '显隐山野秘踪');
     cluesBtn.setAttribute('title', '显隐山野秘踪线索');
     cluesBtn.setAttribute('aria-pressed', 'false');
+    tpModeBtn = document.createElement('button');
+    tpModeBtn.type = 'button';
+    tpModeBtn.className = 'map__tool-tp';
+    tpModeBtn.textContent = '传';
+    tpModeBtn.setAttribute('aria-label', '点图直传模式');
+    tpModeBtn.setAttribute('title', '点图直传：开启后点击地图任意处或地名即刻传送');
+    tpModeBtn.setAttribute('aria-pressed', 'false');
+    tpModeBtn.hidden = !canTeleport();
     locateBtn = document.createElement('button');
     locateBtn.type = 'button';
     locateBtn.className = 'map__tool-locate';
@@ -658,6 +850,7 @@ export function createMap(cfg, world, src) {
     zoomInBtn.textContent = '＋';
     zoomInBtn.setAttribute('aria-label', '放大舆图');
     toolsEl.appendChild(cluesBtn);
+    toolsEl.appendChild(tpModeBtn);
     toolsEl.appendChild(locateBtn);
     toolsEl.appendChild(zoomOutBtn);
     toolsEl.appendChild(zoomResetBtn);
@@ -666,6 +859,9 @@ export function createMap(cfg, world, src) {
 
     cluesBtn.addEventListener('click', function () {
       setShowWildsClues(!state.showWildsClues);
+    });
+    tpModeBtn.addEventListener('click', function () {
+      setTeleportMode(!state.teleportMode);
     });
     locateBtn.addEventListener('click', function () {
       const st = resolvePose();
@@ -685,6 +881,35 @@ export function createMap(cfg, world, src) {
     zoomResetBtn.addEventListener('click', function () {
       applyZoomAt(1, state.geomW * 0.5, state.geomH * 0.5);
     });
+
+    tpPopEl = document.createElement('button');
+    tpPopEl.type = 'button';
+    tpPopEl.className = 'map__tp-pop';
+    tpPopEl.textContent = '传送至此';
+    tpPopEl.hidden = true;
+    tpPopEl.addEventListener('mousedown', function (e) { e.stopPropagation?.(); });
+    tpPopEl.addEventListener('touchstart', function (e) { e.stopPropagation?.(); }, { passive: true });
+    tpPopEl.addEventListener('click', function (e) {
+      e.stopPropagation?.();
+      const tgt = activeTeleportTarget();
+      if (tgt) invokeTeleport(tgt);
+    });
+    sheetEl.appendChild(tpPopEl);
+
+    const noteHost = noteDistEl?.parentNode || mapEl?.querySelector?.('.map__note') || null;
+    if (noteHost && typeof noteHost.appendChild === 'function') {
+      sideTpBtn = document.createElement('button');
+      sideTpBtn.type = 'button';
+      sideTpBtn.className = 'map__tp-btn';
+      sideTpBtn.textContent = '传送至此';
+      sideTpBtn.hidden = true;
+      sideTpBtn.addEventListener('click', function (e) {
+        e.stopPropagation?.();
+        const tgt = activeTeleportTarget();
+        if (tgt) invokeTeleport(tgt);
+      });
+      noteHost.appendChild(sideTpBtn);
+    }
 
     scrollCardEl = document.createElement('div');
     scrollCardEl.className = 'map__scroll-card';
@@ -1327,10 +1552,22 @@ export function createMap(cfg, world, src) {
   }
 
   function drawCustomDest(p, now) {
-    const cd = state.customDest;
-    if (!cd) return;
-    const sx = p.px(cd.x, cd.z);
-    const sy = p.py(cd.x, cd.z);
+    let pin = state.customDest;
+    let glyph = '往';
+    if (!pin && state.teleportPick) {
+      pin = state.teleportPick;
+      glyph = '传';
+    } else if (!pin && state.destId && byId.has(state.destId)) {
+      const poi = byId.get(state.destId);
+      const hiddenByFog = poi.z < valleySplitZ && ((!state.valleyUnveiled && !state.visited.has(poi.id)) || isCaveSealed());
+      if (hiddenByFog) {
+        pin = poi;
+        glyph = '传';
+      }
+    }
+    if (!pin) return;
+    const sx = p.px(pin.x, pin.z);
+    const sy = p.py(pin.x, pin.z);
     const pulse = 0.5 + 0.5 * Math.sin((now || 0) * 0.004);
     ctx.save();
     ctx.beginPath();
@@ -1347,7 +1584,7 @@ export function createMap(cfg, world, src) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = pal.seal;
-    ctx.fillText('往', sx, sy + 0.5);
+    ctx.fillText(glyph, sx, sy + 0.5);
     ctx.restore();
   }
 
@@ -1362,7 +1599,7 @@ export function createMap(cfg, world, src) {
     if (compact) {
       placed.push([p.w - 48, 4, p.w - 4, 50]);
       placed.push([6, p.h - 40, 40, p.h - 6]);
-      placed.push([p.w - 172, p.h - 38, p.w, p.h]);
+      placed.push([p.w - (canTeleport() ? 196 : 172), p.h - 38, p.w, p.h]);
       if (!state.valleyUnveiled || state.zoom >= 1.35) {
         placed.push([10, 10, 96, 30]);
       }
@@ -1375,7 +1612,7 @@ export function createMap(cfg, world, src) {
     } else {
       placed.push([p.w - 64, 10, p.w - 8, 68]);
       placed.push([12, p.h - 54, 52, p.h - 14]);
-      placed.push([p.w - 190, p.h - 44, p.w, p.h]);
+      placed.push([p.w - (canTeleport() ? 218 : 190), p.h - 44, p.w, p.h]);
       placed.push([18, 18, 120, 42]);
     }
 
@@ -1705,6 +1942,7 @@ export function createMap(cfg, world, src) {
     drawCustomDest(p, now);
     drawPlayer(p, now);
     drawFrame(W, H);
+    syncTeleportPop(p);
   }
 
   // ---- 小图 ----
@@ -2149,6 +2387,7 @@ export function createMap(cfg, world, src) {
     if (state.hoverId) poi = byId.get(state.hoverId) || null;
     if (!poi && state.destId) poi = byId.get(state.destId) || null;
     if (!poi && state.customDest) poi = state.customDest;
+    if (!poi && state.teleportPick) poi = state.teleportPick;
     if (!poi) poi = nearestPoi();
     if (!poi) return;
     noteNameEl.textContent = poi.name;
@@ -2162,7 +2401,13 @@ export function createMap(cfg, world, src) {
       Math.round(dist / cfg.units.stepMeters / cfg.units.stepRound) * cfg.units.stepRound
     );
     const near = dist < cfg.units.stepMeters * cfg.units.stepRound * 0.5;
-    if (noteDistEl) noteDistEl.textContent = near ? '此地' : bearingOf(dx, dz) + ' · 约 ' + hanzi(steps) + ' 步';
+    if (noteDistEl) {
+      if (state.teleportPick && poi === state.teleportPick && isCaveSealed()) {
+        noteDistEl.textContent = '山岚复锁 · 可点「传送至此」重返';
+      } else {
+        noteDistEl.textContent = near ? '此地' : bearingOf(dx, dz) + ' · 约 ' + hanzi(steps) + ' 步';
+      }
+    }
   }
 
   function setHover(id) {
@@ -2192,13 +2437,14 @@ export function createMap(cfg, world, src) {
 
   function syncDestUi() {
     rows.forEach(function (row, key) {
-      row.li.classList.toggle('is-dest', key === state.destId);
+      row.li.classList.toggle('is-dest', key === state.destId || (state.teleportPick && key === state.teleportPick.id));
     });
     if (destEl) {
       destEl.textContent = state.destId
         ? byId.get(state.destId).name
-        : (state.customDest ? state.customDest.name : '未定');
+        : (state.customDest ? state.customDest.name : (state.teleportPick ? state.teleportPick.name : '未定'));
     }
+    syncTeleportUi();
   }
 
   function toggleDest(id) {
@@ -2206,6 +2452,22 @@ export function createMap(cfg, world, src) {
     if (nextId && isCaveSealed()) {
       const targetPoi = byId.get(nextId);
       if (targetPoi && targetPoi.z < valleySplitZ) {
+        state.destId = null;
+        state.customDest = null;
+        if (canTeleport()) {
+          state.teleportPick = (state.teleportPick && state.teleportPick.id === targetPoi.id)
+            ? null
+            : { id: targetPoi.id, name: targetPoi.name, x: targetPoi.x, z: targetPoi.z, poem: targetPoi.poem || '' };
+          if (state.teleportPick && state.open && state.zoom > 1.05) {
+            state.viewCx = targetPoi.x;
+            state.viewCz = targetPoi.z;
+            clampViewCenter();
+          }
+          syncDestUi();
+          updateNote();
+          if (state.open) drawMap(performance.now());
+          return;
+        }
         state.sealedNotice = true;
         updateNote();
         if (state.open) drawMap(performance.now());
@@ -2214,6 +2476,7 @@ export function createMap(cfg, world, src) {
     }
     state.destId = nextId;
     state.customDest = null;
+    state.teleportPick = null;
     if (nextId && state.open && state.zoom > 1.05) {
       const targetPoi = byId.get(nextId);
       if (targetPoi) {
@@ -2231,19 +2494,36 @@ export function createMap(cfg, world, src) {
 
   function setCustomDest(wx, wz, meta = null) {
     if (isCaveSealed() && wz < valleySplitZ) {
+      state.destId = null;
+      state.customDest = null;
+      if (canTeleport()) {
+        state.teleportPick = {
+          id: meta?.id || 'teleport-pin',
+          name: meta?.name || (regionAt(wx, wz) + ' · 选点'),
+          x: Math.round(wx * 10) / 10,
+          z: Math.round(wz * 10) / 10,
+          poem: meta?.poem || '山岚复锁，亦可缩地重返',
+        };
+        syncDestUi();
+        updateNote();
+        if (state.open) drawMap(performance.now());
+        return;
+      }
       state.sealedNotice = true;
       updateNote();
       if (state.open) drawMap(performance.now());
       return;
     }
-    if (!state.valleyUnveiled && wz < valleySplitZ && !meta?.allowBeforeUnveil) return;
+    if (!state.valleyUnveiled && wz < valleySplitZ && !meta?.allowBeforeUnveil && !canTeleport()) return;
     state.destId = null;
+    state.teleportPick = null;
+    const underVeil = !state.valleyUnveiled && wz < valleySplitZ;
     state.customDest = {
       id: meta?.id || 'custom-pin',
-      name: meta?.name || (regionAt(wx, wz) + ' · 闲印'),
+      name: meta?.name || (regionAt(wx, wz) + (underVeil ? ' · 选点' : ' · 闲印')),
       x: Math.round(wx * 10) / 10,
       z: Math.round(wz * 10) / 10,
-      poem: meta?.poem || '信步寻幽，随印所往',
+      poem: meta?.poem || (underVeil ? '云深处亦可缩地直往' : '信步寻幽，随印所往'),
     };
     syncDestUi();
     updateNote();
@@ -2253,8 +2533,9 @@ export function createMap(cfg, world, src) {
   }
 
   function clearCustomDest() {
-    if (!state.customDest) return;
+    if (!state.customDest && !state.teleportPick) return;
     state.customDest = null;
+    state.teleportPick = null;
     syncDestUi();
     updateNote();
     state.miniDirty = true;
@@ -2303,14 +2584,9 @@ export function createMap(cfg, world, src) {
     state.prev = 0;
     state.lastDraw = 0;
     drawMap(performance.now());
-    const hintNode = mapEl?.querySelector?.('.map__hint');
-    if (hintNode) {
-      if (mapHintDefaultHtml === null) mapHintDefaultHtml = hintNode.innerHTML;
-      if (document.body?.classList?.contains?.('touch-active')) {
-        hintNode.textContent = '点地名即往 · 双指缩放 · 轻点空白落闲印';
-      } else if (mapHintDefaultHtml !== null) {
-        hintNode.innerHTML = mapHintDefaultHtml;
-      }
+    syncHintUi();
+    if (canvasEl?.style && state.teleportMode && canTeleport()) {
+      canvasEl.style.cursor = 'crosshair';
     }
     loop();
   }
@@ -2323,6 +2599,8 @@ export function createMap(cfg, world, src) {
     pinchActive = false;
     state.hoverScroll = null;
     state.hoverWinterSeal = null;
+    state.teleportPick = null;
+    if (tpPopEl) tpPopEl.hidden = true;
     hideScrollCard();
     player.clearInput();
     if (state.raf) {
@@ -2475,7 +2753,7 @@ export function createMap(cfg, world, src) {
   }
 
   function hitCustomAt(mx, my, p) {
-    const cd = state.customDest;
+    const cd = state.customDest || state.teleportPick;
     if (!cd) return false;
     const hitR = lastInputCoarse ? 22 : 14;
     const dx = mx - p.px(cd.x, cd.z);
@@ -2518,7 +2796,11 @@ export function createMap(cfg, world, src) {
   function onCanvasUp() {
     if (!dragActive) return;
     dragActive = false;
-    if (canvasEl) canvasEl.style.cursor = state.zoom > 1.01 ? 'grab' : 'default';
+    if (canvasEl) {
+      canvasEl.style.cursor = (state.teleportMode && canTeleport())
+        ? 'crosshair'
+        : (state.zoom > 1.01 ? 'grab' : 'default');
+    }
   }
 
   function onCanvasMove(e) {
@@ -2567,9 +2849,37 @@ export function createMap(cfg, world, src) {
       }
     }
     const customHit = !poi && !scrollItem && !winterSeal && !wildsEgg && !questMark && hitCustomAt(pt.mx, pt.my, p);
-    canvasEl.style.cursor = (poi || scrollItem || winterSeal || wildsEgg || questMark || customHit)
-      ? 'pointer'
-      : (state.zoom > 1.01 ? 'grab' : 'default');
+    canvasEl.style.cursor = (state.teleportMode && canTeleport())
+      ? 'crosshair'
+      : ((poi || scrollItem || winterSeal || wildsEgg || questMark || customHit)
+        ? 'pointer'
+        : (state.zoom > 1.01 ? 'grab' : 'default'));
+  }
+
+  function resolveCanvasTargetAt(mx, my, p) {
+    const poi = hitPoiAt(mx, my, p);
+    if (poi) return { kind: 'poi', target: { id: poi.id, name: poi.name, x: poi.x, z: poi.z }, raw: poi };
+    const winterSeal = hitWinterSealAt(mx, my);
+    if (winterSeal) return { kind: 'winterSeal', target: { id: winterSeal.id, name: winterSeal.label, x: winterSeal.x, z: winterSeal.z }, raw: winterSeal };
+    const wildsEgg = hitWildsEggAt(mx, my);
+    if (wildsEgg) return { kind: 'wildsEgg', target: { id: wildsEgg.id, name: wildsEgg.discovered ? wildsEgg.name : '山野秘踪', x: wildsEgg.x, z: wildsEgg.z }, raw: wildsEgg };
+    const questMark = hitQuestMarkAt(mx, my);
+    if (questMark) return { kind: 'questMark', target: { id: questMark.id, name: questMark.title, x: questMark.x, z: questMark.z }, raw: questMark };
+    const wp = unprojectScreen(p, mx, my);
+    if (wp.x >= extent.x[0] && wp.x <= extent.x[1] && wp.z >= extent.z[0] && wp.z <= extent.z[1]) {
+      return { kind: 'point', target: { id: 'map-point', name: regionAt(wp.x, wp.z), x: wp.x, z: wp.z }, raw: wp };
+    }
+    return null;
+  }
+
+  function onCanvasContextMenu(e) {
+    if (!state.open || !state.base || !canTeleport()) return;
+    e.preventDefault?.();
+    const pt = canvasPoint(e);
+    if (!pt) return;
+    const p = viewProjection(state.geomW, state.geomH);
+    const hit = resolveCanvasTargetAt(pt.mx, pt.my, p);
+    if (hit?.target) invokeTeleport(hit.target);
   }
 
   function onCanvasClick(e) {
@@ -2582,15 +2892,20 @@ export function createMap(cfg, world, src) {
     if (!pt || !state.base) return;
     const p = viewProjection(state.geomW, state.geomH);
     const poi = hitPoiAt(pt.mx, pt.my, p);
-    if (poi) {
-      toggleDest(poi.id);
-      return;
-    }
-    const scrollItem = hitScrollAt(pt.mx, pt.my);
+    const scrollItem = poi ? null : hitScrollAt(pt.mx, pt.my);
     if (scrollItem) {
       showScrollCard(scrollItem);
       state.hoverScroll = scrollItem;
       updateNote();
+      return;
+    }
+    if (state.teleportMode && canTeleport()) {
+      const hit = resolveCanvasTargetAt(pt.mx, pt.my, p);
+      if (hit?.target) invokeTeleport(hit.target);
+      return;
+    }
+    if (poi) {
+      toggleDest(poi.id);
       return;
     }
     const winterSeal = hitWinterSealAt(pt.mx, pt.my);
@@ -2847,6 +3162,7 @@ export function createMap(cfg, world, src) {
   if (mapEl) mapEl.addEventListener('click', onScrimClick);
   canvasEl.addEventListener('mousemove', onCanvasMove);
   canvasEl.addEventListener('click', onCanvasClick);
+  canvasEl.addEventListener('contextmenu', onCanvasContextMenu);
   canvasEl.addEventListener('mouseleave', onCanvasLeave);
   canvasEl.addEventListener('mousedown', onCanvasDown);
   canvasEl.addEventListener('mouseup', onCanvasUp);
@@ -2858,6 +3174,43 @@ export function createMap(cfg, world, src) {
   canvasEl.addEventListener('touchcancel', onCanvasTouchEnd, { passive: false });
 
   state.miniDirty = true;
+
+  function onTeleported(info = {}) {
+    const tx = Number(info.x);
+    const tz = Number(info.z);
+    if (!Number.isFinite(tx) || !Number.isFinite(tz)) return;
+    let fogChanged = false;
+    if (tz < valleySplitZ && !state.valleyUnveiled) {
+      state.valleyUnveiled = true;
+      fogChanged = true;
+    }
+    if (markExplored(tx, tz, revealRadius)) fogChanged = true;
+    if (fogChanged) saveFog();
+
+    state.teleportPick = null;
+    if (state.destId) {
+      const dp = byId.get(state.destId);
+      if (info.targetId === state.destId || (dp && Math.hypot(tx - dp.x, tz - dp.z) <= 18)) {
+        state.destId = null;
+      }
+    }
+    if (state.customDest) {
+      const cd = state.customDest;
+      if (info.targetId === cd.id || Math.hypot(tx - cd.x, tz - cd.z) <= 18) {
+        state.customDest = null;
+      }
+    }
+    updateRegion(tx, tz);
+    syncDestUi();
+    syncToolsUi();
+    updateNote();
+    state.miniDirty = true;
+    drawMini();
+    const label = typeof info.name === 'string' && info.name.trim()
+      ? info.name.trim().replace(/\s*·\s*(闲印|选点)$/, '')
+      : state.region;
+    showToast(label || state.region, false, '移步至');
+  }
 
   return {
     bindRuntime: function (refs) {
@@ -2871,6 +3224,8 @@ export function createMap(cfg, world, src) {
       if (refs.worldClock) runtime.worldClock = refs.worldClock;
       if (refs.wulingOutskirts) runtime.wulingOutskirts = refs.wulingOutskirts;
       if (refs.questSystem) runtime.questSystem = refs.questSystem;
+      if (refs.mapTeleport) runtime.mapTeleport = refs.mapTeleport;
+      if (typeof refs.onTeleport === 'function') runtime.onTeleport = refs.onTeleport;
       if (refs.wildsEasterEggs) {
         runtime.wildsEasterEggs = refs.wildsEasterEggs;
         if (state.discoveredWildsEggs.size > 0) {
@@ -2878,8 +3233,22 @@ export function createMap(cfg, world, src) {
         }
       }
       syncTimeUi();
+      syncToolsUi();
+      if (state.open) syncHintUi();
       state.miniDirty = true;
     },
+    regionAt: regionAt,
+    setTeleportMode: setTeleportMode,
+    teleportTo: function (x, z, meta = null) {
+      return invokeTeleport({
+        id: meta?.id || 'map-point',
+        name: meta?.name || regionAt(x, z),
+        x: x,
+        z: z,
+        yaw: meta?.yaw
+      });
+    },
+    onTeleported: onTeleported,
     markWildsEggDiscovered: markWildsEggDiscovered,
     setShowWildsClues: setShowWildsClues,
     setPhenology: function (phenologyId) {
@@ -2982,7 +3351,8 @@ export function createMap(cfg, world, src) {
           }
           state.miniDirty = true;
         }
-        if (fogChanged || found) saveFog();
+        if (found) saveFog();
+        else if (fogChanged) scheduleFogSave();
       }
       if (state.valleyUnveiled !== prevValleyUnveiled) {
         syncToolsUi();
@@ -2994,9 +3364,16 @@ export function createMap(cfg, world, src) {
       }
       state.miniTimer -= dt;
       if (state.miniTimer <= 0) {
+        const moved = Math.abs(st.x - state._lastMiniX) > 0.04 || Math.abs(st.z - state._lastMiniZ) > 0.04 || Math.abs((st.yaw || 0) - state._lastMiniYaw) > 0.01;
+        const needMini = state.miniDirty || moved || state._lastMiniX === undefined;
         state.miniTimer = state.miniDirty ? 0.085 : 0.14;
         state.miniDirty = false;
-        drawMini();
+        if (needMini) {
+          state._lastMiniX = st.x;
+          state._lastMiniZ = st.z;
+          state._lastMiniYaw = st.yaw || 0;
+          drawMini();
+        }
       }
     },
     clearVisited: function () {
@@ -3075,6 +3452,8 @@ export function createMap(cfg, world, src) {
         wildsEggMarks: lastWildsEggMarksCount,
         showWildsClues: state.showWildsClues,
         questMarks: lastQuestMarksCount,
+        teleportEnabled: canTeleport(),
+        teleportMode: state.teleportMode,
         appearance: {
           ...appearance.getStats(),
           cacheRasters: state.base ? state.base.rasters.size : 0,
@@ -3086,6 +3465,14 @@ export function createMap(cfg, world, src) {
       };
     },
     dispose: function () {
+      if (fogSavePending) saveFog();
+      if (fogSaveTimer) { clearTimeout(fogSaveTimer); fogSaveTimer = null; }
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('pagehide', onMapPageHide);
+      }
+      if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+        document.removeEventListener('visibilitychange', onMapVisChange);
+      }
       releaseBase();
       if (state.raf) cancelAnimationFrame(state.raf);
       if (state.toastTimer) clearTimeout(state.toastTimer);
@@ -3096,6 +3483,7 @@ export function createMap(cfg, world, src) {
       if (mapEl) mapEl.removeEventListener('click', onScrimClick);
       canvasEl.removeEventListener('mousemove', onCanvasMove);
       canvasEl.removeEventListener('click', onCanvasClick);
+      canvasEl.removeEventListener('contextmenu', onCanvasContextMenu);
       canvasEl.removeEventListener('mouseleave', onCanvasLeave);
       canvasEl.removeEventListener('mousedown', onCanvasDown);
       canvasEl.removeEventListener('mouseup', onCanvasUp);
@@ -3107,6 +3495,8 @@ export function createMap(cfg, world, src) {
       canvasEl.removeEventListener('touchcancel', onCanvasTouchEnd);
       if (scrollCardClose) scrollCardClose.removeEventListener('click', hideScrollCard);
       toolsEl?.remove?.();
+      tpPopEl?.remove?.();
+      sideTpBtn?.remove?.();
       scrollCardEl?.remove?.();
       document.body?.classList?.remove('map-open');
     },

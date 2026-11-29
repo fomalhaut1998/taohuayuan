@@ -405,6 +405,23 @@ mockEl('epilogue-replay').dispatch('click');
 assert.equal(act3.getState().stage, 'idle');
 assert.equal(Math.round(player.state.z), world.player.spawn.z, 'replay respawns player at start');
 
+// Test restoreState: reload into 'returning' keeps exterior player pos & seals cave, rescues interior player
+act3.reset({ respawn: false, resetDialogue: false });
+player.state.x = 18;
+player.state.z = 110;
+assert.equal(act3.restoreState({ stage: 'returning', placedIds: ['mark-cave', 'mark-bend'], reposition: false }), true);
+assert.equal(act3.getState().stage, 'returning');
+assert.equal(act3.getState().caveSealed, true);
+assert.equal(Math.round(player.state.z), 110, 'restoreState keeps exterior player position');
+assert.ok(preBlockers[0].hw > 3, 'restoreState activates sealBlocker');
+
+// If trapped inside valley (z < 4) when restoring 'returning', safely repositions to exterior returnSpawn
+act3.reset({ respawn: false, resetDialogue: false });
+player.state.x = 22;
+player.state.z = -50;
+act3.restoreState({ stage: 'returning', placedIds: ['mark-cave', 'mark-bend'], reposition: false });
+assert.ok(player.state.z > 80, 'restoreState rescues player trapped inside valley to exterior returnSpawn');
+
 // 3,600-frame update soak check
 act3.advanceToStage('returning');
 for (let f = 0; f < 3600; f++) {

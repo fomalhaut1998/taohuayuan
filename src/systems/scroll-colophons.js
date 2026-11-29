@@ -288,6 +288,50 @@ export const CLASSICAL_COLOPHONS = [
     priority: 2.0
   },
 
+  // ---- 1b. 四大节气节令专句（清明 / 夏至 / 秋分 / 冬至） ----
+  {
+    id: 'fest-qingming',
+    verse: '门柳沾春露，纸鸢入晴烟。',
+    seal: '清明插柳',
+    matchRegions: ['桃源村', '人家', '良田'],
+    matchPhenology: ['spring'],
+    matchSolarTerms: ['清明'],
+    avoidTime: ['night'],
+    matchTags: ['village', 'cottage', 'peach', 'field'],
+    priority: 1.4
+  },
+  {
+    id: 'fest-xiazhi',
+    verse: '荷亭浮冷瓜，蝉噪夏昼长。',
+    seal: '夏至荷风',
+    matchRegions: ['美池', '六博亭林', '桃源村'],
+    matchPhenology: ['summer'],
+    matchSolarTerms: ['夏至'],
+    avoidTime: ['night'],
+    matchTags: ['pond', 'lotus', 'pavilion', 'bamboo'],
+    priority: 1.5
+  },
+  {
+    id: 'fest-qiufen',
+    verse: '古樟悬赤帛，新醪报秋丰。',
+    seal: '秋分报社',
+    matchRegions: ['桃源村', '人家', '古社避秦坛'],
+    matchPhenology: ['autumn'],
+    matchSolarTerms: ['秋分'],
+    matchTags: ['village', 'social-tree', 'altar', 'millet'],
+    priority: 1.5
+  },
+  {
+    id: 'fest-dongzhi',
+    verse: '红灯映冬雪，松炉温醪香。',
+    seal: '冬至围炉',
+    matchRegions: ['桃源村', '人家', '良田'],
+    matchPhenology: ['winter'],
+    matchSolarTerms: ['冬至'],
+    matchTags: ['village', 'cottage', 'snow', 'warm-lights', 'bonfire'],
+    priority: 1.5
+  },
+
   // ---- 2. 陶诗原典与桃源真境（18条） ----
   {
     id: 'tao-open-valley',
@@ -3207,7 +3251,19 @@ export function analyzeScrollScene({
   }
 
   // 11. 氛围、流萤、篝火、虹霓、秋雁、天象与视角感知
+  const indoorState = ctx.houseInteriors?.getIndoorState?.(basis.posX, basis.posZ, basis.posY);
+  const inHouse = Boolean(indoorState?.inside);
+  if (inHouse) {
+    addTagScore('cottage', 3.0);
+    if (indoorState.houseId === 'herb-cottage') addTagScore('herbs', 2.4);
+    else if (indoorState.houseId === 'woodcutter-hut') addTagScore('woodcutter-hut', 2.6);
+    else addTagScore('village', 1.8);
+    if (indoorState.hearthLit || indoorState.lampLit || isNight || isDusk) {
+      addTagScore('warm-lights', 2.5);
+    }
+  }
   const inCave = region === '初极狭' || region === '山口';
+  const roofCovered = inCave || inHouse;
   const gatherStats = ctx.seasonalGathering?.getStats?.();
   const nearVillageValley = basis.posZ < -20 && basis.posZ > -260;
   const nearFireflyZone = Boolean(
@@ -3217,14 +3273,14 @@ export function analyzeScrollScene({
     (tagScores.get('cottage') || 0) > 0.4 ||
     region === '良田' || region === '美池' || region === '桃源村' || region === '竹坞药庐'
   );
-  if ((phenologyId === 'summer' || phenologyId === 'spring') && (isNight || isDusk) && !isRain && !isSnow && !inCave) {
+  if ((phenologyId === 'summer' || phenologyId === 'spring') && (isNight || isDusk) && !isRain && !isSnow && !roofCovered) {
     if (gatherStats?.fireflyActive || (nearVillageValley && nearFireflyZone)) {
       addTagScore('fireflies', phenologyId === 'summer' ? 2.4 : 1.3);
     }
   }
 
   const feastState = ctx.qinHanCompletion?.getNightFeastState?.();
-  if (feastState?.active && !isRain) {
+  if (feastState?.active && !isRain && !inHouse) {
     const fw = projectVis(feastState.x, feastState.y + 1, feastState.z, 95);
     if (fw > 0) {
       addTagScore('bonfire', fw * 2.2);
@@ -3233,14 +3289,14 @@ export function analyzeScrollScene({
   }
 
   const cycleStats = ctx.seasonalCycle?.getStats?.();
-  if (cycleStats?.rainbowVisible && basis.pitch > -0.25 && !inCave) {
+  if (cycleStats?.rainbowVisible && basis.pitch > -0.25 && !roofCovered) {
     addTagScore('rainbow', 3.2);
   }
-  if (cycleStats?.geeseVisible && basis.pitch > -0.25 && !inCave) {
+  if (cycleStats?.geeseVisible && basis.pitch > -0.25 && !roofCovered) {
     addTagScore('geese', 3.0);
   }
 
-  if (!inCave) {
+  if (!roofCovered) {
     if (isNight && !isRain && !isSnow && basis.pitch > -0.28) {
       const pitchBoost = basis.pitch > 0.1 ? 1.35 : 1.0;
       if (weatherId === 'clear' || isWind) {
@@ -3259,12 +3315,15 @@ export function analyzeScrollScene({
     if (isSnow || phenologyId === 'winter') addTagScore('snow', isSnow ? 2.6 : 1.2);
     if (basis.pitch > -0.22 && !isRain) addTagScore('mountains', 1.25);
     if (weatherId === 'clear' || isMist) addTagScore('clouds', isMist ? 1.6 : 1.0);
+  } else if (inHouse) {
+    if (isRain) addTagScore('rain', 1.4);
+    if (isSnow || phenologyId === 'winter') addTagScore('snow', 1.2);
   }
 
   if (godFlight?.active || basis.elevation > 12) {
     addTagScore('aerial', 3.4);
   }
-  if (basis.pitch > 0.34 && !inCave) {
+  if (basis.pitch > 0.34 && !roofCovered) {
     addTagScore('skyward', 2.4);
   }
 

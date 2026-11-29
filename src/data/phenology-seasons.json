@@ -88,14 +88,14 @@
     }
   },
   "snowParticles": {
-    "count": 2600,
-    "width": 44,
-    "height": 24,
-    "fallSpeed": 2.35,
-    "swayAmp": 0.95,
-    "sizeRange": [2.2, 6.4],
-    "opacity": 0.86,
-    "color": "#F7F6F0"
+    "count": 9200,
+    "width": 36,
+    "height": 22,
+    "fallSpeed": 1.78,
+    "swayAmp": 0.65,
+    "sizeRange": [0.025, 0.060],
+    "opacity": 0.90,
+    "color": "#FAFCFE"
   },
   "palettes": {
     "grass": {

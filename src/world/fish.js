@@ -422,17 +422,24 @@ uniform float uFishTime;`
 
   let simElapsed = 0;
   let initialized = false;
+  let hiddenAccum = 0;
 
   function update(dt, elapsed) {
-    const step = Number.isFinite(dt) && dt > 0 ? Math.min(0.1, dt) : 0;
+    const rawStep = Number.isFinite(dt) && dt > 0 ? Math.min(0.1, dt) : 0;
     if (!initialized) {
       simElapsed = Number.isFinite(elapsed) ? elapsed : 0;
       initialized = true;
-    } else if (step <= 0) {
+    } else if (rawStep <= 0) {
+      return;
+    } else if (group.visible === false) {
+      simElapsed += rawStep;
+      hiddenAccum = Math.min(0.5, hiddenAccum + rawStep);
       return;
     } else {
-      simElapsed += step;
+      simElapsed += rawStep;
     }
+    const step = rawStep + hiddenAccum;
+    hiddenAccum = 0;
     fishUniforms.uFishTime.value = simElapsed;
 
     for (let i = 0; i < states.length; i++) {

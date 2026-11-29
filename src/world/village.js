@@ -288,62 +288,317 @@ function bambooClumpGeometry(cfg) {
   return geo;
 }
 
-// Texture-free earth and timber: spend the old wall tessellation on silhouette,
-// recessed shutters, jambs and raised sills. Three variants share the same footprint.
-function wallGeometry(variant = 0) {
-  const wall = new THREE.BoxGeometry(1, 1, 1, 2, 7, 2).toNonIndexed();
-  wall.translate(0, 0.5, 0);
-  const pos = [], col = [];
-  const p = wall.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    pos.push(x, y, z);
-    // Coherent earth strata and a dark planted foot, never random gemstone faces.
-    const tone = 0.97 - Math.max(0, 0.22 - y) * 0.65 - Math.max(0, y - 0.86) * 0.35
-      + Math.sin(y * 24 + variant * 0.6) * 0.018 + (valueNoise2(x * 3 + z * 2, y * 7) - 0.5) * 0.035;
-    col.push(tone, tone * 0.994, tone * 0.98);
+// Hollow, thick-walled Qin-Han rammed-earth & timber cottage shell with genuine
+// walk-through front doorway and open see-through window apertures on all 4 walls.
+// Three joinery variants share the same footprint and stay strictly inside the
+// legacy triangle and outer-bound budgets.
+// 11 座主村秦汉屋舍差异化建筑形制：涵盖三间大堂、悬山大作坊、白墙黛瓦书院、
+// 歇山茶寮、高脊粮仓、四坡庑殿茅舍与幽篁素轩，兼顾大中小体量节奏与屋顶/墙面辨识度。
+const HOUSE_PROFILES = [
+  // #0 村口迎客农舍（三间大堂 · 歇山青瓦 · 全宽前廊）
+  {
+    w: 10.2, h: 3.45, d: 6.4, plinthH: 0.24,
+    bodyVariant: 0, wallTint: '#ECE6DA',
+    roofStyle: 'xieshan', roofMat: 'slate', ridgeAxis: 'x',
+    roofHeight: 2.38, overhang: 0.72,
+    roofColor: '#5B646C', roofColorDark: '#424950',
+    porchDepth: 1.35, porchRail: true, sideShed: null,
+    chimneySide: 1, chimneyScale: 1.05
+  },
+  // #1 柴门火塘人家（夯土草堂 · 厚茅悬山 · 柴门挑廊）
+  {
+    w: 8.8, h: 3.20, d: 6.2, plinthH: 0.20,
+    bodyVariant: 1, wallTint: '#D2B996',
+    roofStyle: 'xuanshan', roofMat: 'thatch', ridgeAxis: 'x',
+    roofHeight: 2.22, overhang: 0.65,
+    roofColor: '#B19667', roofColorDark: '#8E754C',
+    porchDepth: 1.05, porchRail: false, sideShed: null,
+    chimneySide: 1, chimneyScale: 1.0
+  },
+  // #2 渔家网屋（临溪低茅屋 · 四坡庑殿厚茅顶）
+  {
+    w: 7.2, h: 2.85, d: 5.5, plinthH: 0.18,
+    bodyVariant: 1, wallTint: '#BFA98B',
+    roofStyle: 'wudian', roofMat: 'thatch', ridgeAxis: 'x',
+    roofHeight: 1.80, overhang: 0.68,
+    roofColor: '#9C865E', roofColorDark: '#7C6847',
+    porchDepth: 0, porchRail: false, sideShed: null,
+    chimneySide: -1, chimneyScale: 0.85
+  },
+  // #3 桑蚕织室（宽窗织坊 · 陶瓦悬山 · 下木上灰）
+  {
+    w: 9.2, h: 3.28, d: 5.8, plinthH: 0.20,
+    bodyVariant: 2, wallTint: '#DFD2BC',
+    roofStyle: 'xuanshan', roofMat: 'clay', ridgeAxis: 'x',
+    roofHeight: 2.18, overhang: 0.58,
+    roofColor: '#8F6A50', roofColorDark: '#70513C',
+    porchDepth: 0, porchRail: false, sideShed: null,
+    chimneySide: -1, chimneyScale: 0.92
+  },
+  // #4 桃花酿酒坊（悬山大作坊 · 高脊陶瓦 · 左侧酒棚附檐）
+  {
+    w: 10.6, h: 3.48, d: 6.8, plinthH: 0.24,
+    bodyVariant: 1, wallTint: '#C8A582',
+    roofStyle: 'xuanshan', roofMat: 'clay', ridgeAxis: 'x',
+    roofHeight: 2.34, overhang: 0.72,
+    roofColor: '#865E46', roofColorDark: '#664533',
+    porchDepth: 0, porchRail: false,
+    sideShed: { side: -1, w: 1.9, d: 4.4, h: 2.32 },
+    chimneySide: 1, chimneyScale: 1.18
+  },
+  // #5 桃源简室书斋（白墙黛瓦硬山书院）
+  {
+    w: 9.4, h: 3.38, d: 6.2, plinthH: 0.24,
+    bodyVariant: 0, wallTint: '#F0ECE2',
+    roofStyle: 'yingshan', roofMat: 'slate', ridgeAxis: 'x',
+    roofHeight: 2.28, overhang: 0.50,
+    roofColor: '#4E565E', roofColorDark: '#393F46',
+    porchDepth: 0, porchRail: false, sideShed: null,
+    chimneySide: -1, chimneyScale: 0.88
+  },
+  // #6 陶匠茶舍（歇山褐瓦 · 半敞木栏茶廊）
+  {
+    w: 8.6, h: 3.25, d: 6.0, plinthH: 0.20,
+    bodyVariant: 0, wallTint: '#DFCBB2',
+    roofStyle: 'xieshan', roofMat: 'clay', ridgeAxis: 'x',
+    roofHeight: 2.18, overhang: 0.68,
+    roofColor: '#8A6751', roofColorDark: '#6B4E3C',
+    porchDepth: 1.20, porchRail: true, sideShed: null,
+    chimneySide: 1, chimneyScale: 1.08
+  },
+  // #7 农具谷室（高脊大粮仓 · 纵脊高坡厚茅 · 右侧农具披檐）
+  {
+    w: 9.8, h: 3.58, d: 6.6, plinthH: 0.24,
+    bodyVariant: 1, wallTint: '#BCA17E',
+    roofStyle: 'xuanshan', roofMat: 'thatch', ridgeAxis: 'z',
+    roofHeight: 2.36, overhang: 0.66,
+    roofColor: '#A1875B', roofColorDark: '#806843',
+    porchDepth: 0, porchRail: false,
+    sideShed: { side: 1, w: 1.75, d: 4.2, h: 2.36 },
+    chimneySide: 1, chimneyScale: 0.95
+  },
+  // #8 后巷漆木工坊（硬山青瓦 · 下木上灰明间工坊）
+  {
+    w: 8.9, h: 3.30, d: 5.9, plinthH: 0.20,
+    bodyVariant: 2, wallTint: '#D8CFC0',
+    roofStyle: 'yingshan', roofMat: 'slate', ridgeAxis: 'x',
+    roofHeight: 2.20, overhang: 0.52,
+    roofColor: '#565F67', roofColorDark: '#3E454C',
+    porchDepth: 0, porchRail: false, sideShed: null,
+    chimneySide: 1, chimneyScale: 1.02
+  },
+  // #9 花香蜜筑（暖金四坡庑殿茅舍 · 浅木护裙）
+  {
+    w: 7.4, h: 2.95, d: 5.6, plinthH: 0.18,
+    bodyVariant: 2, wallTint: '#E4D4AE',
+    roofStyle: 'wudian', roofMat: 'thatch', ridgeAxis: 'x',
+    roofHeight: 1.90, overhang: 0.62,
+    roofColor: '#B89B62', roofColorDark: '#957B48',
+    porchDepth: 0, porchRail: false, sideShed: null,
+    chimneySide: -1, chimneyScale: 0.86
+  },
+  // #10 幽篁琴室（歇山黛瓦小轩 · 竹青素白粉墙）
+  {
+    w: 7.6, h: 3.12, d: 5.4, plinthH: 0.18,
+    bodyVariant: 0, wallTint: '#E5EAE0',
+    roofStyle: 'xieshan', roofMat: 'slate', ridgeAxis: 'x',
+    roofHeight: 2.04, overhang: 0.64,
+    roofColor: '#4D575E', roofColorDark: '#374046',
+    porchDepth: 0, porchRail: false, sideShed: null,
+    chimneySide: 1, chimneyScale: 0.82
   }
+];
+
+function wallVariantMetrics(variant = 0) {
+  if (variant === 0) {
+    // 素灰黛木轩堂：高门宽窗、石青墙裙
+    return { doorHalf: 0.088, doorTop: 0.755, fwMin: 0.195, fwMax: 0.385, winY0: 0.415, winY1: 0.705, swHalf: 0.125, bwHalf: 0.082, bwY0: 0.435, bwY1: 0.695 };
+  }
+  if (variant === 2) {
+    // 下木上灰工坊：杉木护裙、超宽四棂采光窗
+    return { doorHalf: 0.090, doorTop: 0.740, fwMin: 0.180, fwMax: 0.400, winY0: 0.435, winY1: 0.705, swHalf: 0.145, bwHalf: 0.072, bwY0: 0.450, bwY1: 0.685 };
+  }
+  // 夯土厚墙农舍：古朴层理土墙、双棂暖窗
+  return { doorHalf: 0.094, doorTop: 0.735, fwMin: 0.205, fwMax: 0.375, winY0: 0.435, winY1: 0.695, swHalf: 0.115, bwHalf: 0.062, bwY0: 0.455, bwY1: 0.675 };
+}
+
+function wallGeometry(variant = 0) {
+  const pos = [], col = [];
   const box = new THREE.BoxGeometry(1, 1, 1).toNonIndexed();
-  function timber(x, y, z, w, h, d, tone, turn = false) {
-    const p = box.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const px = p.getX(i) * w, py = p.getY(i) * h, pz = p.getZ(i) * d;
-      pos.push(x + (turn ? pz : px), y + py, z + (turn ? -px : pz));
-      col.push(tone, tone * 0.94, tone * 0.82);
+  const bp = box.attributes.position;
+  const bn = box.attributes.normal;
+  const m = wallVariantMetrics(variant);
+
+  const SKIP_PX = 1, SKIP_NX = 2, SKIP_PZ = 4, SKIP_NZ = 8;
+  function earthSeg(x0, x1, y0, y1, z0, z1, skip = 0) {
+    if (x1 <= x0 || y1 <= y0 || z1 <= z0) return;
+    const cx = (x0 + x1) * 0.5, cy = (y0 + y1) * 0.5, cz = (z0 + z1) * 0.5;
+    const sx = x1 - x0, sy = y1 - y0, sz = z1 - z0;
+    for (let f = 0; f < bp.count; f += 6) {
+      const nx = bn.getX(f), ny = bn.getY(f), nz = bn.getZ(f);
+      // Skip buried bottom/top wall caps and coplanar internal pier butt-joints.
+      if (ny < -0.5 && y0 === 0) continue;
+      if (ny > 0.5 && y1 === 1) continue;
+      if (nx > 0.5 && (skip & SKIP_PX)) continue;
+      if (nx < -0.5 && (skip & SKIP_NX)) continue;
+      if (nz > 0.5 && (skip & SKIP_PZ)) continue;
+      if (nz < -0.5 && (skip & SKIP_NZ)) continue;
+      for (let i = f; i < f + 6; i++) {
+        const px = cx + bp.getX(i) * sx;
+        const py = cy + bp.getY(i) * sy;
+        const pz = cz + bp.getZ(i) * sz;
+        pos.push(px, py, pz);
+        const isInner = Math.abs(px) < 0.472 && Math.abs(pz) < 0.468;
+        if (isInner) {
+          const strata = Math.sin(py * 20 + variant * 0.6) * 0.012
+            + (valueNoise2(px * 3 + pz * 2, py * 6) - 0.5) * 0.024;
+          const foot = Math.max(0, 0.18 - py) * 0.34;
+          const eave = Math.max(0, py - 0.86) * 0.22;
+          const baseTone = 0.94 - foot - eave + strata;
+          col.push(baseTone * 1.02, baseTone * 0.985, baseTone * 0.935);
+        } else if (variant === 0) {
+          // 素灰黛木轩堂：底部石青墙裙（y <= 0.22），上部温润白灰抹墙
+          if (py < 0.22) {
+            const st = 0.60 + (valueNoise2(px * 6 + pz * 5, py * 12) - 0.5) * 0.04;
+            col.push(st * 0.95, st * 0.98, st * 1.01);
+          } else {
+            const eave = Math.max(0, py - 0.85) * 0.28;
+            const grain = (valueNoise2(px * 4 + pz * 3, py * 8) - 0.5) * 0.022;
+            const t = 1.00 - eave + grain;
+            col.push(t, t * 0.996, t * 0.988);
+          }
+        } else if (variant === 2) {
+          // 下木上灰工坊：下半截竖拼深杉木护墙板（y <= 0.42），上半截清淡粉灰墙
+          if (py < 0.42) {
+            const plank = Math.sin((px + pz) * 52) * 0.035;
+            const t = 0.56 + plank - Math.max(0, 0.14 - py) * 0.32;
+            col.push(t * 1.05, t * 0.88, t * 0.68);
+          } else {
+            const eave = Math.max(0, py - 0.86) * 0.30;
+            const grain = (valueNoise2(px * 4 + pz * 3, py * 7) - 0.5) * 0.026;
+            const t = 0.97 - eave + grain;
+            col.push(t, t * 0.992, t * 0.976);
+          }
+        } else {
+          // 夯土厚墙农舍：明显层理土纹 + 厚实墙脚潮印
+          const strata = Math.sin(py * 28 + variant * 0.6) * 0.022
+            + (valueNoise2(px * 3.5 + pz * 2.5, py * 8) - 0.5) * 0.04;
+          const foot = Math.max(0, 0.22 - py) * 0.72;
+          const eave = Math.max(0, py - 0.86) * 0.36;
+          const baseTone = 0.96 - foot - eave + strata;
+          col.push(baseTone, baseTone * 0.988, baseTone * 0.965);
+        }
+      }
     }
   }
-  // Corner posts and continuous eave/base ties sit inside the old collision box.
-  for (const x of [-0.488, 0.488]) for (const z of [-0.488, 0.488]) timber(x, 0.48, z, 0.024, 0.96, 0.024, 0.46);
-  for (const z of [-0.493, 0.493]) for (const y of [0.065, 0.945]) timber(0, y, z, 0.99, 0.035, 0.028, y < 0.1 ? 0.55 : 0.44);
-  function window(x, z, turn = false) {
-    const w = turn ? 0.23 : 0.17, y = 0.565, h = 0.26;
+
+  function timber(x, y, z, w, h, d, tone, turn = false) {
+    const rScale = variant === 0 ? 0.92 : 1.0;
+    const gScale = variant === 0 ? 0.90 : 0.94;
+    const bScale = variant === 0 ? 0.86 : 0.82;
+    for (let i = 0; i < bp.count; i++) {
+      const px = bp.getX(i) * w, py = bp.getY(i) * h, pz = bp.getZ(i) * d;
+      pos.push(x + (turn ? pz : px), y + py, z + (turn ? -px : pz));
+      col.push(tone * rScale, tone * gScale, tone * bScale);
+    }
+  }
+
+  // Real Qin-Han thick walls (split cleanly around open doorway, twin front windows, side & back windows)
+  const tx = 0.036;
+  const tz = 0.044;
+  const { doorHalf, doorTop, fwMin, fwMax, winY0, winY1, swHalf, bwHalf, bwY0, bwY1 } = m;
+  const splitY = variant === 0 ? 0.22 : variant === 2 ? 0.42 : 0;
+
+  function wallPiece(x0, x1, y0, y1, z0, z1, skip = 0) {
+    if (splitY > y0 + 0.01 && splitY < y1 - 0.01) {
+      earthSeg(x0, x1, y0, splitY, z0, z1, skip);
+      earthSeg(x0, x1, splitY, y1, z0, z1, skip);
+    } else {
+      earthSeg(x0, x1, y0, y1, z0, z1, skip);
+    }
+  }
+
+  // Front wall (+z)
+  const fz0 = 0.5 - tz, fz1 = 0.5;
+  wallPiece(-0.5, -fwMax, 0, 1, fz0, fz1);
+  wallPiece(-fwMax, -fwMin, 0, winY0, fz0, fz1, SKIP_NX | SKIP_PX);
+  wallPiece(-fwMax, -fwMin, winY1, 1, fz0, fz1, SKIP_NX | SKIP_PX);
+  wallPiece(-fwMin, -doorHalf, 0, 1, fz0, fz1);
+  wallPiece(-doorHalf, doorHalf, doorTop, 1, fz0, fz1, SKIP_NX | SKIP_PX);
+  wallPiece(doorHalf, fwMin, 0, 1, fz0, fz1);
+  wallPiece(fwMin, fwMax, 0, winY0, fz0, fz1, SKIP_NX | SKIP_PX);
+  wallPiece(fwMin, fwMax, winY1, 1, fz0, fz1, SKIP_NX | SKIP_PX);
+  wallPiece(fwMax, 0.5, 0, 1, fz0, fz1);
+
+  // Back wall (-z)
+  const bz0 = -0.5, bz1 = -0.5 + tz;
+  wallPiece(-0.5, -bwHalf, 0, 1, bz0, bz1);
+  wallPiece(-bwHalf, bwHalf, 0, bwY0, bz0, bz1, SKIP_NX | SKIP_PX);
+  wallPiece(-bwHalf, bwHalf, bwY1, 1, bz0, bz1, SKIP_NX | SKIP_PX);
+  wallPiece(bwHalf, 0.5, 0, 1, bz0, bz1);
+
+  // Left & right side walls (±x)
+  for (const side of [-1, 1]) {
+    const sx0 = side > 0 ? 0.5 - tx : -0.5;
+    const sx1 = side > 0 ? 0.5 : -0.5 + tx;
+    wallPiece(sx0, sx1, 0, 1, -0.5 + tz, -swHalf, SKIP_NZ);
+    wallPiece(sx0, sx1, 0, winY0, -swHalf, swHalf, SKIP_NZ | SKIP_PZ);
+    wallPiece(sx0, sx1, winY1, 1, -swHalf, swHalf, SKIP_NZ | SKIP_PZ);
+    wallPiece(sx0, sx1, 0, 1, swHalf, 0.5 - tz, SKIP_PZ);
+  }
+
+  // Timber frame: corner posts, eave ties, wainscot/dado horizontal rail & split front base sill
+  const tDark = variant === 0 ? 0.32 : 0.44;
+  const tMid = variant === 0 ? 0.38 : 0.52;
+  for (const x of [-0.488, 0.488]) for (const z of [-0.488, 0.488]) timber(x, 0.48, z, 0.024, 0.96, 0.024, tDark);
+  timber(0, 0.945, 0.493, 0.99, 0.035, 0.028, tDark);
+  timber(0, 0.945, -0.493, 0.99, 0.035, 0.028, tDark);
+  timber(0, 0.065, -0.493, 0.99, 0.035, 0.028, tMid);
+  for (const side of [-1, 1]) {
+    const segW = 0.495 - doorHalf;
+    timber(side * (doorHalf + segW * 0.5), 0.065, 0.493, segW, 0.035, 0.028, tMid);
+    if (variant === 2) {
+      // Horizontal cedar wainscot cap rail separating lower plank siding from upper plaster
+      timber(side * (doorHalf + segW * 0.5), 0.422, 0.496, segW, 0.022, 0.024, tDark);
+    } else if (variant === 0) {
+      // Crisp stone-dado cap trim + central courtyard structural tie posts
+      timber(side * (doorHalf + segW * 0.5), 0.222, 0.496, segW, 0.018, 0.020, 0.46);
+    }
+  }
+  if (variant === 2) {
+    timber(0, 0.422, -0.496, 0.99, 0.022, 0.024, tDark);
+  }
+
+  // Open see-through window frames & vertical Qin-Han mullions (zero opaque backing!)
+  const frontW = fwMax - fwMin;
+  const frontMidY = (winY0 + winY1) * 0.5;
+  const frontH = winY1 - winY0;
+  function openWindow(x, z, turn = false) {
+    const w = turn ? swHalf * 2 : frontW, y = frontMidY, h = frontH;
     const at = (dx, dy, depth, ww, hh, dd, tone) => timber(x + (turn ? depth * 0.74 : dx), y + dy,
       z + (turn ? -dx : depth), ww, hh, turn ? dd * 0.74 : dd, tone, turn);
-    at(0, 0, 0.003, w, h, 0.004, 0.27);
-    for (const dx of [-w / 2, w / 2]) at(dx, 0, 0.009, 0.012, h + 0.034, 0.008, 0.46);
-    at(0, h / 2, 0.009, w + 0.025, 0.022, 0.008, 0.43);
-    at(0, -h / 2, 0.01, w + 0.035, 0.028, 0.014, 0.60);
-    if (variant === 1) {
-      at(0, 0, 0.011, 0.01, h, 0.006, 0.54);
-      at(0, 0, 0.011, w, 0.012, 0.006, 0.54);
-    } else {
-      const bars = variant === 2 ? 3 : 2;
-      for (let j = 1; j <= bars; j++) at(-w / 2 + w * j / (bars + 1), 0, 0.011, 0.009, h, 0.006, 0.51);
-    }
+    for (const dx of [-w / 2, w / 2]) at(dx, 0, 0.003, 0.012, h + 0.030, 0.024, tDark);
+    at(0, h / 2, 0.003, w + 0.024, 0.020, 0.026, tDark);
+    at(0, -h / 2, 0.004, w + 0.034, 0.026, 0.026, tMid);
+    const bars = variant === 2 ? 4 : variant === 0 ? 3 : 2;
+    for (let j = 1; j <= bars; j++) at(-w / 2 + w * j / (bars + 1), 0, -0.004, 0.008, h, 0.012, tMid);
+    if (variant === 1) at(0, 0.02, -0.004, w, 0.010, 0.010, tMid);
+    if (variant === 0) at(0, h * 0.24, -0.004, w, 0.009, 0.010, tDark);
   }
-  for (const x of [-0.29, 0.29]) window(x, 0.5);
+  const fwCenter = (fwMin + fwMax) * 0.5;
+  for (const x of [-fwCenter, fwCenter]) openWindow(x, 0.5);
   for (const side of [-1, 1]) {
-    // Mirror the side window without reversing any triangle winding.
-    if (side > 0) window(0.5, 0, true);
+    if (side > 0) openWindow(0.5, 0, true);
     else {
-      const start = pos.length; window(0.5, 0, true);
+      const start = pos.length; openWindow(0.5, 0, true);
       for (let i = start; i < pos.length; i += 3) { pos[i] = -pos[i]; pos[i + 2] = -pos[i + 2]; }
     }
   }
-  // The existing 1.15m door instance is unchanged and remains completely visible.
-  for (const side of [-1, 1]) timber(side * 0.107, 0.35, 0.511, 0.016, 0.7, 0.012, 0.42);
-  timber(0, 0.72, 0.511, 0.23, 0.035, 0.012, 0.48);
-  wall.dispose(); box.dispose();
+  // Recessed timber doorway frame lining the open portal
+  for (const side of [-1, 1]) timber(side * (doorHalf + 0.008), doorTop * 0.5, 0.5 - tz * 0.5 + 0.005, 0.016, doorTop, tz + 0.016, tDark);
+  timber(0, doorTop + 0.014, 0.5 - tz * 0.5 + 0.005, doorHalf * 2 + 0.04, 0.032, tz + 0.018, tMid);
+
+  box.dispose();
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
@@ -365,7 +620,7 @@ function roofGeometry() {
   return g;
 }
 
-// ---- 山墙：屋顶两端的三角面，材质用夯土墙色 ----
+// ---- 山墙：屋顶两端的三角面（室内山墙由 house-interiors 严丝合缝承接）----
 function gableGeometry() {
   const pos = [];
   function tri(a, b, c) { pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]); }
@@ -440,6 +695,8 @@ export function createVillage(cfg, field, pondCfg) {
   const group = new THREE.Group();
   group.name = 'village';
   const blockers = [];
+  const wallBlockers = [];
+  const floraBlockers = [];
 
   // ---------- 阡陌主路 ----------
   const road = polyline(cfg.road.points);
@@ -599,34 +856,70 @@ export function createVillage(cfg, field, pondCfg) {
     const hz = p.z + p.nz * off * side;
     const gy = field.sample(hx, hz);
     const rot = Math.atan2(-p.nx * side, -p.nz * side);
-    const s = hc.sizeRange[0];
-    const s2 = hc.sizeRange[1];
-    const w = s[0] + rand() * (s2[0] - s[0]);
-    const bh = s[1] + rand() * (s2[1] - s[1]);
-    const d = s[2] + rand() * (s2[2] - s[2]);
+    // Preserve legacy rand() draw counts so bamboo/mulberry/spurs stay deterministic
+    void rand(); void rand(); void rand();
+    const rWall = rand();
+    const rRoof = rand();
+    const rGable = rand();
+    const prof = HOUSE_PROFILES[i % HOUSE_PROFILES.length];
+    const w = prof.w;
+    const bh = prof.h;
+    const d = prof.d;
+    const roofH = prof.roofHeight;
+    const ovh = prof.overhang;
+    const isRidgeX = prof.ridgeAxis === 'x';
+    const roofRot = isRidgeX ? rot + Math.PI * 0.5 : rot;
+    const wm = wallVariantMetrics(prof.bodyVariant);
 
     dummy.position.set(hx, gy - 0.15, hz);
     dummy.rotation.set(0, rot, 0);
     dummy.scale.set(w, bh, d);
     dummy.updateMatrix();
-    const bm = bodyMeshes[i % bodyMeshes.length];
-    const bs = bodySlots[i % bodyMeshes.length]++;
+    const bm = bodyMeshes[prof.bodyVariant % bodyMeshes.length];
+    const bs = bodySlots[prof.bodyVariant % bodyMeshes.length]++;
     bm.setMatrixAt(bs, dummy.matrix);
-    bm.setColorAt(bs, tmp.copy(cWall).lerp(cWallDark, rand() * 0.55));
+    bm.setColorAt(bs, tmp.set(prof.wallTint).offsetHSL(0, 0, (rWall - 0.5) * 0.025));
 
-    dummy.position.set(hx, gy + bh - 0.16, hz);
-    dummy.rotation.set(0, rot, 0);
-    dummy.scale.set(w + hc.overhang * 2, hc.roofHeight, d + hc.overhang * 2);
-    dummy.updateMatrix();
-    roofMesh.setMatrixAt(i, dummy.matrix);
-    roofMesh.setColorAt(i, tmp.copy(cRoof).lerp(cRoofDark, rand() * 0.7));
-
-    dummy.position.set(hx, gy + bh - 0.16, hz);
-    dummy.rotation.set(0, rot, 0);
-    dummy.scale.set(w + hc.overhang * 2, hc.roofHeight, d + hc.overhang * 2);
-    dummy.updateMatrix();
-    gableMesh.setMatrixAt(i, dummy.matrix);
-    gableMesh.setColorAt(i, tmp.copy(cWall).lerp(cWallDark, rand() * 0.4).offsetHSL(0, -0.02, 0.02));
+    // Keep houses-roof & houses-gable active for craft shader & winter snow, recessed cleanly below curved houses-tiles slopes
+    const W = w + ovh * 2;
+    const D = d + ovh * 2;
+    const baseRoofY = gy + bh - 0.16;
+    if (prof.roofStyle === 'wudian') {
+      dummy.position.set(hx, baseRoofY + roofH * 0.12, hz);
+      dummy.rotation.set(0, roofRot, 0);
+      dummy.scale.set(d * 0.48, roofH * 0.62, w * 0.42);
+      dummy.updateMatrix();
+      roofMesh.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(hx, gy - 20, hz);
+      dummy.scale.set(0.0001, 0.0001, 0.0001);
+      dummy.updateMatrix();
+      gableMesh.setMatrixAt(i, dummy.matrix);
+    } else if (prof.roofStyle === 'xieshan') {
+      dummy.position.set(hx, baseRoofY + roofH * 0.34, hz);
+      dummy.rotation.set(0, roofRot, 0);
+      dummy.scale.set(d * 0.48, roofH * 0.48, w * 0.52);
+      dummy.updateMatrix();
+      roofMesh.setMatrixAt(i, dummy.matrix);
+      // Iconic xieshan upper triangular plaster gable (山花) recessed neatly under the upper curved slope
+      dummy.position.set(hx, baseRoofY + roofH * 0.43, hz);
+      dummy.rotation.set(0, roofRot, 0);
+      dummy.scale.set(d * 0.56, roofH * 0.50, w * 0.57);
+      dummy.updateMatrix();
+      gableMesh.setMatrixAt(i, dummy.matrix);
+    } else {
+      dummy.position.set(hx, baseRoofY - 0.04, hz);
+      dummy.rotation.set(0, roofRot, 0);
+      dummy.scale.set(isRidgeX ? d - 0.24 : w - 0.24, roofH - 0.28, isRidgeX ? w - 0.24 : d - 0.24);
+      dummy.updateMatrix();
+      roofMesh.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(hx, baseRoofY - 0.02, hz);
+      dummy.rotation.set(0, roofRot, 0);
+      dummy.scale.set(isRidgeX ? d - 0.04 : w - 0.04, roofH - 0.14, isRidgeX ? w - 0.02 : d - 0.02);
+      dummy.updateMatrix();
+      gableMesh.setMatrixAt(i, dummy.matrix);
+    }
+    roofMesh.setColorAt(i, tmp.set(prof.roofColor).lerp(new THREE.Color(prof.roofColorDark), rRoof * 0.25));
+    gableMesh.setColorAt(i, tmp.set(prof.wallTint).offsetHSL(0, -0.01, (rGable - 0.5) * 0.02));
 
     const front = d * 0.5 + 0.05;
     dummy.position.set(hx + Math.sin(rot) * front, gy - 0.1, hz + Math.cos(rot) * front);
@@ -635,28 +928,84 @@ export function createVillage(cfg, field, pondCfg) {
     dummy.updateMatrix();
     doorMesh.setMatrixAt(i, dummy.matrix);
 
-    blockers.push({ x: hx, z: hz, hw: w * 0.5 + 0.1, hd: d * 0.5 + 0.1, rot: rot, minY: gy - 0.15, maxY: gy + bh + hc.roofHeight - 0.16 });
+    blockers.push({ x: hx, z: hz, hw: w * 0.5 + 0.1, hd: d * 0.5 + 0.1, rot: rot, minY: gy - 0.15, maxY: baseRoofY + roofH });
+    // Five perimeter wall OBBs leave the front doorway open for walking inside.
+    {
+      const cRot = Math.cos(rot), sRot = Math.sin(rot);
+      const minY = gy - 0.15;
+      const maxY = baseRoofY + roofH;
+      const wallT = Math.max(0.24, Math.min(w * 0.036, d * 0.044));
+      const ht = wallT * 0.5;
+      const doorHalf = Math.max(0.56, w * wm.doorHalf - 0.01);
+      const addWall = (lx, lz, hwW, hdW, part) => {
+        wallBlockers.push({
+          x: hx + lx * cRot + lz * sRot,
+          z: hz - lx * sRot + lz * cRot,
+          hw: hwW,
+          hd: hdW,
+          rot,
+          minY,
+          maxY,
+          source: 'house-wall',
+          houseIndex: i,
+          part
+        });
+      };
+      // Back, left, right continuous walls
+      addWall(0, -(d * 0.5 - ht), w * 0.5 + 0.06, ht + 0.04, 'back');
+      addWall(-(w * 0.5 - ht), 0, ht + 0.04, d * 0.5 + 0.06, 'left');
+      addWall(+(w * 0.5 - ht), 0, ht + 0.04, d * 0.5 + 0.06, 'right');
+      // Front-left & front-right piers flanking the open doorway
+      const pierW = Math.max(0.2, w * 0.5 + 0.06 - doorHalf);
+      addWall(-(doorHalf + pierW * 0.5), +(d * 0.5 - ht), pierW * 0.5, ht + 0.04, 'front-left');
+      addWall(+(doorHalf + pierW * 0.5), +(d * 0.5 - ht), pierW * 0.5, ht + 0.04, 'front-right');
+    }
     houses.push([hx, hz]);
     houseInfo.push({
       x: hx, z: hz, rot: rot, w: w, h: bh, d: d, gy: gy, side: side,
-      doorX: hx + Math.sin(rot) * (d * 0.5 + 0.35),
-      doorZ: hz + Math.cos(rot) * (d * 0.5 + 0.35),
-      roadX: p.x, roadZ: p.z, nx: p.nx, nz: p.nz
+      doorX: hx + Math.sin(rot) * (d * 0.5 + (prof.porchDepth || 0) + 0.45),
+      doorZ: hz + Math.cos(rot) * (d * 0.5 + (prof.porchDepth || 0) + 0.45),
+      roadX: p.x, roadZ: p.z, nx: p.nx, nz: p.nz,
+      plinthH: prof.plinthH,
+      bodyVariant: prof.bodyVariant,
+      wallTint: prof.wallTint,
+      roofStyle: prof.roofStyle,
+      roofMat: prof.roofMat,
+      ridgeAxis: prof.ridgeAxis,
+      roofHeight: roofH,
+      overhang: ovh,
+      roofColor: prof.roofColor,
+      roofColorDark: prof.roofColorDark,
+      porchDepth: prof.porchDepth,
+      porchRail: prof.porchRail,
+      sideShed: prof.sideShed,
+      doorHalfFrac: wm.doorHalf,
+      doorTopFrac: wm.doorTop,
+      winWFrac: wm.fwMax - wm.fwMin,
+      winCenterFrac: (wm.fwMin + wm.fwMax) * 0.5,
+      winMidYFrac: (wm.winY0 + wm.winY1) * 0.5,
+      winHFrac: wm.winY1 - wm.winY0,
+      sideWinFrac: wm.swHalf * 2,
+      backWinFrac: wm.bwHalf * 2
     });
 
-    // 烟囱：立在屋脊一侧的坡面上，烟从它嘴里出去
+    // 烟囱：按各自屋顶脊向与坡高精准落位在后坡面上
     {
-      const W = w + hc.overhang * 2;
-      const lx = w * 0.24;
-      const lz = -d * 0.2;
-      const roofY = gy + bh - 0.16 + hc.roofHeight * (1 - Math.abs(lx) / (W * 0.5));
+      const cSide = prof.chimneySide || 1;
+      const cScale = prof.chimneyScale || 1;
+      const lx = isRidgeX ? cSide * w * 0.24 : cSide * w * 0.24;
+      const lz = isRidgeX ? -d * 0.22 : -d * 0.20;
+      const slopeFrac = isRidgeX
+        ? Math.min(0.85, Math.abs(lz) / Math.max(0.5, D * 0.5))
+        : Math.min(0.85, Math.abs(lx) / Math.max(0.5, W * 0.5));
+      const roofY = baseRoofY + roofH * (1 - slopeFrac);
       const c = new THREE.Object3D();
-      c.position.set(hx + lx * Math.cos(rot) + lz * Math.sin(rot), roofY - 0.7, hz - lx * Math.sin(rot) + lz * Math.cos(rot));
+      c.position.set(hx + lx * Math.cos(rot) + lz * Math.sin(rot), roofY - 0.65, hz - lx * Math.sin(rot) + lz * Math.cos(rot));
       c.rotation.set(0, rot, 0);
-      c.scale.set(0.34, 1.15, 0.34);
+      c.scale.set(0.36 * cScale, 1.18 * cScale, 0.36 * cScale);
       c.updateMatrix();
       chimMat.push(c.matrix.clone());
-      chimneys.push({ x: c.position.x, y: roofY - 0.7 + 1.16, z: c.position.z });
+      chimneys.push({ x: c.position.x, y: roofY - 0.65 + 1.18 * cScale, z: c.position.z });
     }
 
     // 屋脚暗影：一块略大的深色地贴，压住「屋子飘在草地上」
@@ -763,72 +1112,230 @@ export function createVillage(cfg, field, pondCfg) {
   });
   roofMesh.instanceMatrix.needsUpdate = true;
   doorMesh.instanceMatrix.needsUpdate = true;
+  // Static solid door planes are superseded by interactive pivot doors in house-interiors.js;
+  // matrices remain populated for legacy layout checks while keeping the portal unobstructed.
+  doorMesh.visible = false;
   gableMesh.instanceMatrix.needsUpdate = true;
   if (gableMesh.instanceColor) gableMesh.instanceColor.needsUpdate = true;
   gableMesh.computeBoundingSphere();
   if (roofMesh.instanceColor) roofMesh.instanceColor.needsUpdate = true;
   roofMesh.computeBoundingSphere();
   doorMesh.computeBoundingSphere();
-  // ---- 屋面细部：短而贴坡的瓦/草搭接面，不再铺悬浮粗板条 ----
-  // Bake surfaces, thin eaves and ridge into one existing draw-call slot.
+  // ---- 差异化秦汉屋面（悬山 / 歇山 / 庑殿四坡 / 硬山黛瓦 + 前廊披檐 + 侧棚附檐，合并入单一 houses-tiles 批次）----
   {
     const detail = newBuf();
     const c = new THREE.Color();
+    const cBase = new THREE.Color();
+    const cDark = new THREE.Color();
     const p = new THREE.Vector3(), normal = new THREE.Vector3();
     const normalMatrix = new THREE.Matrix3(), matrix = new THREE.Matrix4();
     const box = new THREE.BoxGeometry(1, 1, 1).toNonIndexed();
     const quat = new THREE.Quaternion(), euler = new THREE.Euler();
-    const bake = (hi, lx, y, lz, sx, sy, sz, tilt, color) => {
-      quat.setFromEuler(euler.set(0, hi.rot, tilt, 'YXZ'));
-      matrix.compose(new THREE.Vector3(hi.x + lx * Math.cos(hi.rot) + lz * Math.sin(hi.rot),
-        y, hi.z - lx * Math.sin(hi.rot) + lz * Math.cos(hi.rot)), quat, new THREE.Vector3(sx, sy, sz));
+
+    function pushUpTri(a, b, dPt, col) {
+      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+      const vx = dPt[0] - a[0], vy = dPt[1] - a[1], vz = dPt[2] - a[2];
+      let nx = uy * vz - uz * vy;
+      let ny = uz * vx - ux * vz;
+      let nz = ux * vy - uy * vx;
+      let p1 = b, p2 = dPt;
+      if (ny < 0) {
+        p1 = dPt; p2 = b;
+        nx = -nx; ny = -ny; nz = -nz;
+      }
+      const nl = Math.hypot(nx, ny, nz) || 1;
+      nx /= nl; ny /= nl; nz /= nl;
+      detail.pos.push(a[0], a[1], a[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]);
+      for (let k = 0; k < 3; k++) {
+        detail.nor.push(nx, ny, nz);
+        detail.col.push(col.r, col.g, col.b);
+      }
+    }
+    function pushUpQuad(a, b, cPt, dPt, col) {
+      pushUpTri(a, b, cPt, col);
+      pushUpTri(a, cPt, dPt, col);
+    }
+    const bake = (hi, lx, y, lz, sx, sy, sz, rx, ry, rz, color) => {
+      quat.setFromEuler(euler.set(rx, hi.rot + ry, rz, 'YXZ'));
+      matrix.compose(new THREE.Vector3(
+        hi.x + lx * Math.cos(hi.rot) + lz * Math.sin(hi.rot),
+        y,
+        hi.z - lx * Math.sin(hi.rot) + lz * Math.cos(hi.rot)
+      ), quat, new THREE.Vector3(sx, sy, sz));
       normalMatrix.getNormalMatrix(matrix);
       for (let k = 0; k < box.attributes.position.count; k++) {
         p.fromBufferAttribute(box.attributes.position, k).applyMatrix4(matrix);
         normal.fromBufferAttribute(box.attributes.normal, k).applyMatrix3(normalMatrix).normalize();
-        detail.pos.push(p.x, p.y, p.z); detail.nor.push(normal.x, normal.y, normal.z);
+        detail.pos.push(p.x, p.y, p.z);
+        detail.nor.push(normal.x, normal.y, normal.z);
         detail.col.push(color.r, color.g, color.b);
       }
     };
+
     for (const [houseIndex, hi] of houseInfo.entries()) {
-      const W = hi.w + hc.overhang * 2, D = hi.d + hc.overhang * 2;
+      const ovh = hi.overhang ?? hc.overhang;
+      const rH = hi.roofHeight ?? hc.roofHeight;
+      const W = hi.w + ovh * 2;
+      const D = hi.d + ovh * 2;
       const baseY = hi.gy + hi.h - 0.16;
-      const len = Math.hypot(W * 0.5, hc.roofHeight);
-      const rows = Math.max(8, Math.round(D / 0.34));
-      const courses = Math.max(3, Math.round(len / 0.85));
-      const worldPoint = (x, z, lift) => [hi.x + x * Math.cos(hi.rot) + z * Math.sin(hi.rot),
-        baseY + hc.roofHeight * (1 - Math.abs(x) / (W * 0.5)) + lift,
-        hi.z - x * Math.sin(hi.rot) + z * Math.cos(hi.rot)];
-      for (let side = -1; side <= 1; side += 2) for (let row = 0; row < rows; row++) {
-        for (let course = 0; course < courses; course++) {
-          const x0 = side * W * 0.5 * (course + 0.06) / courses;
-          const x1 = side * W * 0.5 * (course + 0.94) / courses;
-          const z0 = -D * 0.5 + (row + 0.13) * D / rows;
-          const z1 = -D * 0.5 + (row + 0.87) * D / rows;
-          c.copy(cRoof).lerp(cRoofDark, 0.12 + hash2(row + houseIndex * 17, course * 3 + side) * 0.20);
-          const corners = [worldPoint(x0, z0, 0.018), worldPoint(x0, z1, 0.018),
-            worldPoint(x1, z1, 0.026), worldPoint(x1, z0, 0.026)];
-          // Winding stays outward on both slopes; normals come from the actual slope.
-          const ids = side > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
-          for (const id of ids) { detail.pos.push(...corners[id]); detail.col.push(c.r, c.g, c.b); }
-          for (let k = 0; k < 6; k++) detail.nor.push(0, 1, 0);
+      const cRot = Math.cos(hi.rot), sRot = Math.sin(hi.rot);
+      const wp = (lx, y, lz) => [hi.x + lx * cRot + lz * sRot, y, hi.z - lx * sRot + lz * cRot];
+      cBase.set(hi.roofColor || hc.roof);
+      cDark.set(hi.roofColorDark || hc.roofDark);
+      const isTile = hi.roofMat === 'slate' || hi.roofMat === 'clay';
+      const isX = hi.ridgeAxis === 'x';
+
+      // Helper to emit a gentle curved Qin-Han slope panel + layered tile ribs / thatch courses
+      const emitSlopePanel = (pTL, pTR, pBR, pBL, ribs, courses, seedBase) => {
+        // Subtle traditional Chinese roof sag curve (举折) at mid-span
+        const lerp3 = (u, v, t) => [u[0] + (v[0] - u[0]) * t, u[1] + (v[1] - u[1]) * t, u[2] + (v[2] - u[2]) * t];
+        const sag = isTile ? 0.08 : 0.05;
+        const mL = lerp3(pTL, pBL, 0.52); mL[1] -= sag;
+        const mR = lerp3(pTR, pBR, 0.52); mR[1] -= sag;
+        // Watertight base skin (upper steeper half + lower gently flared half)
+        pushUpQuad(pTL, pTR, mR, mL, cBase);
+        pushUpQuad(mL, mR, pBR, pBL, c.copy(cBase).lerp(cDark, 0.12));
+
+        // Layered shingle / tile rib relief strips floating 2.2cm above slope
+        const sample = (u, v) => {
+          const top = lerp3(pTL, pTR, u);
+          const mid = lerp3(mL, mR, u);
+          const bot = lerp3(pBL, pBR, u);
+          const pt = v <= 0.52 ? lerp3(top, mid, v / 0.52) : lerp3(mid, bot, (v - 0.52) / 0.48);
+          pt[1] += 0.022 + (isTile ? 0 : 0.012);
+          return pt;
+        };
+        for (let r = 0; r < ribs; r++) {
+          const u0 = (r + (isTile ? 0.18 : 0.08)) / ribs;
+          const u1 = (r + (isTile ? 0.82 : 0.92)) / ribs;
+          for (let cs = 0; cs < courses; cs++) {
+            const v0 = (cs + 0.06) / courses;
+            const v1 = (cs + 0.94) / courses;
+            c.copy(cBase).lerp(cDark, 0.14 + hash2(r + houseIndex * 19 + seedBase, cs * 5 + seedBase) * 0.28);
+            const q0 = sample(u0, v0), q1 = sample(u1, v0), q2 = sample(u1, v1), q3 = sample(u0, v1);
+            if (!isTile) { q2[1] += 0.018; q3[1] += 0.018; } // stepped thatch bundle edge
+            pushUpQuad(q0, q1, q2, q3, c);
+          }
+        }
+      };
+
+      if (hi.roofStyle === 'wudian') {
+        // 四坡庑殿茅顶：主脊居中，四坡垂檐一体顺滑
+        const rx = Math.max(0.55, (W - D) * 0.52);
+        const rL = wp(-rx, baseY + rH, 0), rR = wp(rx, baseY + rH, 0);
+        const eFL = wp(-W * 0.5, baseY, D * 0.5), eFR = wp(W * 0.5, baseY, D * 0.5);
+        const eBL = wp(-W * 0.5, baseY, -D * 0.5), eBR = wp(W * 0.5, baseY, -D * 0.5);
+        emitSlopePanel(rL, rR, eFR, eFL, Math.max(7, Math.round(W / 0.95)), 3, 1);
+        emitSlopePanel(rR, rL, eBL, eBR, Math.max(7, Math.round(W / 0.95)), 3, 2);
+        // Side triangular hipped slopes
+        const midL = wp(-W * 0.5, baseY + 0.04, 0), midR = wp(W * 0.5, baseY + 0.04, 0);
+        pushUpTri(rL, eFL, eBL, c.copy(cBase).lerp(cDark, 0.10));
+        pushUpTri(rR, eBR, eFR, c.copy(cBase).lerp(cDark, 0.14));
+        // Stepped thatch bands on side hips
+        for (let cs = 1; cs <= 2; cs++) {
+          const f = cs / 3;
+          const aL = [rL[0] + (eFL[0] - rL[0]) * f, rL[1] + (eFL[1] - rL[1]) * f + 0.028, rL[2] + (eFL[2] - rL[2]) * f];
+          const bL = [rL[0] + (eBL[0] - rL[0]) * f, rL[1] + (eBL[1] - rL[1]) * f + 0.028, rL[2] + (eBL[2] - rL[2]) * f];
+          const cL = [rL[0] + (midL[0] - rL[0]) * (f + 0.24), rL[1] + (midL[1] - rL[1]) * (f + 0.24) + 0.025, rL[2]];
+          pushUpTri(aL, cL, bL, c.copy(cBase).lerp(cDark, 0.22));
+          const aR = [rR[0] + (eFR[0] - rR[0]) * f, rR[1] + (eFR[1] - rR[1]) * f + 0.028, rR[2] + (eFR[2] - rR[2]) * f];
+          const bR = [rR[0] + (eBR[0] - rR[0]) * f, rR[1] + (eBR[1] - rR[1]) * f + 0.028, rR[2] + (eBR[2] - rR[2]) * f];
+          const cR = [rR[0] + (midR[0] - rR[0]) * (f + 0.24), rR[1] + (midR[1] - rR[1]) * (f + 0.24) + 0.025, rR[2]];
+          pushUpTri(bR, cR, aR, c.copy(cBase).lerp(cDark, 0.22));
+        }
+        // Ridge beam
+        bake(hi, 0, baseY + rH + 0.04, 0, rx * 2 + 0.26, 0.12, 0.20, 0, 0, 0, c.copy(cDark));
+      } else if (hi.roofStyle === 'xieshan') {
+        // 秦汉/东晋经典歇山顶：上部悬山双坡 + 下部四面飞展庑殿裙檐
+        const rx = hi.w * 0.29;
+        const midZ = hi.d * 0.29;
+        const midY = baseY + rH * 0.44;
+        const rL = wp(-rx, baseY + rH, 0), rR = wp(rx, baseY + rH, 0);
+        const mFL = wp(-rx, midY, midZ), mFR = wp(rx, midY, midZ);
+        const mBL = wp(-rx, midY, -midZ), mBR = wp(rx, midY, -midZ);
+        const eFL = wp(-W * 0.5, baseY, D * 0.5), eFR = wp(W * 0.5, baseY, D * 0.5);
+        const eBL = wp(-W * 0.5, baseY, -D * 0.5), eBR = wp(W * 0.5, baseY, -D * 0.5);
+        const ribsMain = Math.max(8, Math.round(W / 0.85));
+        // Upper twin gable slopes
+        emitSlopePanel(rL, rR, mFR, mFL, Math.max(6, Math.round(rx * 2 / 0.78)), 2, 3);
+        emitSlopePanel(rR, rL, mBL, mBR, Math.max(6, Math.round(rx * 2 / 0.78)), 2, 4);
+        // Lower flared hipped skirts wrapping all 4 sides
+        emitSlopePanel(mFL, mFR, eFR, eFL, ribsMain, 2, 5);
+        emitSlopePanel(mBR, mBL, eBL, eBR, ribsMain, 2, 6);
+        emitSlopePanel(mBL, mFL, eFL, eBL, Math.max(5, Math.round(D / 0.95)), 2, 7);
+        emitSlopePanel(mFR, mBR, eBR, eFR, Math.max(5, Math.round(D / 0.95)), 2, 8);
+        // Main ridge + subtle upturned ridge finials (起翘脊吻) + eave fascia
+        bake(hi, 0, baseY + rH + 0.05, 0, rx * 2 + 0.30, 0.14, 0.18, 0, 0, 0, c.copy(cDark));
+        for (const s of [-1, 1]) {
+          bake(hi, s * (rx + 0.14), baseY + rH + 0.15, 0, 0.18, 0.24, 0.16, 0, 0, s * -0.22, c.copy(cDark));
+          bake(hi, 0, baseY - 0.015, s * (D * 0.5 - 0.03), W, 0.07, 0.07, 0, 0, 0, c.copy(cDark).lerp(cBase, 0.3));
+          bake(hi, s * (W * 0.5 - 0.03), baseY - 0.015, 0, 0.07, 0.07, D, 0, 0, 0, c.copy(cDark).lerp(cBase, 0.3));
+        }
+      } else if (isX) {
+        // 悬山 / 硬山（横脊朝街宽坡出檐）
+        const ridgeW = hi.roofStyle === 'yingshan' ? hi.w + 0.16 : W;
+        const rL = wp(-ridgeW * 0.5, baseY + rH, 0), rR = wp(ridgeW * 0.5, baseY + rH, 0);
+        const eFL = wp(-ridgeW * 0.5, baseY, D * 0.5), eFR = wp(ridgeW * 0.5, baseY, D * 0.5);
+        const eBL = wp(-ridgeW * 0.5, baseY, -D * 0.5), eBR = wp(ridgeW * 0.5, baseY, -D * 0.5);
+        const ribs = Math.max(9, Math.round(ridgeW / (isTile ? 0.78 : 0.95)));
+        const courses = Math.max(3, Math.round(Math.hypot(D * 0.5, rH) / 1.15));
+        emitSlopePanel(rL, rR, eFR, eFL, ribs, courses, 9);
+        emitSlopePanel(rR, rL, eBL, eBR, ribs, courses, 10);
+        // Main ridge + eave trim + upturned finials on tiled roofs
+        bake(hi, 0, baseY + rH + 0.045, 0, ridgeW + 0.18, 0.14, 0.18, 0, 0, 0, c.copy(cDark));
+        for (const s of [-1, 1]) {
+          bake(hi, 0, baseY - 0.015, s * (D * 0.5 - 0.03), ridgeW, 0.07, 0.07, 0, 0, 0, c.copy(cDark).lerp(cBase, 0.3));
+          if (isTile) {
+            bake(hi, s * (ridgeW * 0.5 + 0.06), baseY + rH + 0.14, 0, 0.16, 0.22, 0.16, 0, 0, s * -0.20, c.copy(cDark));
+          }
+        }
+      } else {
+        // 纵脊高坡悬山（#7 高脊粮仓）
+        const rF = wp(0, baseY + rH, D * 0.5), rB = wp(0, baseY + rH, -D * 0.5);
+        const eLF = wp(-W * 0.5, baseY, D * 0.5), eLB = wp(-W * 0.5, baseY, -D * 0.5);
+        const eRF = wp(W * 0.5, baseY, D * 0.5), eRB = wp(W * 0.5, baseY, -D * 0.5);
+        const ribs = Math.max(8, Math.round(D / 0.85));
+        const courses = Math.max(3, Math.round(Math.hypot(W * 0.5, rH) / 1.25));
+        emitSlopePanel(rB, rF, eLF, eLB, ribs, courses, 11);
+        emitSlopePanel(rF, rB, eRB, eRF, ribs, courses, 12);
+        bake(hi, 0, baseY + rH + 0.05, 0, 0.20, 0.14, D + 0.18, 0, 0, 0, c.copy(cDark));
+        for (const s of [-1, 1]) {
+          bake(hi, s * (W * 0.5 - 0.03), baseY - 0.015, 0, 0.07, 0.07, D, 0, 0, 0, c.copy(cDark).lerp(cBase, 0.3));
         }
       }
-      // A shadow under the thin eave and a restrained ridge, within old overhangs.
-      c.copy(cRoofDark).lerp(cRoof, 0.35);
-      for (const side of [-1, 1]) {
-        bake(hi, side * (W * 0.5 - 0.035), baseY - 0.018, 0, 0.07, 0.075, D, 0, c);
-        const angle = Math.atan2(hc.roofHeight, W * 0.5) * -side;
-        for (const end of [-1, 1]) bake(hi, side * W * 0.25, baseY + hc.roofHeight * 0.5 - 0.014,
-          end * (D * 0.5 - 0.025), len - 0.08, 0.055, 0.05, angle, c);
+
+      // Front veranda sloping canopy roof (inherits winter snow seamlessly inside houses-tiles!)
+      if (hi.porchDepth > 0) {
+        const pw = hi.w * 0.5 + 0.34;
+        const pz0 = hi.d * 0.5 - 0.04;
+        const pz1 = hi.d * 0.5 + hi.porchDepth + 0.34;
+        const py0 = baseY + 0.04;
+        const py1 = baseY - 0.44;
+        emitSlopePanel(wp(-pw, py0, pz0), wp(pw, py0, pz0), wp(pw, py1, pz1), wp(-pw, py1, pz1), Math.max(7, Math.round(hi.w / 1.05)), 2, 21);
+        bake(hi, 0, py1 - 0.02, pz1 - 0.03, pw * 2 + 0.08, 0.07, 0.07, 0, 0, 0, c.copy(cDark));
       }
-      c.copy(cRoof).lerp(cRoofDark, 0.22);
-      bake(hi, 0, baseY + hc.roofHeight + 0.022, 0, 0.17, 0.09, D, 0, c);
+
+      // Side lean-to workshop/granary shed roof (also snow-covered in winter!)
+      if (hi.sideShed) {
+        const sh = hi.sideShed;
+        const s = sh.side;
+        const sx0 = s * (hi.w * 0.5 - 0.05);
+        const sx1 = s * (hi.w * 0.5 + sh.w + 0.30);
+        const szH = sh.d * 0.5 + 0.22;
+        const sy0 = hi.gy + sh.h + 0.48;
+        const sy1 = hi.gy + sh.h - 0.04;
+        if (s > 0) {
+          emitSlopePanel(wp(sx0, sy0, szH), wp(sx0, sy0, -szH), wp(sx1, sy1, -szH), wp(sx1, sy1, szH), 5, 2, 25);
+        } else {
+          emitSlopePanel(wp(sx0, sy0, -szH), wp(sx0, sy0, szH), wp(sx1, sy1, szH), wp(sx1, sy1, -szH), 5, 2, 25);
+        }
+        bake(hi, sx1 - s * 0.03, sy1 - 0.02, 0, 0.07, 0.07, szH * 2 + 0.06, 0, 0, 0, c.copy(cDark));
+      }
     }
     box.dispose();
     const geometry = toGeo(detail);
-    geometry.computeVertexNormals(); geometry.computeBoundingBox(); geometry.computeBoundingSphere();
-    const tiles = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ vertexColors: true }));
+    geometry.computeBoundingBox(); geometry.computeBoundingSphere();
+    const tiles = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
     tiles.name = 'houses-tiles';
     group.add(tiles);
   }
@@ -840,7 +1347,7 @@ export function createVillage(cfg, field, pondCfg) {
   chimMesh.instanceMatrix.needsUpdate = true;
   chimMesh.computeBoundingSphere();
   group.add(chimMesh);
-  // 压边石：半埋的小石头，一个 InstancedMesh 收掉（不额外占太多 draw call）
+  // 压边石：保持原有 rand() 序列稳定，同时过滤掉落入扩大后屋舍与前廊地基内的碎石
   if (laneStones.length) {
     const stMesh = new THREE.InstancedMesh(
       new THREE.IcosahedronGeometry(1, 0),
@@ -849,15 +1356,34 @@ export function createVillage(cfg, field, pondCfg) {
     );
     stMesh.name = 'lane-stones';
     const so = new THREE.Object3D();
+    let kept = 0;
     for (let i = 0; i < laneStones.length; i++) {
       const s = laneStones[i];
+      const rx = (rand() - 0.5) * 0.4;
+      const rz = (rand() - 0.5) * 0.4;
+      const dh = (rand() - 0.5) * 0.02;
+      const dl = (rand() - 0.5) * 0.1;
+      let insideHouse = false;
+      for (let hi = 0; hi < houseInfo.length; hi++) {
+        const hs = houseInfo[hi];
+        const dx = s.x - hs.x, dz = s.z - hs.z;
+        const c = Math.cos(hs.rot), sn = Math.sin(hs.rot);
+        const lx = dx * c - dz * sn, lz = dx * sn + dz * c;
+        if (Math.abs(lx) < hs.w * 0.5 + 0.38 && Math.abs(lz) < hs.d * 0.5 + (hs.porchDepth || 0) + 0.38) {
+          insideHouse = true;
+          break;
+        }
+      }
+      if (insideHouse) continue;
       so.position.set(s.x, s.y, s.z);
-      so.rotation.set((rand() - 0.5) * 0.4, s.rot, (rand() - 0.5) * 0.4);
+      so.rotation.set(rx, s.rot, rz);
       so.scale.set(s.sx, s.sy, s.sz);
       so.updateMatrix();
-      stMesh.setMatrixAt(i, so.matrix);
-      stMesh.setColorAt(i, tmp.copy(cCurb).offsetHSL(0, (rand() - 0.5) * 0.02, (rand() - 0.5) * 0.1));
+      stMesh.setMatrixAt(kept, so.matrix);
+      stMesh.setColorAt(kept, tmp.copy(cCurb).offsetHSL(0, dh, dl));
+      kept++;
     }
+    stMesh.count = kept;
     stMesh.instanceMatrix.needsUpdate = true;
     if (stMesh.instanceColor) stMesh.instanceColor.needsUpdate = true;
     stMesh.computeBoundingSphere();
@@ -902,14 +1428,42 @@ export function createVillage(cfg, field, pondCfg) {
         }
       }
       if (bad) continue;
-      const gy = field.sample(bx, bz);
-      dummy.position.set(bx, gy - 0.05, bz);
-      dummy.rotation.set(0, rand() * 6.28, 0);
+      const yaw = rand() * 6.28;
       const sy = 0.78 + rand() * 0.4;
-      dummy.scale.set(0.9 + rand() * 0.25, sy, 0.9 + rand() * 0.25);
+      const sx = 0.9 + rand() * 0.25;
+      const sz = 0.9 + rand() * 0.25;
+      bambooSpots.push([bx, bz, sy]);
+      // Keep rendered bamboo clumps cleanly outside expanded house/veranda/side-shed footprints
+      let tx = bx;
+      let tz = bz;
+      for (let hi = 0; hi < houseInfo.length; hi++) {
+        const hs = houseInfo[hi];
+        const dx = tx - hs.x;
+        const dz = tz - hs.z;
+        const c = Math.cos(hs.rot);
+        const sn = Math.sin(hs.rot);
+        const lx = dx * c - dz * sn;
+        const lz = dx * sn + dz * c;
+        const padX = hs.w * 0.5 + (hs.sideShed ? hs.sideShed.w : 0) + 1.15;
+        const padZ = hs.d * 0.5 + (hs.porchDepth || 0) + 1.15;
+        if (Math.abs(lx) < padX && Math.abs(lz) < padZ) {
+          const penX = padX - Math.abs(lx);
+          const penZ = padZ - Math.abs(lz);
+          let nlx = lx;
+          let nlz = lz;
+          if (penZ <= penX) nlz = lz >= 0 ? padZ : -padZ;
+          else nlx = lx >= 0 ? padX : -padX;
+          tx = hs.x + nlx * c + nlz * sn;
+          tz = hs.z - nlx * sn + nlz * c;
+        }
+      }
+      const gy = field.sample(tx, tz);
+      dummy.position.set(tx, gy - 0.05, tz);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(sx, sy, sz);
       dummy.updateMatrix();
       clumps.setMatrixAt(placed, dummy.matrix);
-      bambooSpots.push([bx, bz, sy]);
+      floraBlockers.push({ x: tx, z: tz, hw: 0.52, hd: 0.52, rot: 0, minY: gy - 0.1, maxY: gy + 4.0 * sy, source: 'village-bamboo' });
       placed++;
     }
     bb.count = placed;
@@ -1042,15 +1596,40 @@ export function createVillage(cfg, field, pondCfg) {
   for (let i = 0; i < spots.length; i++) {
     const mx = spots[i][0];
     const mz = spots[i][1];
-    const gy = field.sample(mx, mz);
     const h = 2.0 + rand() * 1.0;
     const r = mb.radiusRange[0] + rand() * (mb.radiusRange[1] - mb.radiusRange[0]);
     mulberrySpots.push([mx, mz, r, h]);
-    dummy.position.set(mx, gy, mz);
+    // Keep rendered mulberry trunks and crowns cleanly outside enterable house interiors.
+    let tx = mx;
+    let tz = mz;
+    for (let hi = 0; hi < houseInfo.length; hi++) {
+      const hs = houseInfo[hi];
+      const dx = tx - hs.x;
+      const dz = tz - hs.z;
+      const c = Math.cos(hs.rot);
+      const s = Math.sin(hs.rot);
+      const lx = dx * c - dz * s;
+      const lz = dx * s + dz * c;
+      const padX = hs.w * 0.5 + (hs.sideShed ? hs.sideShed.w : 0) + r + 0.55;
+      const padZ = hs.d * 0.5 + (hs.porchDepth || 0) + r + 0.55;
+      if (Math.abs(lx) < padX && Math.abs(lz) < padZ) {
+        const penX = padX - Math.abs(lx);
+        const penZ = padZ - Math.abs(lz);
+        let nlx = lx;
+        let nlz = lz;
+        if (penZ <= penX) nlz = lz >= 0 ? padZ : -padZ;
+        else nlx = lx >= 0 ? padX : -padX;
+        tx = hs.x + nlx * c + nlz * s;
+        tz = hs.z - nlx * s + nlz * c;
+      }
+    }
+    const gy = field.sample(tx, tz);
+    dummy.position.set(tx, gy, tz);
     dummy.rotation.set((rand() - 0.5) * 0.05, rand() * 6.28, (rand() - 0.5) * 0.05);
     dummy.scale.set(1, h, 1);
     dummy.updateMatrix();
     trunks.setMatrixAt(placed, dummy.matrix);
+    floraBlockers.push({ x: tx, z: tz, hw: 0.22, hd: 0.22, rot: 0, minY: gy - 0.1, maxY: gy + h, source: 'village-mulberry', mx: mx, mz: mz });
     // 主枝：从树干 2/3 高处斜着分开
     for (let b = 0; b < 3; b++) {
       const a = b * 2.39996 + rand() * 0.48;
@@ -1058,7 +1637,7 @@ export function createVillage(cfg, field, pondCfg) {
       const len = h * (0.38 + rand() * 0.2);
       const dir = new THREE.Vector3(Math.cos(a) * Math.sin(tilt), Math.cos(tilt), Math.sin(a) * Math.sin(tilt)).normalize();
       const q = new THREE.Quaternion().setFromUnitVectors(upVec, dir);
-      dummy.position.set(mx, gy + h * (0.53 + b * 0.065), mz);
+      dummy.position.set(tx, gy + h * (0.53 + b * 0.065), tz);
       dummy.quaternion.copy(q);
       dummy.scale.set(1, len, 1);
       dummy.updateMatrix();
@@ -1074,9 +1653,9 @@ export function createVillage(cfg, field, pondCfg) {
       const off = c2 === 0 ? 0 : coreSpread * r * (0.62 + rand() * 0.35);
       const rr = r * (coreR[c2 % coreR.length] ?? coreR[coreR.length - 1]) * (0.9 + rand() * 0.2);
       dummy.position.set(
-        mx + Math.cos(ca) * off,
+        tx + Math.cos(ca) * off,
         gy + cy0 + (c2 === 0 ? 0 : (rand() - 0.65) * r * 0.46),
-        mz + Math.sin(ca) * off
+        tz + Math.sin(ca) * off
       );
       dummy.quaternion.setFromEuler(new THREE.Euler(rand() * 0.8, rand() * 6.28, rand() * 0.8));
       dummy.scale.set(rr, rr * (0.63 + rand() * 0.16), rr);
@@ -1258,6 +1837,8 @@ export function createVillage(cfg, field, pondCfg) {
   return {
     group: group,
     blockers: blockers,
+    wallBlockers: wallBlockers,
+    floraBlockers: floraBlockers,
     houses: houses,
     houseInfo: houseInfo,
     chimneys: chimneys,

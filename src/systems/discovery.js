@@ -18,13 +18,31 @@ export function createDiscovery(options = {}) {
   const projected = new Vector3(), cameraEye = new Vector3(), cameraDirection = new Vector3(), toTarget = new Vector3();
   let current = null, enabled = false, disposed = false, elapsed = .18, selections = 0, projections = 0;
   let lastLeft = '', lastTop = '', lastName = '';
+  let cachedRect = null;
+  function invalidateRect() { cachedRect = null; }
+  function getCanvasRect() {
+    if (cachedRect) return cachedRect;
+    cachedRect = canvas?.getBoundingClientRect?.() || { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+    return cachedRect;
+  }
   let windowFocused = typeof document.hasFocus === 'function' ? document.hasFocus() : true;
+  function hasOpenDialog() {
+    if (typeof document.getElementsByTagName === 'function') {
+      const dialogs = document.getElementsByTagName('dialog');
+      for (let i = 0; i < dialogs.length; i++) {
+        if (dialogs[i].open) return true;
+      }
+      return false;
+    }
+    return Boolean(document.querySelector?.('dialog[open]'));
+  }
   function allowed() {
     return !disposed && enabled && windowFocused && !document.hidden && !guide.isOpen && !editable(document.activeElement) &&
       !document.body?.classList?.contains?.('god-flight') && !player?.state?.godFlight &&
       !document.body?.classList?.contains?.('cruise-active') &&
+      !document.body?.classList?.contains?.('talk-replies-open') &&
       !document.body.classList.contains('map-open') && !document.body.classList.contains('quest-open') && !(typeof journal?.isOpen === 'function' ? journal.isOpen() : journal?.isOpen) &&
-      !document.querySelector('dialog[open]') && (typeof options.canOpen !== 'function' || options.canOpen());
+      !hasOpenDialog() && (typeof options.canOpen !== 'function' || options.canOpen());
   }
   function sight() {
     const s = player?.state;
@@ -49,13 +67,15 @@ export function createDiscovery(options = {}) {
     if (toTarget.copy(projected).sub(cameraEye).dot(cameraDirection) <= 0 || sightBlocked(cameraEye, discoverySightPoint(cameraEye, target), blockers, field)) { label.hidden = true; return false; }
     projected.project(camera); projections++;
     if (!Number.isFinite(projected.x) || !Number.isFinite(projected.y) || projected.z < -1 || projected.z > 1 || Math.abs(projected.x) > .94 || Math.abs(projected.y) > .92) { label.hidden = true; return false; }
-    const rect = canvas?.getBoundingClientRect?.() || { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+    const rect = getCanvasRect();
     let x = rect.left + (projected.x * .5 + .5) * rect.width;
     let y = rect.top + (-projected.y * .5 + .5) * rect.height;
-    if (document.body?.classList?.contains?.('touch-active') && rect.width > 120 && rect.height > 260) {
-      const topPad = rect.height <= 500 ? 96 : 186;
-      const botPad = rect.height <= 500 ? 108 : 162;
-      x = Math.max(rect.left + 54, Math.min(rect.left + rect.width - 54, x));
+    if (rect.width > 120 && rect.height > 260) {
+      const isTouch = Boolean(document.body?.classList?.contains?.('touch-active'));
+      const topPad = isTouch ? (rect.height <= 500 ? 96 : 186) : 84;
+      const botPad = isTouch ? (rect.height <= 500 ? 108 : 162) : 96;
+      const sidePad = isTouch ? 54 : 68;
+      x = Math.max(rect.left + sidePad, Math.min(rect.left + rect.width - sidePad, x));
       y = Math.max(rect.top + topPad, Math.min(rect.top + rect.height - botPad, y));
     }
     const nextLeft = x + 'px', nextTop = y + 'px', nextName = catalogueEntry(target.id).name;
@@ -96,7 +116,7 @@ export function createDiscovery(options = {}) {
     const target = valid(current, sight());
     if (!target || !project(target)) { clear(); return false; }
     const entry = catalogueEntry(target.id);
-    if (!entry || !guide.open(entry, false)) return false;
+    if (!entry || !guide.open(entry, false, target.id)) return false;
     const fresh = typeof journal?.observe === 'function' ? journal.observe(target.id) : false;
     guide.setRecorded(fresh); clear(); return true;
   }
@@ -107,7 +127,7 @@ export function createDiscovery(options = {}) {
     openCurrent();
   }
   label.addEventListener?.('click', onLabelClick);
-  window.addEventListener('blur', blur); window.addEventListener('focus', focus); document.addEventListener('visibilitychange', visibility);
+  window.addEventListener('blur', blur); window.addEventListener('focus', focus); window.addEventListener('resize', invalidateRect); document.addEventListener('visibilitychange', visibility);
   return {
     update(dt, active = true) {
       if (disposed) return;
@@ -151,6 +171,6 @@ export function createDiscovery(options = {}) {
     get isOpen() { return guide.isOpen; },
     get current() { const t = allowed() ? valid(current, sight()) : null; return t ? { id: t.id, name: catalogueEntry(t.id).name, x: t.x, y: t.y, z: t.z, range: t.range, source: t.source } : null; },
     getStats() { return { targets: targets.length, kinds: [...new Set(targets.map(t => t.id))], dynamicTargets: targets.filter(t => t.resolve).length, selections, projections, labelVisible: !label.hidden, isOpen: guide.isOpen }; },
-    dispose() { if (disposed) return; disposed = true; clear(); guide.dispose(); label.removeEventListener?.('click', onLabelClick); label.remove(); window.removeEventListener('blur', blur); window.removeEventListener('focus', focus); document.removeEventListener('visibilitychange', visibility); }
+    dispose() { if (disposed) return; disposed = true; clear(); guide.dispose(); label.removeEventListener?.('click', onLabelClick); label.remove(); window.removeEventListener('blur', blur); window.removeEventListener('focus', focus); window.removeEventListener('resize', invalidateRect); document.removeEventListener('visibilitychange', visibility); }
   };
 }

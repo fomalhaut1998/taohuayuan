@@ -3,6 +3,9 @@ import {
   livingStep, awayVector, sightClear, safeSegment, createEncounter, encounterEvent,
   capsuleProfile, capsuleGap, safeStep, steerAroundCapsule
 } from './living-behavior.js';
+import {
+  PLAYER_ENTITY_RADIUS, personBodyRadius, animalCapsuleOf, isEntityActive
+} from './entity-collision.js';
 import { createFaunaModels } from './fauna-models.js';
 import { attachFaunaState, createFaunaMaterial, FAUNA_KIND, FAUNA_MOTION_DEFAULTS } from './fauna-motion.js';
 
@@ -238,10 +241,13 @@ export function createFauna(cfg, field, sound, context = {}) {
       a.targetYaw = Math.atan2(a.tx - a.x, a.tz - a.z);
       a.cool = Math.max(a.cool, 2);
     } else if (a.kind === 'ox') {
-      // 回首：转身面向玩家、轻点头、慢迈一小步，不追不逃，与犬的跟随区分。
+      // 回首：转身面向玩家、轻点头、慢迈一小步，绝不逼近到穿入玩家躯干。
       a.targetYaw = Math.atan2(px - a.x, pz - a.z);
-      a.tx = a.x + Math.sin(a.targetYaw) * r.glanceStep;
-      a.tz = a.z + Math.cos(a.targetYaw) * r.glanceStep;
+      const distP = Math.hypot(px - a.x, pz - a.z);
+      const minStop = a.capFront + a.capRadius + PLAYER_ENTITY_RADIUS + 0.24;
+      const glanceMove = Math.max(0, Math.min(r.glanceStep, distP - minStop));
+      a.tx = a.x + Math.sin(a.targetYaw) * glanceMove;
+      a.tz = a.z + Math.cos(a.targetYaw) * glanceMove;
       a.mode = 'glance';
       a.timer = r.glanceDuration;
       a.pitch = r.nod;
@@ -261,7 +267,25 @@ export function createFauna(cfg, field, sound, context = {}) {
     return soundName(a.kind);
   }
 
-  function steerAnimalStep(a, idx, dx, dz, d, stepLen, hab) {
+  const _extraCap = { rear: 0, front: 0, radius: 0.35, mass: 1 };
+
+  function isAnimalExtra(p) {
+    return p.kind === 'buffalo' || p.kind === 'ox' || p.kind === 'deer' || p.kind === 'goat';
+  }
+
+  function playerObstacleValid(a, px, pz, hab) {
+    if (hab.playerActive === false || !Number.isFinite(px) || !Number.isFinite(pz)) return false;
+    if (Math.abs(px - a.x) > 4.5 || Math.abs(pz - a.z) > 4.5) return false;
+    if (Number.isFinite(hab.playerY) && Number.isFinite(a.y)) {
+      const aH = a.kind === 'ox' ? (a.mode === 'sleep' ? 0.96 : 1.48)
+        : a.kind === 'dog' ? (a.mode === 'sleep' ? 0.42 : 0.74)
+        : a.kind === 'bird' ? 0.28 : 0.50;
+      if (hab.playerY >= a.y + aH - 0.08 || hab.playerY + 1.72 <= a.y + 0.08) return false;
+    }
+    return true;
+  }
+
+  function steerAnimalStep(a, idx, dx, dz, d, stepLen, hab, px, pz) {
     const ux = dx / d, uz = dz / d;
     if (isAirborne(a) || stepLen <= 1e-6) {
       a.x += ux * stepLen;
@@ -293,18 +317,16 @@ export function createFauna(cfg, field, sound, context = {}) {
       }
     }
 
-    // 2. Homestead sculpted animals (water buffalo, hen brood, doorway yellow dog)
+    // 2. Homestead / wilds sculpted animals (water buffalo, hen brood, doorway yellow dog, goats, deer)
     const extraAnimals = hab.extraAnimals;
     if (extraAnimals) {
       for (let j = 0; j < extraAnimals.length; j++) {
         const b = extraAnimals[j];
-        if (!b || !Number.isFinite(b.x) || !Number.isFinite(b.z)) continue;
-        if (Math.abs(b.x - a.x) > 4.5 || Math.abs(b.z - a.z) > 4.5) continue;
-        const bRear = b.rear ?? b.capRear ?? 0;
-        const bFront = b.front ?? b.capFront ?? 0;
-        const bRad = b.radius ?? b.capRadius ?? 0.35;
-        capsuleGap(a.x, a.z, a.yaw, a.capRear, a.capFront, a.capRadius, b.x, b.z, b.yaw || 0, bRear, bFront, bRad, _gap);
-        const margin = (a.kind === 'ox' || b.kind === 'buffalo') ? 0.62 : 0.36;
+        if (!b || !(Math.abs(b.x - a.x) <= 4.5 && Math.abs(b.z - a.z) <= 4.5)) continue;
+        if (!isEntityActive(b, true)) continue;
+        const cp = animalCapsuleOf(b, _extraCap);
+        capsuleGap(a.x, a.z, a.yaw, a.capRear, a.capFront, a.capRadius, b.x, b.z, b.yaw || 0, cp.rear, cp.front, cp.radius, _gap);
+        const margin = (a.kind === 'ox' || b.kind === 'buffalo' || b.kind === 'ox') ? 0.62 : 0.36;
         if (_gap.gap < minGap) { minGap = _gap.gap; worstNx = _gap.nx; worstNz = _gap.nz; }
         steerAroundCapsule(ux, uz, _gap, margin, 1, _steer);
         if (_steer.weight > 0) {
@@ -320,9 +342,9 @@ export function createFauna(cfg, field, sound, context = {}) {
       if (!groupList) continue;
       for (let j = 0; j < groupList.length; j++) {
         const p = groupList[j];
-        if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.z)) continue;
-        if (Math.abs(p.x - a.x) > 4.2 || Math.abs(p.z - a.z) > 4.2) continue;
-        const rP = (p.basket ? 0.34 : 0.30) * (p.s || p.scale || 1);
+        if (!p || !(Math.abs(p.x - a.x) <= 4.2 && Math.abs(p.z - a.z) <= 4.2)) continue;
+        if (!isEntityActive(p, false) || (src === 1 && isAnimalExtra(p))) continue;
+        const rP = personBodyRadius(p);
         capsuleGap(a.x, a.z, a.yaw, a.capRear, a.capFront, a.capRadius, p.x, p.z, 0, 0, 0, rP, _gap);
         const margin = a.kind === 'ox' ? 0.56 : 0.34;
         if (_gap.gap < minGap) { minGap = _gap.gap; worstNx = _gap.nx; worstNz = _gap.nz; }
@@ -331,6 +353,18 @@ export function createFauna(cfg, field, sound, context = {}) {
           steerX += _steer.x; steerZ += _steer.z;
           if (_steer.weight > maxW) maxW = _steer.weight;
         }
+      }
+    }
+
+    // 4. On-foot player
+    if (a.kind !== 'bird' && playerObstacleValid(a, px, pz, hab)) {
+      capsuleGap(a.x, a.z, a.yaw, a.capRear, a.capFront, a.capRadius, px, pz, 0, 0, 0, PLAYER_ENTITY_RADIUS, _gap);
+      const margin = a.kind === 'ox' ? 0.58 : a.kind === 'dog' ? 0.36 : 0.32;
+      if (_gap.gap < minGap) { minGap = _gap.gap; worstNx = _gap.nx; worstNz = _gap.nz; }
+      steerAroundCapsule(ux, uz, _gap, margin, 1, _steer);
+      if (_steer.weight > 0) {
+        steerX += _steer.x; steerZ += _steer.z;
+        if (_steer.weight > maxW) maxW = _steer.weight;
       }
     }
 
@@ -391,7 +425,7 @@ export function createFauna(cfg, field, sound, context = {}) {
     return _stepRes;
   }
 
-  function targetBlockedByOccupant(a, idx, hab) {
+  function targetBlockedByOccupant(a, idx, hab, px, pz) {
     for (let j = 0; j < animals.length; j++) {
       if (j === idx) continue;
       const b = animals[j];
@@ -407,14 +441,12 @@ export function createFauna(cfg, field, sound, context = {}) {
     if (extraAnimals) {
       for (let j = 0; j < extraAnimals.length; j++) {
         const b = extraAnimals[j];
-        if (!b || !Number.isFinite(b.x) || !Number.isFinite(b.z)) continue;
-        if (Math.abs(b.x - a.tx) > 2.4 || Math.abs(b.z - a.tz) > 2.4) continue;
-        const bRear = b.rear ?? b.capRear ?? 0;
-        const bFront = b.front ?? b.capFront ?? 0;
-        const bRad = b.radius ?? b.capRadius ?? 0.35;
-        capsuleGap(a.tx, a.tz, a.yaw, a.capRear, a.capFront, a.capRadius, b.x, b.z, b.yaw || 0, bRear, bFront, bRad, _gap);
+        if (!b || !(Math.abs(b.x - a.tx) <= 2.4 && Math.abs(b.z - a.tz) <= 2.4)) continue;
+        if (!isEntityActive(b, true)) continue;
+        const cp = animalCapsuleOf(b, _extraCap);
+        capsuleGap(a.tx, a.tz, a.yaw, a.capRear, a.capFront, a.capRadius, b.x, b.z, b.yaw || 0, cp.rear, cp.front, cp.radius, _gap);
         if (_gap.gap < 0.04) {
-          capsuleGap(a.x, a.z, a.yaw, a.capRear, a.capFront, a.capRadius, b.x, b.z, b.yaw || 0, bRear, bFront, bRad, _gap);
+          capsuleGap(a.x, a.z, a.yaw, a.capRear, a.capFront, a.capRadius, b.x, b.z, b.yaw || 0, cp.rear, cp.front, cp.radius, _gap);
           if (_gap.gap < 0.24) return true;
         }
       }
@@ -424,9 +456,9 @@ export function createFauna(cfg, field, sound, context = {}) {
       if (!groupList) continue;
       for (let j = 0; j < groupList.length; j++) {
         const p = groupList[j];
-        if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.z)) continue;
-        if (Math.abs(p.x - a.tx) > 2.0 || Math.abs(p.z - a.tz) > 2.0) continue;
-        const rP = (p.basket ? 0.34 : 0.30) * (p.s || p.scale || 1);
+        if (!p || !(Math.abs(p.x - a.tx) <= 2.0 && Math.abs(p.z - a.tz) <= 2.0)) continue;
+        if (!isEntityActive(p, false) || (src === 1 && isAnimalExtra(p))) continue;
+        const rP = personBodyRadius(p);
         capsuleGap(a.tx, a.tz, a.yaw, a.capRear, a.capFront, a.capRadius, p.x, p.z, 0, 0, 0, rP, _gap);
         if (_gap.gap < 0.04) {
           capsuleGap(a.x, a.z, a.yaw, a.capRear, a.capFront, a.capRadius, p.x, p.z, 0, 0, 0, rP, _gap);
@@ -434,17 +466,47 @@ export function createFauna(cfg, field, sound, context = {}) {
         }
       }
     }
+    if (a.kind !== 'bird' && playerObstacleValid(a, px, pz, hab) && Math.abs(px - a.tx) <= 2.2 && Math.abs(pz - a.tz) <= 2.2) {
+      capsuleGap(a.tx, a.tz, a.yaw, a.capRear, a.capFront, a.capRadius, px, pz, 0, 0, 0, PLAYER_ENTITY_RADIUS, _gap);
+      if (_gap.gap < 0.04) {
+        capsuleGap(a.x, a.z, a.yaw, a.capRear, a.capFront, a.capRadius, px, pz, 0, 0, 0, PLAYER_ENTITY_RADIUS, _gap);
+        if (_gap.gap < 0.24) return true;
+      }
+    }
     return false;
   }
+
+  let faunaInitialized = false;
+  let faunaNeedsVisualSync = true;
+  let faunaVisualTick = 0;
+  let faunaHiddenAcc = 0;
 
   function update(dt, elapsed, px, pz, currentContext = context) {
     // Pause/hidden-tab time is not simulation time. Never integrate a stale
     // wall-clock delta or derive animation from elapsed (which may jump on resume).
     dt = livingStep(dt);
     if (!dt) return;
-    dt = Math.min(dt, motion.maxStep > 0 ? motion.maxStep : FAUNA_MOTION_DEFAULTS.maxStep);
+    const maxStep = motion.maxStep > 0 ? motion.maxStep : FAUNA_MOTION_DEFAULTS.maxStep;
+    const groupHidden = group.visible === false && faunaInitialized;
+    if (groupHidden) {
+      faunaNeedsVisualSync = true;
+      faunaHiddenAcc += dt;
+      if (faunaHiddenAcc < 0.25) return;
+      dt = Math.min(faunaHiddenAcc, maxStep);
+      faunaHiddenAcc = 0;
+    } else {
+      if (faunaHiddenAcc > 0) {
+        dt = Math.min(dt + faunaHiddenAcc, maxStep);
+        faunaHiddenAcc = 0;
+      } else {
+        dt = Math.min(dt, maxStep);
+      }
+      faunaVisualTick++;
+    }
     if (currentContext === context) {
       habitat = context;
+    } else if (currentContext && currentContext.blockers === context.blockers) {
+      habitat = currentContext;
     } else {
       for (const k in _mergedHabitat) delete _mergedHabitat[k];
       Object.assign(_mergedHabitat, context, currentContext);
@@ -557,7 +619,7 @@ export function createFauna(cfg, field, sound, context = {}) {
         const d = Math.hypot(dx, dz);
         if (d > 0.12) {
           const step = Math.min(d, r.fleeSpeed * dt);
-          const mv = steerAnimalStep(a, i, dx, dz, d, step, habitat);
+          const mv = steerAnimalStep(a, i, dx, dz, d, step, habitat, px, pz);
           a.targetYaw = Math.atan2(mv.dirX, mv.dirZ);
           moving = mv.moved;
         }
@@ -592,7 +654,7 @@ export function createFauna(cfg, field, sound, context = {}) {
         const d = Math.hypot(dx, dz);
         if (d > 0.05) {
           const step = Math.min(d, r.glanceSpeed * dt);
-          const mv = steerAnimalStep(a, i, dx, dz, d, step, habitat);
+          const mv = steerAnimalStep(a, i, dx, dz, d, step, habitat, px, pz);
           moving = mv.moved;
         }
         a.pitch = Math.max(0, a.pitch - dt * (r.nod / r.glanceDuration));
@@ -609,7 +671,7 @@ export function createFauna(cfg, field, sound, context = {}) {
         const d = Math.hypot(dx, dz);
         if (d > 0.1) {
           const step = Math.min(d, r.paddleSpeed * dt);
-          const mv = steerAnimalStep(a, i, dx, dz, d, step, habitat);
+          const mv = steerAnimalStep(a, i, dx, dz, d, step, habitat, px, pz);
           a.targetYaw = Math.atan2(mv.dirX, mv.dirZ);
           moving = mv.moved;
         }
@@ -628,7 +690,7 @@ export function createFauna(cfg, field, sound, context = {}) {
         const tx = a.tx-a.x, tz = a.tz-a.z, targetDistance = Math.hypot(tx,tz);
         if (targetDistance > 0.001) {
           const step = Math.min(targetDistance, r.followSpeed * dt);
-          const mv = steerAnimalStep(a, i, tx, tz, targetDistance, step, habitat);
+          const mv = steerAnimalStep(a, i, tx, tz, targetDistance, step, habitat, px, pz);
           moving = mv.moved;
         }
         if (a.timer <= 0 || d > r.leash) {
@@ -640,12 +702,12 @@ export function createFauna(cfg, field, sound, context = {}) {
         const dx = a.tx - a.x;
         const dz = a.tz - a.z;
         const d = Math.hypot(dx, dz);
-        if (d < 0.45 || (d < 1.15 && targetBlockedByOccupant(a, i, habitat))) {
+        if (d < 0.45 || (d < 1.15 && targetBlockedByOccupant(a, i, habitat, px, pz))) {
           a.mode = wantsRest ? 'sleep' : 'idle';
           a.timer = pauseMin + rand() * (pauseMax - pauseMin);
         } else {
           const step = Math.min(d, a.speed * dt);
-          const mv = steerAnimalStep(a, i, dx, dz, d, step, habitat);
+          const mv = steerAnimalStep(a, i, dx, dz, d, step, habitat, px, pz);
           a.targetYaw = Math.atan2(mv.dirX, mv.dirZ);
           moving = mv.moved;
         }
@@ -710,12 +772,12 @@ export function createFauna(cfg, field, sound, context = {}) {
         const dx = a.tx - a.x;
         const dz = a.tz - a.z;
         const d = Math.hypot(dx, dz);
-        if (d < 0.3 || (d < 1.05 && targetBlockedByOccupant(a, i, habitat))) {
+        if (d < 0.3 || (d < 1.05 && targetBlockedByOccupant(a, i, habitat, px, pz))) {
           a.mode = 'idle';
           a.timer = pauseMin + rand() * (pauseMax - pauseMin);
         } else {
           const step = Math.min(d, a.speed * dt);
-          const mv = steerAnimalStep(a, i, dx, dz, d, step, habitat);
+          const mv = steerAnimalStep(a, i, dx, dz, d, step, habitat, px, pz);
           const curveBias = a.kind === 'duck' ? Math.sin(visualClock * 1.8 + a.phase) * 0.24 : 0;
           a.targetYaw = Math.atan2(mv.dirX, mv.dirZ) + curveBias;
           moving = mv.moved;
@@ -726,12 +788,12 @@ export function createFauna(cfg, field, sound, context = {}) {
       _movingFlags[i] = moving ? 1 : 0;
     }
 
-    // Pass 2: Multi-agent capsule relaxation (animals, homestead livestock & villagers)
+    // Pass 2: Multi-agent capsule relaxation (animals, homestead livestock, villagers & player)
     const maxCorr = Math.max(0.09, 4.2 * dt);
     const extraAnimals = habitat.extraAnimals;
     for (let pass = 0; pass < 2; pass++) {
       let hadOverlap = false;
-      // 2a. Grounded sparrows lightly hop aside for approaching cattle, dogs, or people
+      // 2a. Grounded sparrows lightly hop aside for approaching cattle, dogs, people, or player
       for (let i = 0; i < animals.length; i++) {
         const a = animals[i];
         if (a.kind !== 'bird' || isAirborne(a)) continue;
@@ -755,9 +817,9 @@ export function createFauna(cfg, field, sound, context = {}) {
           if (!groupList) continue;
           for (let j = 0; j < groupList.length; j++) {
             const p = groupList[j];
-            if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.z)) continue;
-            if (Math.abs(p.x - a.x) > 1.8 || Math.abs(p.z - a.z) > 1.8) continue;
-            const rP = (p.basket ? 0.34 : 0.30) * (p.s || p.scale || 1);
+            if (!p || !(Math.abs(p.x - a.x) <= 1.8 && Math.abs(p.z - a.z) <= 1.8)) continue;
+            if (!isEntityActive(p, false) || (src === 1 && isAnimalExtra(p))) continue;
+            const rP = personBodyRadius(p);
             capsuleGap(a.x, a.z, a.yaw, 0, 0, a.capRadius + 0.12, p.x, p.z, 0, 0, 0, rP, _gap);
             if (_gap.overlap > 1e-4) {
               hadOverlap = true;
@@ -765,6 +827,17 @@ export function createFauna(cfg, field, sound, context = {}) {
               if (tryDisplaceAnimal(a, _gap.nx * push, _gap.nz * push, habitat) && a.mode === 'idle') {
                 a.quirkDur = 0.34; a.quirkT = Math.max(a.quirkT, 0.22);
               }
+            }
+          }
+        }
+        if (playerObstacleValid(a, px, pz, habitat) && Math.abs(px - a.x) <= 1.8 && Math.abs(pz - a.z) <= 1.8) {
+          capsuleGap(a.x, a.z, a.yaw, 0, 0, a.capRadius + 0.20, px, pz, 0, 0, 0, PLAYER_ENTITY_RADIUS, _gap);
+          if (_gap.overlap > 1e-4) {
+            hadOverlap = true;
+            const push = Math.min(_gap.overlap, Math.max(0.08, 3.6 * dt));
+            if (tryDisplaceAnimal(a, _gap.nx * push, _gap.nz * push, habitat) && a.mode === 'idle') {
+              a.quirkDur = 0.34; a.quirkT = Math.max(a.quirkT, 0.24);
+              a.targetYaw = Math.atan2(_gap.nx, _gap.nz);
             }
           }
         }
@@ -794,19 +867,17 @@ export function createFauna(cfg, field, sound, context = {}) {
         }
       }
 
-      // 2c. Fauna-vs-homestead livestock (water buffalo, hen+chicks, doorway yellow dog)
+      // 2c. Fauna-vs-homestead / wilds livestock (water buffalo, hen+chicks, doorway dog, goats, deer)
       if (extraAnimals) {
         for (let i = 0; i < animals.length; i++) {
           const a = animals[i];
           if (isAirborne(a)) continue;
           for (let j = 0; j < extraAnimals.length; j++) {
             const b = extraAnimals[j];
-            if (!b || !Number.isFinite(b.x) || !Number.isFinite(b.z)) continue;
-            if (Math.abs(b.x - a.x) > 3.5 || Math.abs(b.z - a.z) > 3.5) continue;
-            const bRear = b.rear ?? b.capRear ?? 0;
-            const bFront = b.front ?? b.capFront ?? 0;
-            const bRad = b.radius ?? b.capRadius ?? 0.35;
-            capsuleGap(a.x, a.z, a.yaw, a.capRear, a.capFront, a.capRadius + 0.015, b.x, b.z, b.yaw || 0, bRear, bFront, bRad + 0.015, _gap);
+            if (!b || !(Math.abs(b.x - a.x) <= 3.5 && Math.abs(b.z - a.z) <= 3.5)) continue;
+            if (!isEntityActive(b, true)) continue;
+            const cp = animalCapsuleOf(b, _extraCap);
+            capsuleGap(a.x, a.z, a.yaw, a.capRear, a.capFront, a.capRadius + 0.015, b.x, b.z, b.yaw || 0, cp.rear, cp.front, cp.radius + 0.015, _gap);
             if (_gap.overlap <= 1e-4) continue;
             hadOverlap = true;
             const corr = Math.min(_gap.overlap, maxCorr);
@@ -825,9 +896,9 @@ export function createFauna(cfg, field, sound, context = {}) {
           if (isAirborne(a)) continue;
           for (let j = 0; j < groupList.length; j++) {
             const p = groupList[j];
-            if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.z)) continue;
-            if (Math.abs(p.x - a.x) > 3.2 || Math.abs(p.z - a.z) > 3.2) continue;
-            const rP = (p.basket ? 0.34 : 0.30) * (p.s || p.scale || 1);
+            if (!p || !(Math.abs(p.x - a.x) <= 3.2 && Math.abs(p.z - a.z) <= 3.2)) continue;
+            if (!isEntityActive(p, false) || (isExtra && isAnimalExtra(p))) continue;
+            const rP = personBodyRadius(p);
             capsuleGap(a.x, a.z, a.yaw, a.capRear, a.capFront, a.capRadius + 0.015, p.x, p.z, 0, 0, 0, rP, _gap);
             if (_gap.overlap <= 1e-4) continue;
             hadOverlap = true;
@@ -841,6 +912,23 @@ export function createFauna(cfg, field, sound, context = {}) {
               if (_gap.overlap < curOverlap) a.yaw = _prevYaws[i];
             }
           }
+        }
+      }
+
+      // 2e. Fauna-vs-player (animals yield cleanly out of player capsule; ox rolls back yaw if turning into player)
+      for (let i = 0; i < animals.length; i++) {
+        const a = animals[i];
+        if (isAirborne(a) || a.kind === 'bird') continue;
+        if (!playerObstacleValid(a, px, pz, habitat)) continue;
+        capsuleGap(a.x, a.z, a.yaw, a.capRear, a.capFront, a.capRadius + 0.015, px, pz, 0, 0, 0, PLAYER_ENTITY_RADIUS, _gap);
+        if (_gap.overlap <= 1e-4) continue;
+        hadOverlap = true;
+        const corr = Math.min(_gap.overlap, maxCorr);
+        const moved = tryDisplaceAnimal(a, _gap.nx * corr, _gap.nz * corr, habitat);
+        if (!moved && a.kind === 'ox' && Math.abs(a.yaw - _prevYaws[i]) > 1e-4) {
+          const curOverlap = _gap.overlap;
+          capsuleGap(a.x, a.z, _prevYaws[i], a.capRear, a.capFront, a.capRadius + 0.015, px, pz, 0, 0, 0, PLAYER_ENTITY_RADIUS, _gap);
+          if (_gap.overlap < curOverlap) a.yaw = _prevYaws[i];
         }
       }
       if (!hadOverlap) break;
@@ -935,7 +1023,7 @@ export function createFauna(cfg, field, sound, context = {}) {
       if (a.x !== _preX[i] || a.z !== _preZ[i] || Math.abs(a.lift - _preLift[i]) > 1e-4) {
         _speciesDirty[a.speciesIdx] = 1;
       }
-      writePose(a, bob, reaction);
+      if (!groupHidden) writePose(a, bob, reaction);
 
       // 靠近才叫（睡眠安静不喧闹）：按 kind 分派声音函数，去掉 chicken/dog 硬编码分支。
       if (a.mode !== 'sleep' && distPlayer < cfg.soundRadius) {
@@ -948,13 +1036,20 @@ export function createFauna(cfg, field, sound, context = {}) {
         }
       }
     }
+    faunaInitialized = true;
+    if (groupHidden) return;
+    const forceAll = faunaNeedsVisualSync;
+    faunaNeedsVisualSync = false;
     for (let m = 0; m < group.children.length; m++) {
       const mesh = group.children[m];
       mesh.instanceMatrix.needsUpdate = true;
       mesh.geometry.attributes.faunaState.needsUpdate = true;
       // InstancedMesh caches its world-space sphere; only recompute when an instance moved or lifted.
       // Geometry's sphere already encloses every articulated local pose.
-      if (_speciesDirty[m]) mesh.computeBoundingSphere();
+      if (_speciesDirty[m] || forceAll) {
+        mesh.computeBoundingSphere();
+        _speciesDirty[m] = 0;
+      }
     }
   }
 

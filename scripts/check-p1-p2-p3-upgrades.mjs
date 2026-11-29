@@ -307,8 +307,8 @@ function createDomHarness() {
 {
   assert.deepEqual(
     [...MODAL_BODY_CLASSES],
-    ['map-open', 'field-guide-open', 'scroll-studio-open', 'traveler-guide-open', 'quest-open', 'ink-epilogue-open'],
-    'MODAL_BODY_CLASSES covers all six modal body states'
+    ['map-open', 'field-guide-open', 'scroll-studio-open', 'traveler-guide-open', 'quest-open', 'settings-open', 'ink-epilogue-open'],
+    'MODAL_BODY_CLASSES covers all seven modal body states'
   );
 
   const h = createDomHarness();

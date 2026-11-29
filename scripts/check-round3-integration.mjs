@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { assertWorldConfigContract } from './world-config-delta.mjs';
 import { stripRound6Main } from './round6-main-delta.mjs';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
@@ -8,7 +9,7 @@ const world = JSON.parse(read('../src/data/world.json'));
 const baseline = JSON.parse(read('../.visual-round3-baseline/src/data/world.json'));
 const original = structuredClone(world);
 for (const [parent, key] of [[original, 'exploration'], [original.sound, 'samples'], [original.people, 'living'], [original.fauna, 'living']]) delete parent[key];
-assert.deepEqual(original, baseline, 'no unrelated gameplay, layout, climate, or sound tuning changes');
+assertWorldConfigContract(original, baseline, 'no unrelated gameplay, layout, climate, or sound tuning changes');
 assert.ok(world.fauna.living.fastSpeed > world.player.walkSpeed && world.fauna.living.fastSpeed < world.player.runSpeed, 'normal walking must not count as rushing');
 assert.ok(world.exploration.maxTriangles <= 4500);
 assert.ok(world.sound.samples.maxConcurrent <= 6 && world.sound.samples.maxVoices <= 2);

@@ -423,8 +423,8 @@
       "day": {
         "name": "昼",
         "hint": "日头正好，桃林里只剩风声",
-        "skyTop": "#68A9E2",
-        "skyBottom": "#B6D9F0",
+        "skyTop": "#74A8D8",
+        "skyBottom": "#C0DAEA",
         "fogColor": "#BAD8E7",
         "cloudColor": "#FFFFFF",
         "cloudCover": 0.29,
@@ -979,12 +979,20 @@
     "hair": "#2B2420",
     "hat": "#C9B27E",
     "clothes": [
+      "#3F5A78",
+      "#E4DDCB",
+      "#6B5440",
       "#C8B48C",
-      "#9FAE8E",
-      "#B98E6C",
-      "#8E9AA8",
-      "#C4A25E",
-      "#A8836A"
+      "#4E6B5E",
+      "#8E5A3C"
+    ],
+    "femaleClothes": [
+      "#B05A4A",
+      "#E8E0CE",
+      "#4A6680",
+      "#C98E7E",
+      "#5F7A6A",
+      "#D9C7A0"
     ],
     "pants": [
       "#6E6350",

@@ -4,6 +4,25 @@ import { PROJECT_META } from './project-meta.js';
 
 const SEASON_ORDER = ['spring', 'summer', 'autumn', 'winter'];
 
+const EPILOGUE_SEASON_COPY = Object.freeze({
+  spring: {
+    tag: '春深烟波 · 桃源终章',
+    plain: '山岚复锁，旧志尽湮。昔日渔人所逢之桃花深谷，终隐烟波，不复可得。'
+  },
+  summer: {
+    tag: '夏木重岚 · 桃源终章',
+    plain: '夏木翳日，荷雾遮津。昔日渔人所逢之清塘深谷，终隐翠岚，不复可得。'
+  },
+  autumn: {
+    tag: '秋枫寒水 · 桃源终章',
+    plain: '霜林落叶，旧志半没秋草。昔日渔人所逢之金粟深谷，终隐寒烟，不复可得。'
+  },
+  winter: {
+    tag: '冬雪封津 · 桃源终章',
+    plain: '大雪锁口，旧志尽覆寒霜。昔日渔人所逢之暖灯深谷，终隐素雪，不复可得。'
+  }
+});
+
 const COVER_SEASONS = Object.freeze({
   spring: {
     id: 'spring',
@@ -122,7 +141,9 @@ export function createOpeningCurtain(options = {}) {
   let epilogueCallbacks = { onLinger: null, onReplay: null };
 
   const enterBtn = veilEl?.querySelector?.('#cover-enter-btn') || (hasDom ? document.getElementById('cover-enter-btn') : null);
+  const resumeBtn = veilEl?.querySelector?.('#cover-resume-btn') || (hasDom ? document.getElementById('cover-resume-btn') : null);
   const tipEl = veilEl?.querySelector?.('.ink-tip') || null;
+  let resumeRequested = false;
   const seasonLabelEl = veilEl?.querySelector?.('#cover-season-label') || (hasDom ? document.getElementById('cover-season-label') : null);
   const epigraphEl = veilEl?.querySelector?.('#cover-epigraph') || (hasDom ? document.getElementById('cover-epigraph') : null);
   const seasonBtns = [...(veilEl?.querySelectorAll?.('.cover-season-btn') || [])];
@@ -143,6 +164,9 @@ export function createOpeningCurtain(options = {}) {
   const transClassicEl = veilEl?.querySelector?.('.ink-trans-classic') || null;
   const transPlainEl = veilEl?.querySelector?.('.ink-trans-plain') || null;
   const epilogueEl = veilEl?.querySelector?.('.ink-epilogue-scroll') || null;
+  const epilogueSeasonTagEl = veilEl?.querySelector?.('#epilogue-season-tag') || (hasDom ? document.getElementById('epilogue-season-tag') : null);
+  const epiloguePlainEl = veilEl?.querySelector?.('.ink-epilogue-plain') || null;
+  const epilogueSealsEl = veilEl?.querySelector?.('#epilogue-seals') || (hasDom ? document.getElementById('epilogue-seals') : null);
   const lingerBtn = veilEl?.querySelector?.('#epilogue-linger') || (hasDom ? document.getElementById('epilogue-linger') : null);
   const replayBtn = veilEl?.querySelector?.('#epilogue-replay') || (hasDom ? document.getElementById('epilogue-replay') : null);
   const versionEls = veilEl?.querySelectorAll?.('[data-app-version]') || [];
@@ -243,7 +267,7 @@ export function createOpeningCurtain(options = {}) {
       guideShowTimer = 0;
       if (disposed || transitioning || epilogueOpen) return;
       let text = '';
-      try { text = prepareEntry?.getWelcomeText?.() || ''; } catch (_) {}
+      try { text = prepareEntry?.getWelcomeText?.({ resume: resumeRequested }) || ''; } catch (_) {}
       if (!text) {
         const hintText = document.getElementById('hint')?.textContent || '';
         text = hintText.includes('撑篙')
@@ -628,9 +652,10 @@ export function createOpeningCurtain(options = {}) {
     }
   }
 
-  function startEntry() {
+  function startEntry(entryOpts = null) {
     if (disposed || open || entering || epilogueOpen) return false;
     entering = true;
+    resumeRequested = Boolean(entryOpts && entryOpts.resume);
     sound?.unlock?.();
     try {
       if (sound && !sound.muted && typeof sound.guqinPluck === 'function') {
@@ -641,6 +666,10 @@ export function createOpeningCurtain(options = {}) {
     if (enterBtn) {
       enterBtn.disabled = true;
       enterBtn.setAttribute?.('aria-disabled', 'true');
+    }
+    if (resumeBtn) {
+      resumeBtn.disabled = true;
+      resumeBtn.setAttribute?.('aria-disabled', 'true');
     }
     for (const btn of seasonBtns) {
       btn.disabled = true;
@@ -654,11 +683,11 @@ export function createOpeningCurtain(options = {}) {
       warmupTimer = window.setTimeout(() => {
         warmupTimer = 0;
         if (!disposed && !open) {
-          try { prepareEntry?.triggerWarmup?.(selectedSeason); } catch (_) {}
+          try { prepareEntry?.triggerWarmup?.(selectedSeason, { resume: resumeRequested }); } catch (_) {}
         }
       }, 65);
     } else {
-      try { prepareEntry?.triggerWarmup?.(selectedSeason); } catch (_) {}
+      try { prepareEntry?.triggerWarmup?.(selectedSeason, { resume: resumeRequested }); } catch (_) {}
     }
 
     const minDuration = reducedMotion ? 420 : 1480;
@@ -750,7 +779,27 @@ export function createOpeningCurtain(options = {}) {
 
   function onEnterClick(event) {
     event?.stopPropagation?.();
-    startEntry();
+    startEntry({ resume: false });
+  }
+
+  function onResumeClick(event) {
+    event?.stopPropagation?.();
+    startEntry({ resume: true });
+  }
+
+  function configureResumeOffer() {
+    if (!resumeBtn || autoSkipped) return;
+    let info = null;
+    try { info = prepareEntry?.getResumeInfo?.() || null; } catch (_) {}
+    if (info && info.available) {
+      resumeBtn.textContent = info.label || '续游旧迹';
+      resumeBtn.hidden = false;
+      if (info.season && COVER_SEASONS[info.season] && !(params?.get?.('season') || params?.get?.('phenology'))) {
+        applyCoverSeasonUi(info.season, false);
+      }
+    } else {
+      resumeBtn.hidden = true;
+    }
   }
 
   function onSeasonClick(event) {
@@ -773,7 +822,7 @@ export function createOpeningCurtain(options = {}) {
     }
     if (event.key === 'Enter' || event.key === ' ' || event.code === 'Space') {
       const activeEl = hasDom ? document.activeElement : null;
-      if (activeEl && (activeEl.classList?.contains?.('cover-season-btn') || activeEl.closest?.('.cover-open-source') || activeEl.tagName === 'A')) return;
+      if (activeEl && (activeEl.id === 'cover-resume-btn' || activeEl.classList?.contains?.('cover-season-btn') || activeEl.closest?.('.cover-open-source') || activeEl.tagName === 'A')) return;
       event.preventDefault?.();
       startEntry();
     }
@@ -785,6 +834,8 @@ export function createOpeningCurtain(options = {}) {
       tipEl.textContent = '轻触「轻舟入画」启程 · 开启山水声景';
     }
     enterBtn?.addEventListener?.('click', onEnterClick);
+    resumeBtn?.addEventListener?.('click', onResumeClick);
+    configureResumeOffer();
     for (const btn of seasonBtns) {
       btn.addEventListener?.('click', onSeasonClick);
     }
@@ -795,6 +846,7 @@ export function createOpeningCurtain(options = {}) {
   function detachListeners() {
     if (!hasDom) return;
     enterBtn?.removeEventListener?.('click', onEnterClick);
+    resumeBtn?.removeEventListener?.('click', onResumeClick);
     for (const btn of seasonBtns) {
       btn.removeEventListener?.('click', onSeasonClick);
     }
@@ -954,6 +1006,47 @@ export function createOpeningCurtain(options = {}) {
     epilogueOpen = true;
     hideInner();
 
+    const epiSeason = EPILOGUE_SEASON_COPY[opts.season] ? opts.season : (EPILOGUE_SEASON_COPY[selectedSeason] ? selectedSeason : 'spring');
+    const epiCopy = EPILOGUE_SEASON_COPY[epiSeason];
+    if (veilEl?.dataset) veilEl.dataset.season = epiSeason;
+    if (epilogueSeasonTagEl) {
+      epilogueSeasonTagEl.textContent = epiCopy.tag;
+      epilogueSeasonTagEl.hidden = false;
+    }
+    if (epiloguePlainEl) {
+      epiloguePlainEl.textContent = typeof opts.plain === 'string' && opts.plain.trim()
+        ? opts.plain.trim()
+        : epiCopy.plain;
+    }
+    if (epilogueSealsEl) {
+      const seals = Array.isArray(opts.seals) ? opts.seals : [];
+      if (typeof epilogueSealsEl.replaceChildren === 'function') epilogueSealsEl.replaceChildren();
+      const unique = [];
+      const seen = new Set();
+      for (let i = 0; i < seals.length && unique.length < 12; i++) {
+        const s = String(seals[i]?.seal || seals[i] || '').trim().slice(0, 4);
+        if (!s || seen.has(s)) continue;
+        seen.add(s);
+        unique.push({ seal: s, title: String(seals[i]?.title || s) });
+      }
+      if (unique.length && hasDom && typeof document.createElement === 'function') {
+        const lbl = document.createElement('span');
+        lbl.className = 'ink-epilogue-seals__label';
+        lbl.textContent = '此行所得风物朱印';
+        epilogueSealsEl.appendChild?.(lbl);
+        for (let i = 0; i < unique.length; i++) {
+          const chip = document.createElement('span');
+          chip.className = 'ink-epilogue-seal-chip';
+          chip.textContent = unique[i].seal;
+          chip.title = unique[i].title;
+          epilogueSealsEl.appendChild?.(chip);
+        }
+        epilogueSealsEl.hidden = false;
+      } else {
+        epilogueSealsEl.hidden = true;
+      }
+    }
+
     if (hasDom) {
       try {
         if (document.pointerLockElement) document.exitPointerLock?.();
@@ -981,6 +1074,7 @@ export function createOpeningCurtain(options = {}) {
   return {
     isOpen: () => open,
     isEntering: () => entering,
+    isResumeRequested: () => resumeRequested,
     getSeason: () => selectedSeason,
     setSeason,
     getLoadProgress: () => loadProgress,

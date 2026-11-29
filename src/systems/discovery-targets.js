@@ -18,9 +18,21 @@ export function collectDiscoveryTargets(options = {}) {
     if (!catalogueEntry(id) || ![x, y, z, range].every(Number.isFinite)) return;
     targets.push({ id, x, y, z, range, source, ...extra });
   }
-  for (const p of new Set([...(flora?.spots || []), ...(flora?.nearSpots || [])])) add('peach', p[0], p[1] + 1.3, p[2], 8, 'flora');
-  for (const p of village?.bamboo || []) add('bamboo', p[0], ground(p[0], p[1]) + 1.4, p[1], 7, 'village-bamboo');
-  for (const p of village?.mulberry || []) add('mulberry', p[0], ground(p[0], p[1]) + p[3] * .7, p[1], 8, 'village-mulberry');
+  const floraBMap = new Map((flora?.blockers || []).map(b => [b.x + ',' + b.z, b]));
+  const vBamMap = new Map((village?.floraBlockers || []).filter(b => b.source === 'village-bamboo').map(b => [b.x + ',' + b.z, b]));
+  const vMulMap = new Map((village?.floraBlockers || []).filter(b => b.source === 'village-mulberry').map(b => [b.mx + ',' + b.mz, b]));
+  for (const p of new Set([...(flora?.spots || []), ...(flora?.nearSpots || [])])) {
+    const ownBlocker = floraBMap.get(p[0] + ',' + p[2]);
+    add('peach', p[0], p[1] + 1.3, p[2], 8, 'flora', ownBlocker ? { ownBlocker } : {});
+  }
+  for (const p of village?.bamboo || []) {
+    const ownBlocker = vBamMap.get(p[0] + ',' + p[1]);
+    add('bamboo', p[0], ground(p[0], p[1]) + 1.4, p[1], 7, 'village-bamboo', ownBlocker ? { ownBlocker } : {});
+  }
+  for (const p of village?.mulberry || []) {
+    const ownBlocker = vMulMap.get(p[0] + ',' + p[1]);
+    add('mulberry', p[0], ground(p[0], p[1]) + p[3] * .7, p[1], 8, 'village-mulberry', ownBlocker ? { ownBlocker } : {});
+  }
   for (const p of hinterland?.trees || []) if (p.kind === 'mulberry') {
     const ownBlocker = (hinterland.blockers || []).find(b => b.source === 'trunk' && b.x === p.x && b.z === p.z && b.hw <= .4 && b.hd <= .4 && b.minY === p.y - .1 && b.maxY === p.y + p.height * .52);
     add('mulberry', p.x, p.y + 1.3, p.z, 8, 'hinterland-tree', { ownBlocker });
@@ -34,10 +46,17 @@ export function collectDiscoveryTargets(options = {}) {
   if (pond) add('pond', pond.x, pond.waterY + .12, pond.z, 10, 'village-pond');
   if (cliff?.slit) add('cave', cliff.slit.x, cliff.slit.ground + 1.2, cliff.slit.z, 8, 'cliff-slit');
   for (const p of riverSpine || []) add('stream', p[0], world?.terrain?.waterLevel + .12, p[1], 7, 'river-spine');
+  const propBlockers = props?.blockers || [];
   for (const m of props?.marks || []) {
-    if (m.kind === 'tree' && m.blossom) add('peach', m.x, ground(m.x, m.z) + 1.3, m.z, 8, 'props-tree');
+    if (m.kind === 'tree' && m.blossom) {
+      const ownBlocker = propBlockers.find(b => b.source === 'props-tree' && Math.hypot(b.x - m.x, b.z - m.z) < .01);
+      add('peach', m.x, ground(m.x, m.z) + 1.3, m.z, 8, 'props-tree', ownBlocker ? { ownBlocker } : {});
+    }
     const def = PROPS[m.kind];
-    if (def) add(def[0], m.x, ground(m.x, m.z) + def[1], m.z, 6, 'props-' + m.kind);
+    if (def) {
+      const ownBlocker = propBlockers.find(b => b.source === 'props-' + m.kind && Math.hypot(b.x - m.x, b.z - m.z) < .01);
+      add(def[0], m.x, ground(m.x, m.z) + def[1], m.z, 6, 'props-' + m.kind, ownBlocker ? { ownBlocker } : {});
+    }
   }
   (villageLife?.items || []).forEach((p, i) => {
     const def = LIFE[p.kind]; if (!def) return;
@@ -65,7 +84,8 @@ export function collectDiscoveryTargets(options = {}) {
   }
   for (const mesh of boats?.group?.children || []) if (/^boat-\d+$/.test(mesh.name) && mesh.position) {
     const p = mesh.position;
-    add('boat', p.x, p.y + .3, p.z, 7, mesh.name, { resolve: () => ({ x: p.x, y: p.y + .3, z: p.z }) });
+    const ownBlocker = (boats?.blockers || []).find(b => b.source === mesh.name);
+    add('boat', p.x, p.y + .3, p.z, 7, mesh.name, { resolve: () => ({ x: p.x, y: p.y + .3, z: p.z }), ...(ownBlocker ? { ownBlocker } : {}) });
   }
   return targets;
 }

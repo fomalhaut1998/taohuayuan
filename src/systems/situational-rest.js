@@ -15,6 +15,71 @@ const FEAST_TOAST_NOTES = [
   '宾主举耳杯同饮，瓦盆鸡黍热气腾腾，浑忘尘世岁月。',
   '主家添酒劝菜：「村酿虽薄，皆是自家春耕秋收所得，请再满饮！」'
 ];
+const VERANDA_RAIN_GREETINGS_BY_HOUSE = {
+  'village-house-0': [
+    '同廊避雨的村人笑道：「远客初入桃源便遇山雨，正好在此宽廊暂歇，听一听村口檐溜。」',
+    '廊下避雨的乡邻拱手道：「这场山雨润物无声，待雨势稍歇，请进堂屋尝尝新酿粟酒。」',
+    '檐下观雨的邻人温声道：「村口这排黛瓦宽廊最遮风雨，客官且慢坐，不急赶路。」'
+  ],
+  'village-house-1': [
+    '廊下避雨的邻家老丈笑道：「屋里松柴火塘正旺，客官若觉雨凉，随时推门进屋烤烤火。」',
+    '同檐避雨的乡邻轻掸衣袖道：「听这茅檐雨滴落在青阶上，比城里丝竹还教人安心。」',
+    '避雨村人颔首笑言：「山中雨阵虽急，坐在这条旧松木凳上看雨丝漫过柴扉，倒也清闲。」'
+  ],
+  'village-house-6': [
+    '廊下避雨的邻人笑道：「这场山雨润得茶芽正好，客官慢饮。」',
+    '廊畔避雨的老丈颔首道：「檐水如珠，不妨多坐片刻，灶上刚续了新焙云雾茶。」',
+    '避雨邻人轻拂肩头雨星，笑言：「山中雨来得急去得也快，听完这一阵檐雨再走不迟。」',
+    '廊下赏雨的乡邻温声道：「平日农忙难得清闲，唯有雨天坐廊喝盏热茶，最是舒怀。」'
+  ]
+};
+const VERANDA_SNOW_GREETINGS_BY_HOUSE = {
+  'village-house-0': [
+    '同廊赏雪的村人笑道：「大雪封山反倒清静，客官且在宽廊歇歇脚，屋里灶火正温着粟酒。」',
+    '廊下拂雪的乡邻拱手道：「瑞雪兆丰年，瞧这满院素雪映青石，正合围炉叙旧。」',
+    '檐下观雪的邻人温声道：「村口宽廊挡尽朔风，捧盏热茶看雪落桑竹，最是安然。」'
+  ],
+  'village-house-1': [
+    '廊下避雪的邻家老丈笑道：「雪天寒重，屋里松柴火塘烧得通红，快捧盏热茶暖暖手。」',
+    '同檐观雪的乡邻呵着白气笑言：「茅檐挂满冰凌，坐听雪落沙沙，最是桃源冬韵。」',
+    '避雪村人颔首道：「旧松木凳近着柴门火气，客官慢坐赏雪，不急赶路。」'
+  ],
+  'village-house-6': [
+    '廊下赏雪的邻人笑道：「冬雪烹泉最发茶香，客官趁热再啜一口云雾茶。」',
+    '廊畔避雪的老丈颔首道：「檐外飞雪如絮，捧着这盏热青瓷，指尖心头皆暖。」',
+    '同廊看雪的乡邻温声道：「雪日难得清闲，坐在这歇山茶廊看满村素白，真如画卷。」'
+  ]
+};
+const VERANDA_TEA_SIP_NOTES = {
+  snow: [
+    '轻啜一口滚烫云雾茶，微暖白汽自唇边袅袅升入漫天雪色，满身寒意顿消。',
+    '青瓷盏沿轻触微响，一口热茶入喉回甘，呼出的淡白热气在檐前雪风中缓缓散开。',
+    '双手拢温茶盏慢饮一口，檐外冰凌晶莹、素雪轻落，廊下自成一方暖境。'
+  ],
+  rain: [
+    '轻碰青瓷盏沿慢啜一口热茶，微暖茶汽拂面而散，听檐下细雨更觉悠然。',
+    '捧盏细品山泉新茗，温热茶香伴着檐溜清响，漫天烟雨仿佛也柔和了几分。',
+    '再啜一口温润热茶，淡白热气徐徐升起，看村巷雨幕丝丝入画。'
+  ],
+  calm: [
+    '轻啜一盏谷中新茶，青瓷轻响清越，微温茶香在唇齿间缓缓散开。',
+    '慢饮一口清茶，微幅暖汽顺风飘散，廊外竹影清风与鸡犬人声皆入耳中。',
+    '执盏细品新焙山茶，温润回甘，任廊下浮生偷得半日清闲。'
+  ]
+};
+function pickVerandaGreeting(houseId, isSnow, count) {
+  const map = isSnow ? VERANDA_SNOW_GREETINGS_BY_HOUSE : VERANDA_RAIN_GREETINGS_BY_HOUSE;
+  const pool = map[houseId] || map['village-house-6'];
+  return pool[count % pool.length];
+}
+function pickVerandaTeaSipNote(env, count) {
+  const pool = env.isSnow
+    ? VERANDA_TEA_SIP_NOTES.snow
+    : env.isRain
+      ? VERANDA_TEA_SIP_NOTES.rain
+      : VERANDA_TEA_SIP_NOTES.calm;
+  return pool[count % pool.length];
+}
 
 function lerp(a, b, t) {
   return a + (b - a) * t;
@@ -52,12 +117,15 @@ function boxDistance(x, z, b) {
 function readEnv(sky) {
   const app = sky?.getAppearance?.();
   const rain = Math.max(0, Math.min(1, Number(sky?.rainIntensity ?? app?.rainIntensity ?? 0) || 0));
-  const weatherId = sky?.weatherId ?? app?.weatherId ?? (rain > 0.2 ? 'rain' : 'clear');
+  const snow = Math.max(0, Math.min(1, Number(sky?.snowIntensity ?? app?.snowIntensity ?? 0) || 0));
+  const weatherId = sky?.weatherId ?? app?.weatherId ?? (snow > 0.2 ? 'snow' : rain > 0.2 ? 'rain' : 'clear');
   const timeId = sky?.timeId ?? app?.timeId ?? 'day';
   const tw = sky?.getTwilightState?.();
   const isNight = timeId === 'night' || timeId === 'dusk';
   const isDawn = timeId === 'dawn' || (!isNight && (tw?.dawn ?? 0) > 0.25);
-  return { rain, weatherId, timeId, isNight, isDawn };
+  const isSnow = snow > 0.12 || weatherId === 'snow';
+  const isRain = !isSnow && (rain > 0.12 || weatherId === 'rain');
+  return { rain, snow, weatherId, timeId, isNight, isDawn, isSnow, isRain };
 }
 
 export function createSituationalRest(options = {}) {
@@ -76,6 +144,8 @@ export function createSituationalRest(options = {}) {
     valleyBorderlands: options.valleyBorderlands || null,
     outerWilds: options.outerWilds || null,
     deepHollows: options.deepHollows || null,
+    houseInteriors: options.houseInteriors || null,
+    people: options.people || null,
     mysteries: options.mysteries || null,
     doc: options.doc || (typeof document !== 'undefined' ? document : null),
     win: options.win || (typeof window !== 'undefined' ? window : null)
@@ -87,7 +157,12 @@ export function createSituationalRest(options = {}) {
   let sitProgress = 0;
   let toastCount = 0;
   let toastCooldown = 0;
+  let teaSips = 0;
+  let sipCooldown = 0;
+  let sipBreathTimer = 0;
   let sitKeyCooldown = 0;
+  let verandaChatTimer = 0;
+  let verandaGreetings = 0;
   let noteTimer = 0;
   let noteActive = false;
   let lastNoteText = '';
@@ -133,6 +208,7 @@ export function createSituationalRest(options = {}) {
     const allBlockers = gatherBlockers();
     for (let i = 0; i < allBlockers.length; i++) {
       const b = allBlockers[i];
+      if (!b || b.disabled || !(b.hw > 0 && b.hd > 0)) continue;
       if (Number.isFinite(b.maxY) && b.maxY < gy + 0.14) continue;
       if (Number.isFinite(b.minY) && b.minY > gy + 1.85) continue;
       if (boxDistance(x, z, b) < clearance) return false;
@@ -274,7 +350,7 @@ export function createSituationalRest(options = {}) {
       });
     }
 
-    for (const mod of [ctx.valleyBorderlands, ctx.outerWilds, ctx.deepHollows]) {
+    for (const mod of [ctx.valleyBorderlands, ctx.outerWilds, ctx.deepHollows, ctx.houseInteriors]) {
       if (!Array.isArray(mod?.restSeats)) continue;
       for (const rs of mod.restSeats) {
         if (rs && Number.isFinite(rs.x) && Number.isFinite(rs.z)) {
@@ -406,6 +482,12 @@ export function createSituationalRest(options = {}) {
       }
       return '竹凳小坐品新茗，脚下茶垄层叠，远处飞泉与平畴尽收眼底。';
     }
+    if (seat.notes) {
+      if (env.isSnow && seat.notes.snow) return seat.notes.snow;
+      if (env.rain > 0.12 || env.weatherId === 'rain') return seat.notes.rain || seat.notes.day || '';
+      if (env.isNight) return seat.notes.night || seat.notes.day || '';
+      return seat.notes.day || '';
+    }
     return '';
   }
 
@@ -434,11 +516,22 @@ export function createSituationalRest(options = {}) {
   function playSeatSound(kind, x, z) {
     try {
       const unlocked = ctx.sound?.unlock?.();
-      if (unlocked?.catch) unlocked.catch(() => {});
-      if (kind === 'toast') {
-        ctx.sound?.toastCup?.(x, z);
-      } else {
-        ctx.sound?.stoolSit?.(x, z);
+      const fire = () => {
+        if (kind === 'toast') {
+          return ctx.sound?.toastCup?.(x, z);
+        }
+        if (kind === 'teaSip') {
+          if (typeof ctx.sound?.teaSip === 'function') return ctx.sound.teaSip(x, z);
+          if (typeof ctx.sound?.waterCup === 'function') return ctx.sound.waterCup(x, z);
+          return ctx.sound?.toastCup?.(x, z);
+        }
+        return ctx.sound?.stoolSit?.(x, z);
+      };
+      const played = fire();
+      if (!played && unlocked && typeof unlocked.then === 'function') {
+        unlocked.then(() => { try { fire(); } catch (_) {} }).catch(() => {});
+      } else if (unlocked?.catch) {
+        unlocked.catch(() => {});
       }
     } catch (_) {
       // Silent headless/browser environments still complete full visual interaction.
@@ -454,6 +547,23 @@ export function createSituationalRest(options = {}) {
     const line = composeSeatNote(currentSeat, isRetoast);
     showNote(line, 5.2);
     lastAction = { id: 'feast-seat', action: isRetoast ? 'toast' : 'sit', toastCount, line };
+    return lastAction;
+  }
+
+  function triggerVerandaTeaSip() {
+    if (!active || !currentSeat?.veranda) return null;
+    const env = readEnv(ctx.sky);
+    const ps = ctx.player?.state;
+    playSeatSound('teaSip', currentSeat.x, currentSeat.z);
+    const eyeY = currentSeat.y + currentSeat.seatY + 0.76;
+    const yaw = ps?.yaw || Math.atan2(-(currentSeat.lookX - currentSeat.x), -(currentSeat.lookZ - currentSeat.z));
+    ctx.houseInteriors?.triggerVerandaSteam?.(currentSeat.x, eyeY, currentSeat.z, yaw, env.isSnow || env.isRain);
+    const line = pickVerandaTeaSipNote(env, teaSips);
+    teaSips++;
+    sipCooldown = 1.25;
+    sipBreathTimer = 0.72;
+    showNote(line, 4.4);
+    lastAction = { id: currentSeat.id, action: 'veranda-sip', teaSips, isSnow: env.isSnow, isRain: env.isRain, line };
     return lastAction;
   }
 
@@ -510,8 +620,14 @@ export function createSituationalRest(options = {}) {
       return triggerFeastToast(false);
     }
 
+    const env = readEnv(ctx.sky);
+    const verandaWeather = env.isSnow || env.isRain;
+    verandaChatTimer = seat.veranda ? (verandaWeather ? 3.2 : 2.6) : 0;
+    sipCooldown = seat.veranda ? 0.55 : 0;
+    sipBreathTimer = 0;
+
     const line = composeSeatNote(seat, false);
-    showNote(line, 5.6);
+    showNote(line, seat.veranda && verandaWeather ? 3.0 : 5.6);
     lastAction = { id: seat.id, action: 'sit', line };
     return lastAction;
   }
@@ -522,6 +638,9 @@ export function createSituationalRest(options = {}) {
     const prevSeat = currentSeat;
     active = false;
     currentSeat = null;
+    verandaChatTimer = 0;
+    sipCooldown = 0;
+    sipBreathTimer = 0;
     aimRemYaw = 0;
     aimRemPitch = 0;
 
@@ -582,7 +701,7 @@ export function createSituationalRest(options = {}) {
       z: -Math.cos(ps.yaw || 0) * cp
     };
 
-    // While seated at the village feast, pressing E raises another cup ("再敬一盏")
+    // While seated at the village feast or covered verandas, pressing E raises a cup or sips hot tea
     if (active && currentSeat) {
       if (currentSeat.id === 'feast-seat' && toastCooldown <= 0) {
         return {
@@ -594,6 +713,37 @@ export function createSituationalRest(options = {}) {
           name: '鸡黍村宴',
           label: '鸡黍村宴',
           prompt: '再敬一盏 · 鸡黍村宴',
+          x: currentSeat.lookX,
+          y: currentSeat.lookY,
+          z: currentSeat.lookZ,
+          dist: 0.85,
+          dot: 1,
+          score: 0.55
+        };
+      }
+      if (currentSeat.veranda && sipCooldown <= 0) {
+        const env = readEnv(ctx.sky);
+        const shortName = currentSeat.houseId === 'village-house-0'
+          ? '村口大堂'
+          : currentSeat.houseId === 'village-house-1'
+            ? '柴门火塘人家'
+            : currentSeat.houseId === 'village-house-6'
+              ? '陶匠茶舍'
+              : currentSeat.name;
+        const sipPrompt = env.isSnow
+          ? '轻啜热茶赏雪 · ' + shortName
+          : env.isRain
+            ? '轻啜热茶听雨 · ' + shortName
+            : '轻啜新茶 · ' + shortName;
+        return {
+          kind: 'mystery',
+          key: 'rest:veranda-sip:' + currentSeat.id,
+          isRest: true,
+          restAction: 'veranda-sip',
+          seatId: currentSeat.id,
+          name: shortName,
+          label: shortName,
+          prompt: sipPrompt,
           x: currentSeat.lookX,
           y: currentSeat.lookY,
           z: currentSeat.lookZ,
@@ -654,6 +804,10 @@ export function createSituationalRest(options = {}) {
     if (target.restAction === 'toast' && active && currentSeat?.id === 'feast-seat') {
       if (toastCooldown > 0) return null;
       return triggerFeastToast(true);
+    }
+    if (target.restAction === 'veranda-sip' && active && currentSeat?.veranda) {
+      if (sipCooldown > 0) return null;
+      return triggerVerandaTeaSip();
     }
     if (target.restAction === 'sit' && !active) {
       return sitAt(target.seatId);
@@ -727,7 +881,8 @@ export function createSituationalRest(options = {}) {
     for (const key of [
       'world', 'field', 'player', 'avatar', 'camera', 'sound', 'sky',
       'blockers', 'hospitalityFeast', 'leisureGrove', 'qinHanCompletion',
-      'valleyBorderlands', 'outerWilds', 'deepHollows', 'mysteries', 'doc', 'win'
+      'valleyBorderlands', 'outerWilds', 'deepHollows', 'houseInteriors', 'people',
+      'mysteries', 'doc', 'win'
     ]) {
       if (nextCtx[key] !== undefined && nextCtx[key] !== null) {
         ctx[key] = nextCtx[key];
@@ -752,6 +907,8 @@ export function createSituationalRest(options = {}) {
     const step = Math.min(dt, 0.05);
 
     if (toastCooldown > 0) toastCooldown = Math.max(0, toastCooldown - step);
+    if (sipCooldown > 0) sipCooldown = Math.max(0, sipCooldown - step);
+    if (sipBreathTimer > 0) sipBreathTimer = Math.max(0, sipBreathTimer - step);
     if (sitKeyCooldown > 0) sitKeyCooldown = Math.max(0, sitKeyCooldown - step);
 
     if (noteActive) {
@@ -825,13 +982,14 @@ export function createSituationalRest(options = {}) {
 
       const standEyeY = originPos.y + (ps.eyeHeight || 1.65);
       const seatedEyeY = currentSeat.y + currentSeat.seatY + 0.78;
+      const sipBreathPitch = sipBreathTimer > 0 ? Math.sin((sipBreathTimer / 0.72) * Math.PI) * -0.022 : 0;
       if (cam) {
         if (ps.view === 'third') {
           ctx.player?.syncCamera?.(cam);
           cam.position.y -= ease * Math.max(0.22, (standEyeY - seatedEyeY) * 0.55);
         } else {
           cam.position.set(curX, lerp(standEyeY, seatedEyeY, ease), curZ);
-          cam.rotation?.set?.(ps.pitch || 0, ps.yaw || 0, 0, 'YXZ');
+          cam.rotation?.set?.((ps.pitch || 0) + sipBreathPitch, ps.yaw || 0, 0, 'YXZ');
         }
       }
 
@@ -840,6 +998,44 @@ export function createSituationalRest(options = {}) {
         ctx.avatar.state.seatOffsetY = currentSeat.seatY;
       }
       ctx.avatar?.update?.(0, elapsed, ps);
+
+      // Rainy or snowy front-veranda neighbor greeting: nearby veranda watcher turns, nods, and offers warm seasonal chat
+      if (currentSeat.veranda && (!doc || !storyBusy(doc))) {
+        const env = readEnv(ctx.sky);
+        if (env.rain > 0.22 || env.weatherId === 'rain' || env.snow > 0.22 || env.weatherId === 'snow') {
+          if (verandaChatTimer > 0) verandaChatTimer = Math.max(0, verandaChatTimer - step);
+          if (verandaChatTimer <= 0) {
+            const pList = ctx.people?.list;
+            let bestIdx = -1;
+            let bestScore = Infinity;
+            if (Array.isArray(pList)) {
+              for (let pi = 0; pi < pList.length; pi++) {
+                const p = pList[pi];
+                if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.z)) continue;
+                const onSameVeranda = Boolean(p.verandaHouseId && currentSeat.houseId && p.verandaHouseId === currentSeat.houseId);
+                const d = Math.hypot(p.x - currentSeat.x, p.z - currentSeat.z);
+                if (!onSameVeranda && (d > 9.5 || (p.indoorHouseId && p.indoorHouseId !== currentSeat.houseId))) continue;
+                const score = onSameVeranda ? d : (d + 12);
+                if (score < bestScore) {
+                  bestScore = score;
+                  bestIdx = pi;
+                }
+              }
+            }
+            if (bestIdx >= 0) {
+              ctx.people?.greet?.(bestIdx, currentSeat.x, currentSeat.z, 4.2);
+              try { ctx.sound?.waterCup?.(currentSeat.x, currentSeat.z); } catch (_) {}
+              const line = pickVerandaGreeting(currentSeat.houseId, env.isSnow, verandaGreetings);
+              verandaGreetings++;
+              showNote(line, 5.2);
+              lastAction = { id: currentSeat.id, action: 'veranda-greet', isSnow: env.isSnow, villagerIndex: bestIdx, line };
+              verandaChatTimer = 16.0;
+            } else {
+              verandaChatTimer = 1.2;
+            }
+          }
+        }
+      }
     } else if (sitProgress > 0) {
       sitProgress = Math.max(0, sitProgress - step / 0.24);
       const ease = smooth01(sitProgress);
@@ -866,6 +1062,8 @@ export function createSituationalRest(options = {}) {
       seatId: currentSeat?.id || null,
       sitProgress: Math.round(sitProgress * 1000) / 1000,
       toastCount,
+      teaSips,
+      verandaGreetings,
       availableSeats: seats.map(s => s.id),
       lastAction,
       disposed

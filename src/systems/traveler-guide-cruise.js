@@ -49,8 +49,13 @@ body.cruise-active #reticle,
 body.cruise-active #discovery-label,
 body.cruise-active #prompt,
 body.cruise-active #quiet-notice,
+body.cruise-active #quiet-exit,
 body.cruise-active #mystery-note,
 body.cruise-active #entry-welcome-guide,
+body.cruise-active #onboarding-toast,
+body.cruise-active #talk,
+body.cruise-active .observe,
+body.cruise-active #quest-toast,
 body:has(#veil:not(.curtain-gone):not([hidden])):not(.curtain-open) #guide-open,
 body:has(#veil.on) #guide-open,
 body:has(#veil.ink-transition) #guide-open,
@@ -265,6 +270,16 @@ body.is-night #cruise-banner {
 }
 .tguide__col--touch { display: none; order: -1; }
 body.touch-active .tguide__col--touch { display: block; }
+@media (max-width: 860px) {
+  #cruise-capture {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    bottom: max(76px, env(safe-area-inset-bottom, 0px) + 72px);
+    min-height: 40px;
+    padding: 8px 18px;
+  }
+}
 @media (max-width: 720px) {
   .tguide__col--touch { display: block; }
   #cruise-banner {
@@ -276,14 +291,6 @@ body.touch-active .tguide__col--touch { display: block; }
     letter-spacing: .1em;
     text-align: center;
     white-space: normal;
-  }
-  #cruise-capture {
-    left: 50%;
-    right: auto;
-    transform: translateX(-50%);
-    bottom: max(76px, env(safe-area-inset-bottom, 0px) + 72px);
-    min-height: 40px;
-    padding: 8px 18px;
   }
 }
 @media (max-width: 600px) {
@@ -817,7 +824,7 @@ export function createTravelerGuideAndCruise({
             '<li><b>P / B</b>：御风漫游，登高俯瞰</li>' +
             '<li><b>T / R / K</b>：晨昏、晴雨雪、四时物候</li>' +
             '<li><b>点公历</b>：4× / 暂停 · <b>Shift+点</b> 12× 观日影</li>' +
-            '<li><b>M / J / Q</b>：展开舆图、行迹游记与桃源简册</li>' +
+            '<li><b>M / J / Q</b>：展开舆图、行迹游记与桃源简册（舆图选点可点「传送至此」，或启「传」钮 / 右键直传）</li>' +
             '<li><b>H / F</b>：隐显界面与帧率监视</li>' +
           '</ul></section>' +
           '<section class="tguide__col"><h3>风物雅趣</h3><ul>' +
@@ -842,7 +849,7 @@ export function createTravelerGuideAndCruise({
             '<li><b>左屏摇杆</b>：轻推缓步、推至外环「疾行」；泛舟时推杆撑篙、飞览时纵览全谷</li>' +
             '<li><b>右屏划动</b>：单指轻滑环顾溪山，抬指带微惯性缓停</li>' +
             '<li><b>近观与识物</b>：轻点浮现提示或右下「观 / 识」钮交谈、登舟、入图鉴</li>' +
-            '<li><b>舆图与天时</b>：轻点右上「昼夜 / 天气 / 物候 / 雅音 / 公历」即切；全图支持双指缩放与双击复原</li>' +
+            '<li><b>舆图与天时</b>：轻点右上「昼夜 / 天气 / 物候 / 雅音 / 公历」即切；全图支持选点传送、「传」钮直传、双指缩放与双击复原</li>' +
             '<li><b>临琴与静听</b>：落座或临琴畔出现「宫·商·角·徵·羽」轻触奏音；点「静」或提示条驻足静听</li>' +
           '</ul></section>' +
         '</div>' +

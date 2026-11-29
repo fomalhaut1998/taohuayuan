@@ -541,8 +541,8 @@ const baselineStaticCount = staticVis.getStats().compactedMeshes ?? staticVis.ge
   // Clear day: lantern glows, fireflies, dew, and actor warm rim must ALL be strictly 0 / hidden!
   craft.update(0.016, 1.0, mockSky, mockPhenology, cam);
   let st = craft.getStats();
-  assert.equal(st.lanternCount, 8, '8 bamboo eave & ferry lanterns (7 interior + 1 exterior)');
-  assert.equal(st.interiorLanternCount, 7);
+  assert.equal(st.lanternCount, 9, '9 bamboo eave, study-gate & ferry lanterns (8 interior + 1 exterior)');
+  assert.equal(st.interiorLanternCount, 8);
   assert.equal(st.exteriorLanternCount, 1);
   assert.equal(st.lanternGlowVisible, false, 'lantern glow strictly hidden in clear day');
   assert.equal(st.warmRimStrength, 0, 'actor warm rim strictly 0 in clear day');

@@ -300,6 +300,49 @@ assert.ok(!/gradient/i.test(talkProps.background || ''), '#talk uses solid trans
 const plainProps = computeProps('.plain');
 assert.ok(!/gradient/i.test(plainProps.background || ''), '.plain uses uniform translucent paper backdrop');
 
+// Verify HUD anti-overlap contracts across desktop & mobile layers
+const classicProps = computeProps('.classic');
+assert.ok(String(classicProps.top || '').includes('--hud-quest-bottom'), '.classic anchors top below #quest-tracker via --hud-quest-bottom');
+assert.ok(String(classicProps['max-height'] || '').includes('--hud-quest-bottom'), '.classic clamps max-height between #quest-tracker and bottom HUD');
+assert.equal(classicProps.overflow, 'hidden', '.classic clips vertical overflow into columns');
+const quietExitProps = computeProps('.quiet-exit');
+assert.equal(quietExitProps.left, '50%', '.quiet-exit centers at bottom to avoid colliding with #minimap');
+assert.ok(
+  styleCss.includes('body:not(.touch-active):has(#toast.show) #quest-toast') &&
+  styleCss.includes('body:not(.touch-active):has(#toast.show):has(#quest-toast.show) .sky-toast'),
+  'desktop top toasts stack across 3 distinct lanes without overlapping'
+);
+assert.ok(
+  styleCss.includes('body:has(#talk.show) .plain') &&
+  styleCss.includes('body:has(.plain.show) #mystery-note') &&
+  styleCss.includes('body:has(#mystery-note.show) #onboarding-toast'),
+  'bottom-center HUD overlays enforce priority mutual exclusion'
+);
+assert.ok(
+  styleCss.includes('body:has(#prompt.show) .observe') && styleCss.includes('body.talk-replies-open .observe'),
+  '.observe yields to #prompt and active villager replies'
+);
+assert.ok(
+  /@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*?body:not\(\.touch-active\)\s*\.subtitle\s*\{[^}]*--hud-sky-bottom/s.test(styleCss),
+  '<= 720px non-touch .subtitle clears desktop #sky below --hud-sky-bottom'
+);
+const onboardingSrc = readFileSync(new URL('../src/systems/onboarding-hints.js', import.meta.url), 'utf8');
+assert.ok(
+  onboardingSrc.includes("['talk', 'plain', 'mystery-note']") && onboardingSrc.includes("classList?.contains?.('show')"),
+  'onboarding-hints defers when #talk, #plain, or #mystery-note is visible'
+);
+const discoverySrc = readFileSync(new URL('../src/systems/discovery.js', import.meta.url), 'utf8');
+assert.ok(
+  discoverySrc.includes("'talk-replies-open'") && discoverySrc.includes('topPad = isTouch ?'),
+  'discovery suppresses world labels during replies and clamps within desktop safe margins'
+);
+const touchSrc = readFileSync(new URL('../src/player/touch-controls.js', import.meta.url), 'utf8');
+assert.ok(
+  touchSrc.includes('body.touch-active:has(#toast.show):has(#quest-toast.show) .sky-toast') &&
+  touchSrc.includes('body.touch-active:has(#touch-pentatonic:not([hidden])) .plain'),
+  'touch-controls stacks 3 top toasts and lifts bottom captions above pentatonic bar'
+);
+
 // 2. Runtime DOM behavior check for createGodFlight & createAudioHud
 {
   const makeClassList = () => {

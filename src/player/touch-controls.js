@@ -92,6 +92,7 @@ const TOUCH_CSS = `
   justify-items: center;
   pointer-events: none;
   touch-action: none;
+  transition: opacity .18s ease;
 }
 #touch-act-drift {
   grid-column: 2 / 4;
@@ -252,9 +253,11 @@ body.touch-active #journal-open span,
 body.touch-active #scroll-open span,
 body.touch-active #guide-open span,
 body.touch-active #quest-open span,
+body.touch-active #settings-open span,
 body.touch-active #hud-top-dock > button span,
 body.touch-active #ui-toggle span,
 body.touch-active #view .view__key,
+body.touch-active #view .view__fly-key,
 body.touch-active #prompt .key,
 body.touch-active .discovery-label kbd,
 body.touch-active .talk-reply__key,
@@ -271,7 +274,8 @@ body.touch-active #hud-top-dock {
 body.touch-active #hud-top-dock > #journal-open,
 body.touch-active #hud-top-dock > #scroll-open,
 body.touch-active #hud-top-dock > #guide-open,
-body.touch-active #hud-top-dock > #quest-open {
+body.touch-active #hud-top-dock > #quest-open,
+body.touch-active #hud-top-dock > #settings-open {
   padding: 6px 10px;
   font-size: 12px;
   letter-spacing: .12em;
@@ -372,19 +376,24 @@ body.touch-active #quest-tracker.is-collapsed {
   max-width: var(--hud-left-lane-max, calc(100vw - 200px));
   z-index: 8;
 }
-body.touch-active .toast {
+body.touch-active .toast,
+body.touch-active .sky-toast,
+body.touch-active #quest-toast {
   top: var(--hud-toast-top, calc(max(10px, env(safe-area-inset-top, 0px) + 6px) + 150px));
   max-width: calc(100vw - 24px);
 }
-body.touch-active .sky-toast,
-body.touch-active #quest-toast {
-  top: calc(var(--hud-toast-top, calc(max(10px, env(safe-area-inset-top, 0px) + 6px) + 150px)) + 38px);
-  max-width: calc(100vw - 24px);
+body.touch-active:has(#toast.show) #quest-toast,
+body.touch-active:has(#toast.show) .sky-toast,
+body.touch-active:has(#quest-toast.show) .sky-toast {
+  top: calc(var(--hud-toast-top, calc(max(10px, env(safe-area-inset-top, 0px) + 6px) + 150px)) + 34px);
+}
+body.touch-active:has(#toast.show):has(#quest-toast.show) .sky-toast {
+  top: calc(var(--hud-toast-top, calc(max(10px, env(safe-area-inset-top, 0px) + 6px) + 150px)) + 68px);
 }
 body.touch-active .subtitle {
   top: var(--hud-minimap-bottom, calc(max(10px, env(safe-area-inset-top, 0px) + 6px) + 254px));
   right: max(12px, env(safe-area-inset-right, 0px) + 8px);
-  max-height: min(32dvh, calc(100dvh - var(--hud-minimap-bottom, 260px) - var(--hud-controls-top, 148px) - 10px));
+  max-height: min(32dvh, calc(100dvh - var(--hud-minimap-bottom, 260px) - var(--hud-controls-top, 148px) - 68px));
   overflow: hidden;
   font-size: 16.5px;
   padding: 12px 10px;
@@ -393,7 +402,7 @@ body.touch-active .classic {
   top: var(--hud-left-bottom, calc(max(10px, env(safe-area-inset-top, 0px) + 6px) + 154px));
   bottom: auto;
   left: max(12px, env(safe-area-inset-left, 0px) + 8px);
-  max-height: min(34dvh, calc(100dvh - var(--hud-left-bottom, 160px) - var(--hud-controls-top, 148px) - 10px));
+  max-height: min(34dvh, calc(100dvh - var(--hud-left-bottom, 160px) - var(--hud-controls-top, 148px) - 72px));
   overflow: hidden;
   font-size: 17px;
   padding: 12px 10px;
@@ -401,28 +410,60 @@ body.touch-active .classic {
 body.touch-active #talk,
 body.touch-active .plain,
 body.touch-active #mystery-note,
-body.touch-active #entry-welcome-guide {
+body.touch-active #entry-welcome-guide,
+body.touch-active #onboarding-toast {
   bottom: var(--hud-controls-top, max(148px, env(safe-area-inset-bottom, 0px) + 144px));
   max-width: calc(100vw - 24px);
   white-space: normal;
   text-align: center;
 }
+body.touch-active:has(#touch-pentatonic:not([hidden])) .plain,
+body.touch-active:has(#touch-pentatonic:not([hidden])) #mystery-note,
+body.touch-active:has(#touch-pentatonic:not([hidden])) #entry-welcome-guide,
+body.touch-active:has(#touch-pentatonic:not([hidden])) #onboarding-toast,
+body.touch-active:has(#touch-pentatonic:not([hidden])) #quiet-notice {
+  bottom: calc(var(--hud-controls-top, max(148px, env(safe-area-inset-bottom, 0px) + 144px)) + 56px);
+}
 body.touch-active #talk {
-  padding: 11px 15px 13px;
+  padding: 8px 11px 9px;
   text-align: left;
-  max-height: min(34dvh, 240px);
+  width: min(440px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
+  max-height: min(24dvh, 148px);
   overflow-y: auto;
   overscroll-behavior: contain;
+  border-radius: 8px;
+}
+body.touch-active #talk.has-replies {
+  max-height: min(32dvh, 210px);
 }
 body.touch-active .talk-reply {
-  padding: 7px 12px;
-  min-height: 36px;
+  padding: 5px 10px;
+  min-height: 30px;
+  font-size: calc(11.5px * var(--ui-font-scale, 1));
+}
+body.touch-active.talk-replies-open #talk {
+  bottom: max(10px, env(safe-area-inset-bottom, 0px) + 6px);
+}
+body.touch-active.talk-replies-open #touch-stick,
+body.touch-active.talk-replies-open #touch-stick-zone,
+body.touch-active.talk-replies-open #touch-actions,
+body.touch-active.talk-replies-open #touch-flight-pad {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 body.touch-active #quiet-exit {
   left: 50%;
   right: auto;
   transform: translateX(-50%);
   bottom: var(--hud-controls-top, max(148px, env(safe-area-inset-bottom, 0px) + 144px));
+}
+body.touch-active:has(#quiet-exit:not([hidden])) .plain,
+body.touch-active:has(#quiet-exit:not([hidden])) #mystery-note,
+body.touch-active:has(#quiet-exit:not([hidden])) #entry-welcome-guide,
+body.touch-active:has(#quiet-exit:not([hidden])) #onboarding-toast {
+  bottom: calc(var(--hud-controls-top, max(148px, env(safe-area-inset-bottom, 0px) + 144px)) + 48px);
 }
 body.touch-active #quiet-notice {
   bottom: calc(var(--hud-controls-top, max(148px, env(safe-area-inset-bottom, 0px) + 144px)) + 48px);
@@ -437,19 +478,19 @@ body.touch-active #quiet-notice.show {
 body.touch-active #prompt.show {
   pointer-events: auto;
   cursor: pointer;
-  padding: 7px 14px;
+  padding: 5px 11px;
 }
 body.touch-active .discovery-label:not(.discovery-label--hint) {
   pointer-events: auto;
   cursor: pointer;
-  padding: .46rem .78rem;
+  padding: .32rem .64rem;
 }
 
 @media (max-width: 600px) and (min-height: 501px) {
   body.touch-active #hud-top-dock {
-    left: max(10px, env(safe-area-inset-left, 0px) + 6px);
-    right: max(10px, env(safe-area-inset-right, 0px) + 6px);
-    top: max(8px, env(safe-area-inset-top, 0px) + 4px);
+    left: max(8px, env(safe-area-inset-left, 0px) + 4px);
+    right: max(8px, env(safe-area-inset-right, 0px) + 4px);
+    top: max(6px, env(safe-area-inset-top, 0px) + 3px);
     gap: 0;
     display: flex;
     align-items: stretch;
@@ -467,131 +508,199 @@ body.touch-active .discovery-label:not(.discovery-label--hint) {
   body.touch-active #hud-top-dock > #journal-open,
   body.touch-active #hud-top-dock > #scroll-open,
   body.touch-active #hud-top-dock > #guide-open,
-  body.touch-active #hud-top-dock > #quest-open {
+  body.touch-active #hud-top-dock > #quest-open,
+  body.touch-active #hud-top-dock > #settings-open {
     flex: 1 1 0;
     min-width: 0;
-    min-height: 32px;
-    padding: 5px 4px;
+    min-height: 28px;
+    padding: 4px 2px;
     text-align: center;
     background: transparent;
     border: none;
     border-radius: 0;
     box-shadow: none;
-    font-size: 11.5px;
-    letter-spacing: .1em;
+    font-size: 10.5px;
+    letter-spacing: .04em;
     white-space: nowrap;
   }
   body.touch-active #hud-top-dock > #scroll-open,
   body.touch-active #hud-top-dock > #guide-open,
-  body.touch-active #hud-top-dock > #quest-open {
+  body.touch-active #hud-top-dock > #quest-open,
+  body.touch-active #hud-top-dock > #settings-open {
     border-left: 1px solid rgba(66, 55, 41, .18);
   }
   body.touch-active.is-night #hud-top-dock > #scroll-open,
   body.touch-active.is-night #hud-top-dock > #guide-open,
-  body.touch-active.is-night #hud-top-dock > #quest-open {
+  body.touch-active.is-night #hud-top-dock > #quest-open,
+  body.touch-active.is-night #hud-top-dock > #settings-open {
     border-left-color: rgba(231, 223, 206, .20);
   }
   body.touch-active #sky {
-    top: var(--hud-dock-bottom, calc(max(8px, env(safe-area-inset-top, 0px) + 4px) + 42px));
-    right: max(10px, env(safe-area-inset-right, 0px) + 6px);
-    max-width: calc(100vw - 140px);
-    padding: 4px 7px 5px;
-    gap: 2px 8px;
-    font-size: 10.5px;
-    letter-spacing: .04em;
+    top: var(--hud-dock-bottom, calc(max(6px, env(safe-area-inset-top, 0px) + 3px) + 34px));
+    right: max(8px, env(safe-area-inset-right, 0px) + 4px);
+    max-width: calc(100vw - 126px);
+    padding: 3px 6px 4px;
+    gap: 1px 6px;
+    font-size: 9.5px;
+    letter-spacing: .02em;
   }
   body.touch-active .sky__modern {
-    margin: -1px -3px 2px;
-    padding: 1px 3px 3px;
-    font-size: 9.5px;
-    letter-spacing: .01em;
+    margin: 0 -2px 1px;
+    padding: 0 2px 2px;
+    font-size: 9px;
+    letter-spacing: 0;
   }
   body.touch-active .sky__row {
     margin: 0 -2px;
-    padding: 2px 3px;
-    gap: 4px;
-    min-height: 22px;
+    padding: 1px 2px;
+    gap: 3px;
+    min-height: 17px;
   }
-  body.touch-active .sky__k { font-size: 9.5px; letter-spacing: .04em; }
-  body.touch-active .sky__v { min-width: 0; letter-spacing: .04em; }
+  body.touch-active .sky__k { font-size: 9px; letter-spacing: .02em; }
+  body.touch-active .sky__v { min-width: 0; font-size: 9.5px; letter-spacing: .02em; }
   body.touch-active #minimap {
-    top: var(--hud-sky-bottom, calc(max(8px, env(safe-area-inset-top, 0px) + 4px) + 136px));
-    right: max(10px, env(safe-area-inset-right, 0px) + 6px);
-    width: 76px;
-    border-radius: 10px;
+    top: var(--hud-sky-bottom, calc(max(6px, env(safe-area-inset-top, 0px) + 3px) + 96px));
+    right: max(8px, env(safe-area-inset-right, 0px) + 4px);
+    width: 64px;
+    border-radius: 9px;
+    transition: opacity .18s ease, transform .3s ease, box-shadow .3s ease;
   }
-  body.touch-active #minimap::after { height: calc(76px - 10px); border-radius: 7px; }
-  body.touch-active #minimap canvas { width: 76px; height: 76px; }
+  body.touch-active #minimap::after { height: calc(64px - 10px); border-radius: 6px; }
+  body.touch-active #minimap canvas { width: 64px; height: 64px; }
   body.touch-active #minimap .minimap__cap {
-    padding: 3px 6px 4px;
-    font-size: 9.5px;
+    padding: 2px 4px 3px;
+    font-size: 9px;
+    letter-spacing: .06em;
   }
   body.touch-active #hud-footer {
-    top: var(--hud-dock-bottom, calc(max(8px, env(safe-area-inset-top, 0px) + 4px) + 42px));
-    left: max(10px, env(safe-area-inset-left, 0px) + 6px);
-    max-width: var(--hud-left-lane-max, calc(100vw - 188px));
+    top: var(--hud-dock-bottom, calc(max(6px, env(safe-area-inset-top, 0px) + 3px) + 34px));
+    left: max(8px, env(safe-area-inset-left, 0px) + 4px);
+    max-width: var(--hud-left-lane-max, calc(100vw - 172px));
   }
-  body.touch-active .hud-footer__meta { gap: 4px; }
+  body.touch-active .hud-footer__meta { gap: 3px 4px; }
   body.touch-active #view {
-    padding: 3px 6px;
-    gap: 4px;
-    font-size: 11px;
-    letter-spacing: .04em;
+    padding: 2px 5px;
+    gap: 3px;
+    font-size: 10px;
+    letter-spacing: .02em;
   }
   body.touch-active #view .view__k { display: none; }
   body.touch-active #view .view__alt,
   body.touch-active #view .view__fly {
     margin-left: 0;
-    padding: 1px 5px;
+    padding: 1px 4px;
+    font-size: 9.5px;
+    line-height: 1.35;
+    letter-spacing: .02em;
+  }
+  body.touch-active #fps {
+    padding: 2px 5px;
+    font-size: 10px;
+    gap: 2px;
+  }
+  body.touch-active #fps .fps__u { font-size: 8.5px; }
+  body.touch-active #ui-toggle {
+    top: var(--hud-toggle-top, var(--hud-after-footer, calc(max(6px, env(safe-area-inset-top, 0px) + 3px) + 60px)));
+    left: var(--hud-toggle-left, max(8px, env(safe-area-inset-left, 0px) + 4px));
+    padding: 2px 6px;
     font-size: 10px;
     letter-spacing: .04em;
   }
-  body.touch-active #fps {
-    padding: 3px 6px;
-    font-size: 11px;
-    gap: 3px;
-  }
-  body.touch-active #ui-toggle {
-    top: var(--hud-after-footer, calc(max(8px, env(safe-area-inset-top, 0px) + 4px) + 74px));
-    left: max(10px, env(safe-area-inset-left, 0px) + 6px);
-    padding: 4px 8px;
-    font-size: 11px;
-    letter-spacing: .08em;
-  }
   body.touch-active.ui-hidden #ui-toggle {
-    top: max(8px, env(safe-area-inset-top, 0px) + 4px);
-    left: max(10px, env(safe-area-inset-left, 0px) + 6px);
+    top: max(6px, env(safe-area-inset-top, 0px) + 3px);
+    left: max(8px, env(safe-area-inset-left, 0px) + 4px);
+  }
+  body.touch-active #quest-tracker {
+    transition: opacity .18s ease, background-color .25s ease, border-color .25s ease, color .35s ease;
   }
   body.touch-active #quest-tracker.is-collapsed {
-    top: var(--hud-after-toggle, calc(max(8px, env(safe-area-inset-top, 0px) + 4px) + 104px));
-    left: max(10px, env(safe-area-inset-left, 0px) + 6px);
-    padding: 5px 7px;
+    top: var(--hud-after-toggle, calc(max(6px, env(safe-area-inset-top, 0px) + 3px) + 86px));
+    left: max(8px, env(safe-area-inset-left, 0px) + 4px);
+    padding: 3px 6px;
     width: auto;
-    max-width: var(--hud-left-lane-max, calc(100vw - 188px));
+    max-width: var(--hud-left-lane-max, calc(100vw - 172px));
   }
   body.touch-active #quest-tracker.is-collapsed .qtrack__title {
-    font-size: 11.5px;
-    letter-spacing: .06em;
+    font-size: 10.5px;
+    letter-spacing: .04em;
   }
   body.touch-active #quest-tracker:not(.is-collapsed) {
-    top: max(
-      var(--hud-after-toggle, calc(max(8px, env(safe-area-inset-top, 0px) + 4px) + 104px)),
-      var(--hud-sky-bottom, calc(max(8px, env(safe-area-inset-top, 0px) + 4px) + 136px))
-    );
-    left: max(10px, env(safe-area-inset-left, 0px) + 6px);
-    width: min(260px, var(--hud-quest-exp-max, calc(100vw - 104px)));
-    max-width: var(--hud-quest-exp-max, calc(100vw - 104px));
-    padding: 7px 9px 8px;
+    top: var(--hud-quest-exp-top, max(
+      var(--hud-after-toggle, calc(max(6px, env(safe-area-inset-top, 0px) + 3px) + 86px)),
+      var(--hud-sky-bottom, calc(max(6px, env(safe-area-inset-top, 0px) + 3px) + 96px))
+    ));
+    left: max(8px, env(safe-area-inset-left, 0px) + 4px);
+    width: min(210px, var(--hud-quest-exp-max, calc(100vw - 88px)));
+    max-width: var(--hud-quest-exp-max, calc(100vw - 88px));
+    padding: 5px 7px 6px;
+  }
+  body.touch-active.talk-replies-open #quest-tracker,
+  body.touch-active.talk-replies-open #minimap {
+    opacity: 0;
+    pointer-events: none;
+  }
+  body.touch-active .subtitle {
+    font-size: calc(13.5px * var(--ui-font-scale, 1));
+    letter-spacing: .22em;
+    line-height: 1.55;
+    padding: 8px 7px;
+  }
+  body.touch-active .classic {
+    font-size: calc(13.5px * var(--ui-font-scale, 1));
+    letter-spacing: .22em;
+    line-height: 1.55;
+    padding: 8px 7px;
+  }
+  body.touch-active #touch-stick-zone {
+    width: min(40vw, 180px);
+    height: min(32vh, 166px);
+  }
+  body.touch-active #touch-stick {
+    left: max(12px, env(safe-area-inset-left, 0px) + 8px);
+    bottom: max(12px, env(safe-area-inset-bottom, 0px) + 8px);
+    width: 88px;
+    height: 88px;
+  }
+  body.touch-active #touch-stick-knob {
+    width: 36px;
+    height: 36px;
+  }
+  body.touch-active #touch-actions {
+    right: max(10px, env(safe-area-inset-right, 0px) + 6px);
+    bottom: max(12px, env(safe-area-inset-bottom, 0px) + 8px);
+    grid-template-columns: 40px 40px 48px;
+    gap: 6px;
+  }
+  body.touch-active #touch-flight-pad {
+    right: max(10px, env(safe-area-inset-right, 0px) + 6px);
+    bottom: max(12px, env(safe-area-inset-bottom, 0px) + 8px);
+  }
+  body.touch-active .touch-pill {
+    width: 40px;
+    height: 40px;
+    font-size: 12.5px;
+  }
+  body.touch-active .touch-pill:not(.is-context):not(.is-active) {
+    background: rgba(244, 237, 222, .82);
+  }
+  body.touch-active.is-night .touch-pill:not(.is-context):not(.is-active) {
+    background: rgba(20, 27, 33, .82);
+  }
+  body.touch-active .touch-pill--primary,
+  body.touch-active #touch-act-e {
+    width: 48px;
+    height: 48px;
+    font-size: 13.5px;
   }
 }
 
 @media (max-width: 370px) and (min-height: 501px) {
-  body.touch-active #touch-stick { width: 94px; height: 94px; }
-  body.touch-active #touch-stick-knob { width: 38px; height: 38px; }
-  body.touch-active #touch-actions { grid-template-columns: 42px 42px 50px; gap: 6px; }
-  body.touch-active .touch-pill { width: 42px; height: 42px; font-size: 13px; }
+  body.touch-active #touch-stick { width: 80px; height: 80px; }
+  body.touch-active #touch-stick-knob { width: 32px; height: 32px; }
+  body.touch-active #touch-actions { grid-template-columns: 38px 38px 46px; gap: 5px; }
+  body.touch-active .touch-pill { width: 38px; height: 38px; font-size: 12px; }
   body.touch-active .touch-pill--primary,
-  body.touch-active #touch-act-e { width: 50px; height: 50px; font-size: 14px; }
+  body.touch-active #touch-act-e { width: 46px; height: 46px; font-size: 13px; }
 }
 
 @media (max-height: 500px) {
@@ -617,26 +726,29 @@ body.touch-active .discovery-label:not(.discovery-label--hint) {
   body.touch-active #hud-top-dock > #journal-open,
   body.touch-active #hud-top-dock > #scroll-open,
   body.touch-active #hud-top-dock > #guide-open,
-  body.touch-active #hud-top-dock > #quest-open {
+  body.touch-active #hud-top-dock > #quest-open,
+  body.touch-active #hud-top-dock > #settings-open {
     flex: 0 0 auto;
-    min-height: 28px;
-    padding: 4px 10px;
+    min-height: 30px;
+    padding: 4px 9px;
     background: transparent;
     border: none;
     border-radius: 0;
     box-shadow: none;
     font-size: 11.5px;
-    letter-spacing: .08em;
+    letter-spacing: .06em;
     white-space: nowrap;
   }
   body.touch-active #hud-top-dock > #scroll-open,
   body.touch-active #hud-top-dock > #guide-open,
-  body.touch-active #hud-top-dock > #quest-open {
+  body.touch-active #hud-top-dock > #quest-open,
+  body.touch-active #hud-top-dock > #settings-open {
     border-left: 1px solid rgba(66, 55, 41, .18);
   }
   body.touch-active.is-night #hud-top-dock > #scroll-open,
   body.touch-active.is-night #hud-top-dock > #guide-open,
-  body.touch-active.is-night #hud-top-dock > #quest-open {
+  body.touch-active.is-night #hud-top-dock > #quest-open,
+  body.touch-active.is-night #hud-top-dock > #settings-open {
     border-left-color: rgba(231, 223, 206, .20);
   }
   body.touch-active #ui-toggle {
@@ -725,24 +837,43 @@ body.touch-active .discovery-label:not(.discovery-label--hint) {
     padding: 2px 4px 3px;
     font-size: 9px;
   }
-  body.touch-active .toast {
-    top: var(--hud-toast-top, 42px);
-    max-width: min(320px, calc(100vw - 380px));
-  }
+  body.touch-active .toast,
   body.touch-active .sky-toast,
   body.touch-active #quest-toast {
-    top: calc(var(--hud-toast-top, 42px) + 34px);
+    top: var(--hud-toast-top, 42px);
     max-width: min(320px, calc(100vw - 380px));
+    padding: 4px 12px 5px;
+    font-size: 11px;
+    letter-spacing: .1em;
+  }
+  body.touch-active:has(#toast.show) #quest-toast,
+  body.touch-active:has(#toast.show) .sky-toast,
+  body.touch-active:has(#quest-toast.show) .sky-toast {
+    top: calc(var(--hud-toast-top, 42px) + 34px);
+  }
+  body.touch-active:has(#toast.show):has(#quest-toast.show) .sky-toast {
+    top: calc(var(--hud-toast-top, 42px) + 68px);
   }
   body.touch-active .subtitle {
     top: var(--hud-sky-bottom, 92px);
     right: max(84px, env(safe-area-inset-right, 0px) + 78px);
     max-height: min(46dvh, calc(100dvh - 208px));
+    font-size: calc(13.5px * var(--ui-font-scale, 1));
+    letter-spacing: .2em;
+    line-height: 1.5;
+    padding: 7px 7px;
   }
   body.touch-active .classic {
     top: var(--hud-left-bottom, 108px);
     left: max(10px, env(safe-area-inset-left, 0px) + 6px);
-    max-height: min(44dvh, calc(100dvh - 220px));
+    max-height: max(96px, min(44dvh, calc(100dvh - var(--hud-left-bottom, 108px) - 112px)));
+    font-size: calc(13.5px * var(--ui-font-scale, 1));
+    letter-spacing: .2em;
+    line-height: 1.5;
+    padding: 7px 7px;
+  }
+  body.touch-active:has(.classic.show) #quest-tracker .qtrack__body {
+    display: none;
   }
   body.touch-active #touch-stick-zone { width: min(34vw, 172px); height: min(52vh, 156px); }
   body.touch-active #touch-stick { width: 88px; height: 88px; bottom: max(10px, env(safe-area-inset-bottom, 0px) + 8px); }
@@ -758,10 +889,23 @@ body.touch-active .discovery-label:not(.discovery-label--hint) {
   body.touch-active #talk,
   body.touch-active .plain,
   body.touch-active #mystery-note,
-  body.touch-active #entry-welcome-guide {
+  body.touch-active #entry-welcome-guide,
+  body.touch-active #onboarding-toast {
     bottom: max(12px, env(safe-area-inset-bottom, 0px) + 8px);
     max-width: min(400px, calc(100vw - 290px));
     max-height: 44dvh;
+  }
+  body.touch-active.talk-replies-open #talk {
+    max-width: min(460px, calc(100vw - 24px));
+  }
+  body.touch-active #talk-line {
+    font-size: calc(12px * var(--ui-font-scale, 1));
+    line-height: 1.48;
+  }
+  body.touch-active .talk-reply {
+    font-size: calc(11px * var(--ui-font-scale, 1));
+    min-height: 28px;
+    padding: 4px 9px;
   }
   body.touch-active #quiet-exit {
     bottom: max(12px, env(safe-area-inset-bottom, 0px) + 8px);
@@ -808,6 +952,7 @@ body.field-guide-open #touch-controls,
 body.scroll-studio-open #touch-controls,
 body.traveler-guide-open #touch-controls,
 body.quest-open #touch-controls,
+body.settings-open #touch-controls,
 body.cruise-active #touch-controls,
 body.ink-epilogue-open #touch-controls,
 body:has(#veil:not(.curtain-gone):not([hidden])):not(.curtain-open) #touch-controls,
@@ -967,6 +1112,7 @@ export function createTouchControls({
   let lastDrifting = false;
   let lastFlying = false;
   let lastPentatonic = false;
+  let lastTalkRepliesOpen = false;
   let lastBlocked = false;
   let lastUiHidden = false;
   let lastQuestCollapsed = null;
@@ -1040,7 +1186,12 @@ export function createTouchControls({
 
   function updateStickVisual(dx, dy) {
     if (knobEl?.style) {
-      knobEl.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+      const stickW = Number(stickEl?.offsetWidth) || 0;
+      const knobW = Number(knobEl?.offsetWidth) || 0;
+      const visScale = (stickW > 0 && knobW > 0 && stickW < 104)
+        ? Math.min(1, Math.max(0.55, (stickW * 0.5 - knobW * 0.5 + 6) / STICK_MAX_R))
+        : 1;
+      knobEl.style.transform = `translate3d(${(dx * visScale).toFixed(1)}px, ${(dy * visScale).toFixed(1)}px, 0)`;
     }
   }
 
@@ -1048,7 +1199,7 @@ export function createTouchControls({
     if (!stickEl?.style) return;
     const vw = win?.innerWidth || 390;
     const vh = win?.innerHeight || 844;
-    const half = 54;
+    const half = (Number(stickEl?.offsetWidth) || 108) * 0.5;
     const left = clamp(cx - half, 6, Math.max(6, vw * 0.48 - half * 2));
     const top = clamp(cy - half, Math.max(80, vh * 0.45), Math.max(80, vh - half * 2 - 8));
     stickEl.style.left = `${left.toFixed(0)}px`;
@@ -1407,36 +1558,61 @@ export function createTouchControls({
     const padR = readHudRect(activeFlight() ? flightPadEl : actionsEl, vw, vh);
 
     if (dockR) {
-      setHudVar('--hud-dock-bottom', `${Math.ceil(dockR.bottom + 6)}px`);
+      setHudVar('--hud-dock-bottom', `${Math.ceil(dockR.bottom + 5)}px`);
       setHudVar('--hud-dock-right', `${Math.ceil(dockR.right + 6)}px`);
     }
     if (skyR) {
-      setHudVar('--hud-sky-bottom', `${Math.ceil(skyR.bottom + 6)}px`);
-      const leftOrigin = footerR ? footerR.left : (dockR ? dockR.left : 10);
-      setHudVar('--hud-left-lane-max', `${Math.max(118, Math.floor(skyR.left - leftOrigin - 8))}px`);
+      setHudVar('--hud-sky-bottom', `${Math.ceil(skyR.bottom + 5)}px`);
+      const leftOrigin = footerR ? footerR.left : (dockR ? dockR.left : 8);
+      setHudVar('--hud-left-lane-max', `${Math.max(114, Math.floor(skyR.left - leftOrigin - 6))}px`);
     }
     if (minimapR) {
-      setHudVar('--hud-minimap-bottom', `${Math.ceil(minimapR.bottom + 8)}px`);
-      const leftOrigin = questR ? questR.left : (footerR ? footerR.left : 10);
-      setHudVar('--hud-quest-exp-max', `${Math.max(176, Math.floor(minimapR.left - leftOrigin - 8))}px`);
+      setHudVar('--hud-minimap-bottom', `${Math.ceil(minimapR.bottom + 6)}px`);
+      const leftOrigin = questR ? questR.left : (footerR ? footerR.left : 8);
+      setHudVar('--hud-quest-exp-max', `${Math.max(168, Math.floor(minimapR.left - leftOrigin - 6))}px`);
     }
     if (footerR) {
-      setHudVar('--hud-after-footer', `${Math.ceil(footerR.bottom + 6)}px`);
+      setHudVar('--hud-after-footer', `${Math.ceil(footerR.bottom + 5)}px`);
     }
-    if (toggleR) {
-      setHudVar('--hud-after-toggle', `${Math.ceil(toggleR.bottom + 6)}px`);
+    let toggleBottom = toggleR ? toggleR.bottom : 0;
+    if (vh > 500 && footerR && toggleR) {
+      const inlineLeft = Math.ceil(footerR.right + 5);
+      const inlineRightLimit = skyR ? skyR.left - 6 : vw - 10;
+      if (inlineLeft + toggleR.width <= inlineRightLimit) {
+        setHudVar('--hud-toggle-top', `${Math.round(footerR.top)}px`);
+        setHudVar('--hud-toggle-left', `${inlineLeft}px`);
+        toggleBottom = Math.max(footerR.bottom, footerR.top + toggleR.height);
+      } else {
+        const stackedTop = Math.ceil(footerR.bottom + 5);
+        setHudVar('--hud-toggle-top', `${stackedTop}px`);
+        setHudVar('--hud-toggle-left', `${Math.round(footerR.left)}px`);
+        toggleBottom = stackedTop + toggleR.height;
+      }
+    }
+    if (toggleBottom > 0) {
+      setHudVar('--hud-after-toggle', `${Math.ceil(toggleBottom + 5)}px`);
+    } else if (footerR) {
+      setHudVar('--hud-after-toggle', `${Math.ceil(footerR.bottom + 5)}px`);
+    }
+    if (vh > 500) {
+      const afterToggleY = toggleBottom > 0 ? Math.ceil(toggleBottom + 5) : (footerR ? Math.ceil(footerR.bottom + 5) : 70);
+      const afterSkyY = skyR ? Math.ceil(skyR.bottom + 5) : afterToggleY;
+      const leftOrigin = footerR ? footerR.left : (dockR ? dockR.left : 8);
+      const expWidth = Math.min(210, minimapR ? Math.max(168, Math.floor(minimapR.left - leftOrigin - 6)) : 210);
+      const fitsBesideSky = Boolean(skyR && (leftOrigin + expWidth <= skyR.left - 6));
+      setHudVar('--hud-quest-exp-top', `${fitsBesideSky ? afterToggleY : Math.max(afterToggleY, afterSkyY)}px`);
     }
     let leftBottom = 0;
     if (footerR) leftBottom = Math.max(leftBottom, footerR.bottom);
-    if (toggleR && vh > 500) leftBottom = Math.max(leftBottom, toggleR.bottom);
+    if (toggleBottom > 0 && vh > 500) leftBottom = Math.max(leftBottom, toggleBottom);
     if (questR) leftBottom = Math.max(leftBottom, questR.bottom);
     if (leftBottom > 0) {
-      setHudVar('--hud-left-bottom', `${Math.ceil(leftBottom + 8)}px`);
+      setHudVar('--hud-left-bottom', `${Math.ceil(leftBottom + 6)}px`);
     }
 
     const ctrlTop = Math.min(stickR ? stickR.top : vh, padR ? padR.top : vh);
     if (ctrlTop < vh) {
-      const clearBottom = clamp(Math.ceil(vh - ctrlTop + 14), 106, Math.round(vh * 0.45));
+      const clearBottom = clamp(Math.ceil(vh - ctrlTop + 10), 96, Math.round(vh * 0.42));
       setHudVar('--hud-controls-top', `${clearBottom}px`);
     }
 
@@ -1445,7 +1621,7 @@ export function createTouchControls({
       setHudVar('--hud-toast-top', `${toastTop}px`);
     } else if (minimapR || leftBottom > 0) {
       const base = Math.max(minimapR ? minimapR.bottom + 8 : 0, leftBottom > 0 ? leftBottom + 6 : 0);
-      setHudVar('--hud-toast-top', `${Math.min(Math.ceil(base), Math.floor(vh * 0.36))}px`);
+      setHudVar('--hud-toast-top', `${Math.min(Math.ceil(base), Math.floor(vh * 0.44))}px`);
     }
   }
 
@@ -1811,6 +1987,11 @@ export function createTouchControls({
 
     const talkEl = doc.getElementById?.('talk');
     const talkRepliesOpen = Boolean(talkEl?.classList?.contains?.('show') && talkEl?.classList?.contains?.('has-replies'));
+    if (talkRepliesOpen !== lastTalkRepliesOpen) {
+      lastTalkRepliesOpen = talkRepliesOpen;
+      doc.body?.classList?.toggle?.('talk-replies-open', talkRepliesOpen);
+      if (talkRepliesOpen && stickTouchId !== null) resetStick();
+    }
     const poeticObj = typeof getPoeticInteractions === 'function' ? getPoeticInteractions() : getPoeticInteractions;
     const showPentatonic = Boolean(!blocked && !uiHidden && !flying && !talkRepliesOpen && poeticObj?.getPentatonicSpot?.());
     if (pentatonicEl && showPentatonic !== lastPentatonic) {

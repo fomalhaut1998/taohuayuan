@@ -39,10 +39,38 @@ export function createInteraction(cfg, script, people, fauna, field, player, sou
 
   let talkMetaEl = null;
   let talkRepliesEl = null;
+  let talkCloseBtn = null;
   let dialogueDirector = null;
+
+  function closeTalk() {
+    talkTimer = 0;
+    clearTalkUi();
+    dialogueDirector?.close?.();
+  }
 
   function ensureRichTalkDom() {
     if (talkMetaEl || !talkEl || typeof talkEl.appendChild !== 'function' || typeof document?.createElement !== 'function') return;
+    const closeBtn = document.createElement('button');
+    if (closeBtn && closeBtn.classList) {
+      closeBtn.id = 'talk-close';
+      closeBtn.type = 'button';
+      closeBtn.className = 'talk-close';
+      closeBtn.textContent = '×';
+      closeBtn.title = '结束对话';
+      closeBtn.setAttribute?.('aria-label', '结束对话');
+      closeBtn.hidden = true;
+      closeBtn.addEventListener?.('click', (ev) => {
+        ev?.preventDefault?.();
+        ev?.stopPropagation?.();
+        closeTalk();
+      });
+      if (talkWhoEl?.parentNode === talkEl && typeof talkEl.insertBefore === 'function') {
+        talkEl.insertBefore(closeBtn, talkWhoEl);
+      } else {
+        talkEl.appendChild(closeBtn);
+      }
+      talkCloseBtn = closeBtn;
+    }
     const meta = document.createElement('div');
     if (!meta || !meta.classList) return;
     meta.id = 'talk-meta';
@@ -88,6 +116,7 @@ export function createInteraction(cfg, script, people, fauna, field, player, sou
 
   // Intersect the player-target segment with the same rotated wall boxes used by movement (zero per-frame allocations).
   function hitTallBlocker(b, ax, az, bx, bz) {
+    if (!b || b.disabled || !(b.hw > 0 && b.hd > 0)) return false;
     if (Number.isFinite(b.maxY) && Number.isFinite(b.minY) && b.maxY - b.minY < 1.0) return false;
     const rBound = (b.hw || 0) + (b.hd || 0);
     if ((ax < b.x - rBound && bx < b.x - rBound) || (ax > b.x + rBound && bx > b.x + rBound) ||
@@ -147,19 +176,22 @@ export function createInteraction(cfg, script, people, fauna, field, player, sou
     const fz = -Math.cos(st.yaw) * cp;
     let best = null;
     let bestScore = Infinity;
+    const rangeSq = cfg.range * cfg.range;
 
     function consider(kind, ref, index, x, z, groundY, height, key) {
       const dx = x - eyeX;
-      const dy = groundY + height - eyeY;
       const dz = z - eyeZ;
-      const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      const horiz = Math.sqrt(dx * dx + dz * dz);
-      if (horiz > cfg.range || blocked(st.x, st.z, x, z)) return;
+      const horizSq = dx * dx + dz * dz;
+      if (horizSq > rangeSq) return;
+      const gy = typeof groundY === 'function' ? groundY() : groundY;
+      const dy = gy + height - eyeY;
+      const dist = Math.sqrt(horizSq + dy * dy);
       const inv = 1 / (dist || 1);
       const dot = (dx * fx + dy * fy + dz * fz) * inv;
       if (dot < cfg.viewCos) return;
       const score = dist + (1 - dot) * cfg.alignBias;
       if (score >= bestScore) return;
+      if (blocked(st.x, st.z, x, z)) return;
       const info = infoFor(kind, ref);
       bestScore = score;
       best = {
@@ -169,7 +201,7 @@ export function createInteraction(cfg, script, people, fauna, field, player, sou
         key: key,
         x: x,
         z: z,
-        y: groundY + height,
+        y: gy + height,
         label: info.name,
         name: info.name,
         lines: info.lines,
@@ -179,20 +211,33 @@ export function createInteraction(cfg, script, people, fauna, field, player, sou
       };
     }
 
-    for (let i = 0; i < people.list.length; i++) {
-      const p = people.list[i];
-      consider('person', p, i, p.x, p.z, field.sample(p.x, p.z), cfg.heights.person * p.s, keyOfPerson(i));
+    if (people?.group?.visible !== false) {
+      for (let i = 0; i < people.list.length; i++) {
+        const p = people.list[i];
+        const dx = p.x - eyeX;
+        const dz = p.z - eyeZ;
+        if (dx * dx + dz * dz > rangeSq) continue;
+        consider('person', p, i, p.x, p.z, Number.isFinite(p.y) ? p.y : field.sample(p.x, p.z), cfg.heights.person * p.s, keyOfPerson(i));
+      }
     }
     const communityList = communityLife?.getInteractables?.() || [];
     for (let i = 0; i < communityList.length; i++) {
       const c = communityList[i];
+      const dx = c.x - eyeX;
+      const dz = c.z - eyeZ;
+      if (dx * dx + dz * dz > rangeSq) continue;
       consider('community', c, i, c.x, c.z, c.y, cfg.heights.person * (c.s || 1), c.key);
     }
-    for (let i = 0; i < fauna.animals.length; i++) {
-      const a = fauna.animals[i];
-      const h = cfg.heights[a.kind];
-      if (h === undefined) continue;
-      consider(a.kind, a, i, a.x, a.z, a.y, h, keyOfAnimal(a));
+    if (fauna?.group?.visible !== false) {
+      for (let i = 0; i < fauna.animals.length; i++) {
+        const a = fauna.animals[i];
+        const h = cfg.heights[a.kind];
+        if (h === undefined) continue;
+        const dx = a.x - eyeX;
+        const dz = a.z - eyeZ;
+        if (dx * dx + dz * dz > rangeSq) continue;
+        consider(a.kind, a, i, a.x, a.z, a.y, h, keyOfAnimal(a));
+      }
     }
     const extra = mysteries?.pickTarget(camera, cfg);
     // One ranked candidate, one transaction. NPC wins exact ties.
@@ -233,6 +278,8 @@ export function createInteraction(cfg, script, people, fauna, field, player, sou
   function clearTalkUi() {
     talkEl.classList.remove('show');
     talkEl.classList.remove('has-replies');
+    document.body?.classList?.remove?.('talk-open', 'talk-replies-open');
+    if (talkCloseBtn) talkCloseBtn.hidden = true;
     if (talkMetaEl) {
       talkMetaEl.textContent = '';
       talkMetaEl.hidden = true;
@@ -245,6 +292,7 @@ export function createInteraction(cfg, script, people, fauna, field, player, sou
     talkWhoEl.textContent = name;
     talkLineEl.textContent = line;
     const hasReplies = Boolean(rich && Array.isArray(rich.replies) && rich.replies.length > 0);
+    if (talkCloseBtn) talkCloseBtn.hidden = !hasReplies;
     if (talkMetaEl) {
       talkMetaEl.textContent = rich?.meta || '';
       talkMetaEl.hidden = !rich?.meta;
@@ -285,7 +333,11 @@ export function createInteraction(cfg, script, people, fauna, field, player, sou
     if (hasReplies) talkEl.classList.add('has-replies');
     else talkEl.classList.remove('has-replies');
     talkEl.classList.add('show');
-    talkTimer = hasReplies ? 11.5 : (cfg.talkDuration / 1000);
+    document.body?.classList?.add?.('talk-open');
+    document.body?.classList?.toggle?.('talk-replies-open', hasReplies);
+    const baseSec = Math.max(4.2, (cfg.talkDuration || 5200) / 1000);
+    const readSec = Math.min(12.5, Math.max(baseSec, 2.6 + String(line || '').length * 0.18));
+    talkTimer = hasReplies ? 28 : readSec;
   }
 
   function greetSpeaker(target, line) {
@@ -363,20 +415,14 @@ export function createInteraction(cfg, script, people, fauna, field, player, sou
     if (dialogueDirector && talkEl.classList.contains('show') && !epilogueOpen) {
       const sess = dialogueDirector.getActiveSession?.();
       if (sess && sess.hasMore && sess.replies?.length && interactionAllowed(e)) {
-        if (e.code === 'Digit1' || e.code === 'Numpad1') {
-          e.preventDefault();
-          submitReplyChoice(0);
-          return;
-        }
-        if ((e.code === 'Digit2' || e.code === 'Numpad2') && sess.replies.length >= 2) {
-          e.preventDefault();
-          submitReplyChoice(1);
-          return;
-        }
-        if ((e.code === 'Digit3' || e.code === 'Numpad3') && sess.replies.length >= 3) {
-          e.preventDefault();
-          submitReplyChoice(2);
-          return;
+        const numMatch = /^(?:Digit|Numpad)([1-5])$/.exec(e.code || '');
+        if (numMatch) {
+          const idx = Number(numMatch[1]) - 1;
+          if (idx >= 0 && idx < sess.replies.length) {
+            e.preventDefault();
+            submitReplyChoice(idx);
+            return;
+          }
         }
         if (e.code === cfg.key && sess.target) {
           const d = Math.hypot(sess.target.x - player.state.x, sess.target.z - player.state.z);
@@ -475,7 +521,8 @@ export function createInteraction(cfg, script, people, fauna, field, player, sou
 
     lastCamera = camera;
     const next = pickTarget(camera);
-    const changed = (next ? next.key : null) !== (focus ? focus.key : null);
+    const changed = (next ? next.key : null) !== (focus ? focus.key : null) ||
+      (next ? next.prompt : null) !== (focus ? focus.prompt : null);
     focus = next;
     if (changed) showPrompt(focus);
     updateRing(dt, elapsed);

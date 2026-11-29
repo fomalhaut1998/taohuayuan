@@ -300,9 +300,10 @@ export function createSeasonalGathering(options = {}) {
   basketShootsGroup.name = 'sg-basket-shoots';
   basketShootsGroup.position.set(0.158, 0.94, -0.252);
   basketShootsGroup.visible = false;
+  const basketShootMat = shootMat.clone();
   const basketShootMeshes = [];
   for (let i = 0; i < 4; i++) {
-    const m = new THREE.Mesh(shootGeo, shootMat);
+    const m = new THREE.Mesh(shootGeo, basketShootMat);
     const a = (i / 4) * TAU + 0.4;
     m.position.set(Math.cos(a) * 0.045, 0, Math.sin(a) * 0.045);
     m.rotation.set(Math.sin(a) * 0.25, a, -Math.cos(a) * 0.25);
@@ -855,6 +856,7 @@ export function createSeasonalGathering(options = {}) {
     fanGeo.dispose();
     hoeGeo.dispose();
     toolMat.dispose();
+    basketShootMat.dispose();
     pouchShellGeo.dispose();
     pouchShellMat.dispose();
     pouchGlowGeo.dispose();
@@ -865,10 +867,31 @@ export function createSeasonalGathering(options = {}) {
     group.removeFromParent();
   }
 
+  function getInventory() {
+    return {
+      firefly: fireflyCount,
+      bamboo: shootCount
+    };
+  }
+
+  function giveItem(kind) {
+    if (kind === 'bamboo' && shootCount > 0) {
+      shootCount -= 1;
+      return true;
+    }
+    if (kind === 'firefly' && fireflyCount > 0) {
+      fireflyCount -= 1;
+      return true;
+    }
+    return false;
+  }
+
   return {
     group,
     bind,
     update,
+    getInventory,
+    giveItem,
     getStats,
     dispose
   };

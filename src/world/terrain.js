@@ -750,17 +750,23 @@ export function createMountains(cfg, landscape = inkLandscape) {
     if (haze.disposed) return;
     if (!Number.isFinite(dt) || dt <= 0) return;
     const tid = sky && typeof sky.timeId === 'string' ? sky.timeId : '';
-    const base = tid === 'day' ? 1 : (tid === 'dawn' || tid === 'dusk') ? 0.25 : 0;
+    const live = typeof sky?.getAppearanceState === 'function' ? sky.getAppearanceState() : null;
+    const hasSmoothPhase = Boolean(live && Number.isFinite(live.day) && Number.isFinite(live.dawn) && Number.isFinite(live.dusk));
+    const base = hasSmoothPhase
+      ? (live.day + (live.dawn + live.dusk) * 0.25)
+      : (tid === 'day' ? 1 : (tid === 'dawn' || tid === 'dusk') ? 0.25 : 0);
     const rain = Number.isFinite(sky && sky.rainIntensity) ? sky.rainIntensity : 0;
     const snow = Number.isFinite(sky && sky.snowIntensity) ? sky.snowIntensity : 0;
     const precip = Math.min(1, Math.max(0, rain + snow * 0.85));
     const target = base * (1 - precip * noonRainDamp);
     const rate = Math.min(1, dt * 1.6);
-    noonAmt += (target - noonAmt) * rate;
+    const seasonRate = Math.min(1, dt * 2.2);
+    if (hasSmoothPhase) noonAmt = target;
+    else noonAmt += (target - noonAmt) * rate;
     const w = noonAmt * noonStrength;
-    summerAmt += (summerTarget - summerAmt) * rate;
-    autumnAmt += (autumnTarget - autumnAmt) * rate;
-    winterAmt += (winterTarget - winterAmt) * rate;
+    summerAmt += (summerTarget - summerAmt) * seasonRate;
+    autumnAmt += (autumnTarget - autumnAmt) * seasonRate;
+    winterAmt += (winterTarget - winterAmt) * seasonRate;
     const suw = summerAmt * summerStrength;
     const auw = autumnAmt * autumnStrength;
     const sw = winterAmt * winterStrength;
