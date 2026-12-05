@@ -136,6 +136,16 @@ function buildReservations(options) {
   };
 }
 
+const GROVE_TREE_SOURCES = new Set(['vb-pine', 'vb-hero-pine', 'vb-blossom']);
+
+// 林相低频场：同一物种按各自相位聚成林团，林团之间留出成片草坡（疏可走马，密不透风）
+function borderlandGroveField(x, z, phase = 0) {
+  return 0.5
+    + 0.30 * Math.sin(x * 0.041 + z * 0.023 + 1.7 + phase)
+    + 0.22 * Math.cos(x * 0.067 - z * 0.051 - 0.6 + phase * 1.3)
+    + 0.12 * Math.sin((x + z) * 0.11 + phase * 0.7);
+}
+
 function isBorderlandSafe(x, z, radius, res, opts = {}) {
   if (![x, z, radius].every(Number.isFinite) || radius <= 0) return false;
   const { world, field, basin, dry, circles, boxes, corridors } = res;
@@ -151,9 +161,15 @@ function isBorderlandSafe(x, z, radius, res, opts = {}) {
   if (z > (opts.maxZ ?? -80)) return false;
 
   const clearance = opts.clearance ?? 0.45;
+  const treeGap = opts.treeGap ?? -1;
   for (let i = 0; i < circles.length; i++) {
     const c = circles[i];
     if (opts.ignoreTag && c.source === opts.ignoreTag) continue;
+    // 林团内树与树只需让开树干（树冠可交叠），对其他风物仍按完整半径避让
+    if (treeGap > 0 && GROVE_TREE_SOURCES.has(c.source)) {
+      if (Math.hypot(x - c.x, z - c.z) < treeGap) return false;
+      continue;
+    }
     if (Math.hypot(x - c.x, z - c.z) < radius + c.r + clearance) return false;
   }
   for (let i = 0; i < boxes.length; i++) {
@@ -2243,26 +2259,54 @@ export function createValleyBorderlands(options = {}) {
     { x0: -84, x1: -36, z0: -228, z1: -112, weight: 0.22 }
   ];
   const pineTints = ['#FFFFFF', '#EBF3EE', '#DCEBE3', '#F2F5EC'];
-  let pineTries = 0;
-  while (pineRecords.length < cfg.counts.pines && pineTries < 2200) {
-    pineTries++;
-    const pick = rngPine();
-    const zDef = pick < 0.42 ? pineZones[0] : pick < 0.78 ? pineZones[1] : pineZones[2];
-    const x = lerp(zDef.x0, zDef.x1, rngPine());
-    const z = lerp(zDef.z0, zDef.z1, rngPine());
-    if (!isBorderlandSafe(x, z, 1.65, res, { maxBasinR: 142, maxSlope: 0.38, clearance: 0.55 })) continue;
-    const sc = 0.88 + rngPine() * 0.54;
+  const pineSafeOpts = { maxBasinR: 142, maxSlope: 0.38, clearance: 0.55 };
+  function pushPine(x, z, sc, yaw) {
     const y = surface(x, z);
     pineRecords.push({
       x, y, z,
       scale: sc,
-      yaw: rngPine() * TAU,
+      yaw,
       tint: pineTints[pineRecords.length % pineTints.length]
     });
     res.circles.push({ x, z, r: 1.55 * sc, source: 'vb-pine' });
     if (Math.hypot(x - res.basin.x, z - res.basin.z) < 124) {
       blockers.push({ x, z, hw: 0.22 * sc, hd: 0.22 * sc, rot: 0, minY: y - 0.1, maxY: y + 2.2 * sc, source: 'vb-pine' });
     }
+  }
+  // 第一轮：林团中心须落在林相场高处，客树依附已成林的任一株攒生，树冠交叠成墨团
+  let pineTries = 0;
+  while (pineRecords.length < cfg.counts.pines && pineTries < 700) {
+    pineTries++;
+    const pick = rngPine();
+    const zDef = pick < 0.42 ? pineZones[0] : pick < 0.78 ? pineZones[1] : pineZones[2];
+    const cx = lerp(zDef.x0, zDef.x1, rngPine());
+    const cz = lerp(zDef.z0, zDef.z1, rngPine());
+    if (borderlandGroveField(cx, cz, 0) < 0.56) continue;
+    const members = [];
+    const groupN = 5 + Math.floor(rngPine() * 6);
+    for (let k = 0; k < groupN && pineRecords.length < cfg.counts.pines; k++) {
+      const base = members.length ? members[Math.floor(rngPine() * members.length)] : [cx, cz];
+      const ang = rngPine() * TAU;
+      const dist = members.length ? 2.1 + rngPine() * 1.6 : 0;
+      const x = base[0] + Math.cos(ang) * dist;
+      const z = base[1] + Math.sin(ang) * dist;
+      const sc = 0.88 + rngPine() * 0.54;
+      if (!isBorderlandSafe(x, z, 1.65, res, { ...pineSafeOpts, treeGap: 2.0 * sc })) continue;
+      pushPine(x, z, sc, rngPine() * TAU);
+      members.push([x, z]);
+    }
+  }
+  // 第二轮：按原有宽松规则补足株数
+  pineTries = 0;
+  while (pineRecords.length < cfg.counts.pines && pineTries < 2200) {
+    pineTries++;
+    const pick = rngPine();
+    const zDef = pick < 0.42 ? pineZones[0] : pick < 0.78 ? pineZones[1] : pineZones[2];
+    const x = lerp(zDef.x0, zDef.x1, rngPine());
+    const z = lerp(zDef.z0, zDef.z1, rngPine());
+    if (!isBorderlandSafe(x, z, 1.65, res, pineSafeOpts)) continue;
+    const sc = 0.88 + rngPine() * 0.54;
+    pushPine(x, z, sc, rngPine() * TAU);
   }
 
   // 9b. Mountain Apricot & Wild Green-Calyx Plum Trees (山杏野梅)
@@ -2273,25 +2317,52 @@ export function createValleyBorderlands(options = {}) {
     { x0: 12, x1: 78, z0: -238, z1: -210 },
     { x0: -62, x1: -6, z0: -242, z1: -196 }
   ];
-  let blossomTries = 0;
-  while (blossomRecords.length < cfg.counts.blossomTrees && blossomTries < 2000) {
-    blossomTries++;
-    const zDef = blossomZones[blossomTries % blossomZones.length];
-    const x = lerp(zDef.x0, zDef.x1, rngBlossom());
-    const z = lerp(zDef.z0, zDef.z1, rngBlossom());
-    if (!isBorderlandSafe(x, z, 1.65, res, { maxBasinR: 132, maxSlope: 0.32, clearance: 0.65 })) continue;
-    const sc = 0.85 + rngBlossom() * 0.42;
+  const blossomSafeOpts = { maxBasinR: 132, maxSlope: 0.32, clearance: 0.65 };
+  function pushBlossom(x, z, sc, yaw) {
     const y = surface(x, z);
     blossomRecords.push({
       x, y, z,
       scale: sc,
-      yaw: rngBlossom() * TAU,
+      yaw,
       tint: blossomTints[blossomRecords.length % blossomTints.length]
     });
     res.circles.push({ x, z, r: 1.6 * sc, source: 'vb-blossom' });
     if (Math.hypot(x - res.basin.x, z - res.basin.z) < 124) {
       blockers.push({ x, z, hw: 0.20 * sc, hd: 0.20 * sc, rot: 0, minY: y - 0.1, maxY: y + 2.0 * sc, source: 'vb-blossom' });
     }
+  }
+  // 第一轮：山杏野梅成坞成片（花坞之间留草坡），而非逐株均匀点缀
+  let blossomTries = 0;
+  while (blossomRecords.length < cfg.counts.blossomTrees && blossomTries < 600) {
+    blossomTries++;
+    const zDef = blossomZones[blossomTries % blossomZones.length];
+    const cx = lerp(zDef.x0, zDef.x1, rngBlossom());
+    const cz = lerp(zDef.z0, zDef.z1, rngBlossom());
+    if (borderlandGroveField(cx, cz, 2.4) < 0.56) continue;
+    const members = [];
+    const groupN = 4 + Math.floor(rngBlossom() * 5);
+    for (let k = 0; k < groupN && blossomRecords.length < cfg.counts.blossomTrees; k++) {
+      const base = members.length ? members[Math.floor(rngBlossom() * members.length)] : [cx, cz];
+      const ang = rngBlossom() * TAU;
+      const dist = members.length ? 2.2 + rngBlossom() * 1.6 : 0;
+      const x = base[0] + Math.cos(ang) * dist;
+      const z = base[1] + Math.sin(ang) * dist;
+      const sc = 0.85 + rngBlossom() * 0.42;
+      if (!isBorderlandSafe(x, z, 1.65, res, { ...blossomSafeOpts, treeGap: 2.1 * sc })) continue;
+      pushBlossom(x, z, sc, rngBlossom() * TAU);
+      members.push([x, z]);
+    }
+  }
+  // 第二轮：按原有宽松规则补足株数
+  blossomTries = 0;
+  while (blossomRecords.length < cfg.counts.blossomTrees && blossomTries < 2000) {
+    blossomTries++;
+    const zDef = blossomZones[blossomTries % blossomZones.length];
+    const x = lerp(zDef.x0, zDef.x1, rngBlossom());
+    const z = lerp(zDef.z0, zDef.z1, rngBlossom());
+    if (!isBorderlandSafe(x, z, 1.65, res, blossomSafeOpts)) continue;
+    const sc = 0.85 + rngBlossom() * 0.42;
+    pushBlossom(x, z, sc, rngBlossom() * TAU);
   }
 
   // 9c. Hillside Bamboo Clusters (山坡修竹, bridging East bamboo groves + herb cottage + north brook)

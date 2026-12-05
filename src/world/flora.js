@@ -864,6 +864,16 @@ export function createFlora(cfg, field, distanceToRiver, curve, spawn, nearFn) {
 
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
+  // 桃林逐株色档：约三成偏桃红、四成本色、三成偏粉白；低频场让同色的树成片出现，而非逐株跳色
+  function peachTint(x, z, lum, out) {
+    const h = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
+    const jitter = h - Math.floor(h);
+    const field = 0.5 + 0.32 * Math.sin(x * 0.07 + z * 0.045 + 0.6) + 0.18 * Math.cos(x * 0.031 - z * 0.083);
+    const t = field * 0.65 + jitter * 0.35;
+    if (t < 0.36) return out.setRGB(lum, lum * 0.85, lum * 0.9);
+    if (t > 0.66) return out.setRGB(lum * 1.06, lum * 1.055, lum * 1.05);
+    return out.setRGB(lum, lum, lum);
+  }
   const palette = cfg.blossomColors;
   const group = new THREE.Group();
   group.name = 'flora';
@@ -897,9 +907,10 @@ export function createFlora(cfg, field, distanceToRiver, curve, spawn, nearFn) {
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
       blockers.push({ x: s[0], z: s[2], hw: 0.22 * sc, hd: 0.22 * sc, rot: 0, minY: s[1] - 0.15, maxY: s[1] + 2.4 * sc, source: 'flora-peach' });
-      // 逐棵只做极轻的明度扰动，色相层次交给顶点色
+      // 逐棵色调：粉白 / 桃红 / 本色三档（按位置哈希，不动随机序列），再叠极轻的明度扰动，整片桃林不再是一种粉
       const b2 = 1 + (rand() - 0.5) * tint;
-      mesh.setColorAt(i, color.setRGB(b2, b2, b2));
+      peachTint(s[0], s[2], b2, color);
+      mesh.setColorAt(i, color);
     }
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
@@ -930,9 +941,10 @@ export function createFlora(cfg, field, distanceToRiver, curve, spawn, nearFn) {
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
       blockers.push({ x: s[0], z: s[2], hw: 0.24 * sc, hd: 0.24 * sc, rot: 0, minY: s[1] - 0.15, maxY: s[1] + 2.5 * sc, source: 'flora-peach' });
-      // 只做明度微调，色相还交给顶点色
+      // 明度微调 + 粉白 / 桃红分档（按位置哈希）
       const b = 0.9 + rand() * 0.2;
-      mesh.setColorAt(i, color.setRGB(b, b, b));
+      peachTint(s[0], s[2], b, color);
+      mesh.setColorAt(i, color);
     }
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;

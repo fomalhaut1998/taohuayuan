@@ -28,7 +28,15 @@
     "pimaOchre": "#967B56",
     "pimaInk": "#395348",
     "pimaStrata": "#7E7A66",
-    "pimaStrength": 0.58
+    "pimaStrength": 0.58,
+    "meadowWash": {
+      "scale": 0.019,
+      "ochre": "#B3A66B",
+      "malachite": "#5C8762",
+      "ochreStrength": 0.36,
+      "malachiteStrength": 0.32,
+      "strokeStrength": 0.10
+    }
   },
   "mountains": {
     "heightRange": [

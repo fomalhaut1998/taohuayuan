@@ -14,7 +14,7 @@
     "silhouetteBoost": 0.14,
     "stretchScale": 0.82,
     "paddyRowContrast": 0.06,
-    "paddySheetGain": 0.35
+    "paddySheetGain": 0.18
   },
   "reflection": {
     "skyStrength": 0.30,

@@ -1024,7 +1024,7 @@ function ensureRound6Runtime() {
     portalVisibility?.addInterior?.(seasonalActivities.group);
   }
   if (!midgroundEnclosure && typeof sky !== 'undefined') {
-    midgroundEnclosure = createMidgroundEnclosure({ world });
+    midgroundEnclosure = createMidgroundEnclosure({ world, field: terrain.field });
     scene.add(midgroundEnclosure.group);
     sky.registerMaterials(midgroundEnclosure.group);
     portalVisibility?.addInterior?.(midgroundEnclosure.group);
@@ -1405,6 +1405,7 @@ function ensureRound6Runtime() {
         const preset = QUALITY_PRESETS[cfg.quality] || QUALITY_PRESETS.balanced;
         qualityMaxDpr = cachedMobileViewport ? Math.min(preset.maxDpr, 1.5) : preset.maxDpr;
         qualityDistScale = preset.distScale;
+        document.body.dataset.quality = preset.id;
         userFovBase = cfg.fov;
         cachedBaseFov = baseCameraFov();
         if (!caveGleam.getEmergenceEffect?.()?.active) {

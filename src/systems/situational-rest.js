@@ -243,6 +243,27 @@ export function createSituationalRest(options = {}) {
     return { x: fx, y: surface(fx, fz), z: fz };
   }
 
+  // Fill in any missing / non-finite seat fields so a malformed seat definition can never
+  // feed NaN into player pitch/yaw or camera position (which blanks the whole view).
+  function normalizeSeat(raw) {
+    if (!raw || !Number.isFinite(raw.x) || !Number.isFinite(raw.z)) return null;
+    const seat = { ...raw };
+    if (!Number.isFinite(seat.y)) seat.y = surface(seat.x, seat.z);
+    if (!Number.isFinite(seat.y)) seat.y = 0;
+    if (!Number.isFinite(seat.seatY)) seat.seatY = 0.42;
+    seat.seatY = Math.max(0, Math.min(1.2, seat.seatY));
+    const hasLookX = Number.isFinite(seat.lookX);
+    const hasLookZ = Number.isFinite(seat.lookZ);
+    if (!hasLookX || !hasLookZ) {
+      const ang = Number.isFinite(seat.exitAngle) ? seat.exitAngle + Math.PI : 0;
+      if (!hasLookX) seat.lookX = seat.x + Math.cos(ang) * 4;
+      if (!hasLookZ) seat.lookZ = seat.z + Math.sin(ang) * 4;
+    }
+    if (!Number.isFinite(seat.lookY)) seat.lookY = seat.y + seat.seatY + 0.78;
+    if (!Number.isFinite(seat.exitAngle)) seat.exitAngle = undefined;
+    return seat;
+  }
+
   function rebuildSeats() {
     const discovered = [];
 
@@ -359,8 +380,8 @@ export function createSituationalRest(options = {}) {
       }
     }
 
-    staticSeats = discovered;
-    return discovered;
+    staticSeats = discovered.map(normalizeSeat).filter(Boolean);
+    return staticSeats;
   }
 
   function resolveBonfireSeat() {
@@ -414,7 +435,7 @@ export function createSituationalRest(options = {}) {
   function getAvailableSeats() {
     if (!staticSeats.length) rebuildSeats();
     const list = staticSeats.slice();
-    const bonfire = resolveBonfireSeat();
+    const bonfire = normalizeSeat(resolveBonfireSeat());
     if (bonfire) list.push(bonfire);
     return list;
   }
@@ -570,10 +591,10 @@ export function createSituationalRest(options = {}) {
   function sitAt(seatOrId) {
     if (disposed) return null;
     const seats = getAvailableSeats();
-    const seat = typeof seatOrId === 'string'
+    const seat = normalizeSeat(typeof seatOrId === 'string'
       ? seats.find(s => s.id === seatOrId)
-      : seats.find(s => s.id === seatOrId?.id) || seatOrId;
-    if (!seat || !Number.isFinite(seat.x) || !Number.isFinite(seat.z)) return null;
+      : seats.find(s => s.id === seatOrId?.id) || seatOrId);
+    if (!seat) return null;
 
     const ps = ctx.player?.state;
     if (!ps || ps.aboardSkiff) return null;
@@ -605,8 +626,10 @@ export function createSituationalRest(options = {}) {
     const dist3d = Math.hypot(dx, dy, dz) || 1;
     const targetYaw = Math.atan2(-dx, -dz);
     const targetPitch = Math.max(-0.42, Math.min(0.32, Math.asin(Math.max(-1, Math.min(1, dy / dist3d)))));
-    aimRemYaw = wrapAngle(targetYaw - (ps.yaw || 0));
-    aimRemPitch = (targetPitch - (ps.pitch || 0)) * 0.85;
+    if (!Number.isFinite(ps.yaw)) ps.yaw = 0;
+    if (!Number.isFinite(ps.pitch)) ps.pitch = 0;
+    aimRemYaw = Number.isFinite(targetYaw) ? wrapAngle(targetYaw - ps.yaw) : 0;
+    aimRemPitch = Number.isFinite(targetPitch) ? (targetPitch - ps.pitch) * 0.85 : 0;
 
     if (ctx.avatar?.state) {
       ctx.avatar.state.sitAmount = sitProgress;
@@ -969,7 +992,9 @@ export function createSituationalRest(options = {}) {
 
       // Apply decaying initial aim delta without locking mouse freedom
       if (Math.abs(aimRemYaw) > 0.0005 || Math.abs(aimRemPitch) > 0.0005) {
-        const k = 1 - Math.exp(-8.5 * step);
+        if (!Number.isFinite(aimRemYaw)) aimRemYaw = 0;
+      if (!Number.isFinite(aimRemPitch)) aimRemPitch = 0;
+      const k = 1 - Math.exp(-8.5 * step);
         const dYaw = aimRemYaw * k;
         const dPitch = aimRemPitch * k;
         ps.yaw = (ps.yaw || 0) + dYaw;

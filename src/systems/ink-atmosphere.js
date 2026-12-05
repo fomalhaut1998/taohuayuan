@@ -1286,7 +1286,7 @@ export function createInkAtmosphere(options = {}) {
       const ang = rand() * TAU;
       // 留出 5 段宽阔天际留白山坳（「疏可走马」），聚落则在峰脊处攒簇成势（「密不透风」）
       const vistaWave = 0.5 + 0.34 * Math.sin(ang * 5.0 + 0.75) + 0.22 * Math.cos(ang * 3.0 - 1.15);
-      if (guard < 4200 && vistaWave < 0.42) continue;
+      if (guard < 4200 && vistaWave < 0.52) continue;
 
       let bestR = 138 + rand() * 84;
       let cx = basin.x + Math.cos(ang) * bestR;
@@ -1309,17 +1309,17 @@ export function createInkAtmosphere(options = {}) {
       if (Math.hypot(cx - slitX, cz - slitZ) <= 30) continue;
       if (distanceToRiver && distanceToRiver(cx, cz) < 28) continue;
 
-      const clusterSize = 4 + Math.floor(rand() * 5); // 4..8 trees tightly grouped ("攒三聚五")
+      const clusterSize = 6 + Math.floor(rand() * 6); // 6..11 trees massed into one ink clump ("攒三聚五"成团)
       const tanX = -Math.sin(ang);
       const tanZ = Math.cos(ang);
       const radX = Math.cos(ang);
       const radZ = Math.sin(ang);
 
       for (let k = 0; k < clusterSize && placedInteriorTrees < targetInteriorTrees; k++) {
-        // 聚落内紧密错落（±6.8m），告别均匀排兵布阵的等距栅栏线
+        // 聚落内紧密错落（±4.3m），树冠相叠成一团墨点，告别天际线上等距排开的一列树影
         const spreadT = (rand() - 0.5) * (rand() + 0.35);
-        const along = k === 0 ? 0 : spreadT * 13.5;
-        const across = k === 0 ? 0 : (rand() - 0.5) * 11.5;
+        const along = k === 0 ? 0 : spreadT * 8.5;
+        const across = k === 0 ? 0 : (rand() - 0.5) * 7.5;
         const tx = cx + tanX * along + radX * across;
         const tz = cz + tanZ * along + radZ * across;
         if (Math.abs(tx) > halfBound || Math.abs(tz) > halfBound) continue;
@@ -1329,7 +1329,7 @@ export function createInkAtmosphere(options = {}) {
         if (distanceToRiver && distanceToRiver(tx, tz) < 26) continue;
         const th = sampleGround(tx, tz);
         if (th < minInteriorH || sampleSlope(tx, tz) > 0.88) continue;
-        if (tooCloseToTree(tx, tz, 1.85)) continue;
+        if (tooCloseToTree(tx, tz, 1.6)) continue;
 
         // 主树轩昂、客树俯仰、幼松低偎，拉开高低错落天际剪影
         const role = k === 0 ? 0 : (k <= 2 ? 1 : 2);

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import wildsCfg from '../data/outer-wilds.json' with { type: 'json' };
 import deepHollowsCfg from '../data/deep-hollows.json' with { type: 'json' };
+import wildsEggsCfg from '../data/wilds-easter-eggs.json' with { type: 'json' };
 import { createCommunityActors } from '../systems/community-actors.js';
 import { habitatSurface, createHabitatContext } from './habitat-details.js';
 import { createRigidBatchMesh } from './qin-han-fauna-geometry.js';
@@ -348,6 +349,14 @@ export function createOuterWilds(options = {}) {
         resCircles.push({ x: s.x, z: s.z, r: 11.0 });
       }
     }
+  }
+  // 山野秘境（wilds-easter-eggs）站点预留：林团、山石不得贴身挤占秘境风物
+  for (const s of (wildsEggsCfg?.sites || [])) {
+    if (s && Number.isFinite(s.x) && Number.isFinite(s.z)) {
+      resCircles.push({ x: s.x, z: s.z, r: (Number.isFinite(s.radius) ? s.radius : 2.0) + 2.6 });
+    }
+  }
+  if (deepHollowsCfg?.enabled !== false) {
     for (const tr of deepHollowsCfg.trails || []) {
       if (tr?.points?.length >= 2) {
         resCorridors.push({ points: smoothPolyline(tr.points, 4), half: (tr.width || 1.3) * 0.5 + 0.75 });
@@ -1547,7 +1556,8 @@ export function createOuterWilds(options = {}) {
   // ============================================================================
   // 8. 外山四隅「攒三聚五、疏可走马」林石草木群落 (Filling Image 1's Empty Expanse)
   // ============================================================================
-  function isWildSafe(x, z, radius, maxSlope = 0.62) {
+  // treeGap：林团内树与树之间只需让开树干（树冠可相互交叠成林），对屋舍/石台/道路仍按完整树冠半径避让
+  function isWildSafe(x, z, radius, maxSlope = 0.62, treeGap = -1) {
     if (Math.abs(x) > halfBound - radius || Math.abs(z) > halfBound - radius) return false;
     if (Math.hypot(x - slitX, z - slitZ) < 28 + radius) return false;
     if (distanceToRiver && distanceToRiver(x, z) < (world?.stream?.halfWidth || 22) + 4.5 + radius) return false;
@@ -1569,7 +1579,12 @@ export function createOuterWilds(options = {}) {
 
     for (let i = 0; i < resCircles.length; i++) {
       const c = resCircles[i];
-      if (Math.hypot(x - c.x, z - c.z) < c.r + radius + 0.35) return false;
+      const d = Math.hypot(x - c.x, z - c.z);
+      if (treeGap > 0 && c.tree) {
+        if (d < treeGap) return false;
+        continue;
+      }
+      if (d < c.r + radius + 0.35) return false;
     }
     for (let i = 0; i < resBoxes.length; i++) {
       if (boxDistance(x, z, resBoxes[i]) < radius + 0.45) return false;
@@ -1636,7 +1651,7 @@ export function createOuterWilds(options = {}) {
   for (const h of heroSpecs) {
     const hy = surface(h.x, h.z);
     h.list.push({ x: h.x, y: hy, z: h.z, scale: h.sc, yaw: h.yaw, tint: h.tint });
-    resCircles.push({ x: h.x, z: h.z, r: 1.45 * h.sc });
+    resCircles.push({ x: h.x, z: h.z, r: 1.45 * h.sc, tree: true });
   }
 
   // Clustered scatter helper ("攒三聚五": 3..6 items per cluster with varied leader/follower scales)
@@ -1663,16 +1678,29 @@ export function createOuterWilds(options = {}) {
       + 0.14 * Math.sin((x - z) * 0.092);
     return n > 0.46;
   }
-  function plantCluster(rng, cx, cz, groupN, distMin, distSpan, targetCount, radiusBase, scaleRange, tints, outList) {
+  // 林团生长：主树先立，客树依附已成林的任一株向外"攒"生（而非围着同一圆心均匀撒开），
+  // 树冠彼此交叠，远望成一整块墨团；accrete=false 时保留旧式疏簇（仅兜底补株用）
+  function plantCluster(rng, cx, cz, groupN, distMin, distSpan, targetCount, radiusBase, scaleRange, tints, outList, accrete = false) {
+    const members = [];
     for (let k = 0; k < groupN && outList.length < targetCount; k++) {
       const ang = rng() * TAU;
+      let ox = cx;
+      let oz = cz;
+      if (accrete && members.length > 0) {
+        const m = members[Math.floor(rng() * members.length)];
+        ox = m[0];
+        oz = m[1];
+      }
       const dist = k === 0 ? 0 : (distMin + rng() * distSpan);
-      const x = cx + Math.cos(ang) * dist;
-      const z = cz + Math.sin(ang) * dist;
+      const x = ox + Math.cos(ang) * dist;
+      const z = oz + Math.sin(ang) * dist;
       const sc = k === 0
         ? lerp(scaleRange[0] * 1.15, scaleRange[1], rng())
         : lerp(scaleRange[0] * 0.78, scaleRange[1] * 0.88, rng());
-      if (!isWildSafe(x, z, radiusBase * sc, 0.64)) continue;
+      const ok = accrete
+        ? isWildSafe(x, z, radiusBase * sc, 0.64, radiusBase * sc * 1.3)
+        : isWildSafe(x, z, radiusBase * sc, 0.64);
+      if (!ok) continue;
       const y = surface(x, z);
       outList.push({
         x, y, z,
@@ -1680,7 +1708,8 @@ export function createOuterWilds(options = {}) {
         yaw: rng() * TAU,
         tint: tints[outList.length % tints.length]
       });
-      resCircles.push({ x, z, r: radiusBase * sc * 0.88 });
+      members.push([x, z]);
+      resCircles.push({ x, z, r: radiusBase * sc * 0.88, tree: true });
     }
   }
   function populateClustered(targetCount, seedTag, radiusBase, scaleRange, tints, outList, allowClearings = false) {
@@ -1694,9 +1723,19 @@ export function createOuterWilds(options = {}) {
       const cz = lerp(zn.z0, zn.z1, rng());
       if (!allowClearings && !inDenseGrove(cx, cz)) continue;
       if (speciesAffinity(seedTag, cx, cz) < 0.54) continue;
-      plantCluster(rng, cx, cz, 3 + Math.floor(rng() * 5), 1.7, 4.6, targetCount, radiusBase, scaleRange, tints, outList);
+      plantCluster(rng, cx, cz, 6 + Math.floor(rng() * 7), 2.0, 1.7, targetCount, radiusBase, scaleRange, tints, outList, true);
     }
-    // 第二轮：按原有宽松规则补足株数
+    // 第二轮：仍只在密林区内续生林团（不再看物种偏好，杂树混交成林），林间草坡继续留白
+    tries = 0;
+    while (outList.length < targetCount && tries < targetCount * 12) {
+      tries++;
+      const zn = pickZone(rng);
+      const cx = lerp(zn.x0, zn.x1, rng());
+      const cz = lerp(zn.z0, zn.z1, rng());
+      if (!allowClearings && !inDenseGrove(cx, cz)) continue;
+      plantCluster(rng, cx, cz, 4 + Math.floor(rng() * 6), 2.0, 1.9, targetCount, radiusBase, scaleRange, tints, outList, true);
+    }
+    // 第三轮：按原有宽松规则补足株数
     tries = 0;
     while (outList.length < targetCount && tries < targetCount * 22) {
       tries++;

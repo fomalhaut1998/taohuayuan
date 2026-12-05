@@ -1127,6 +1127,7 @@ export function createVillage(cfg, field, pondCfg) {
     const c = new THREE.Color();
     const cBase = new THREE.Color();
     const cDark = new THREE.Color();
+    const cCap = new THREE.Color();
     const p = new THREE.Vector3(), normal = new THREE.Vector3();
     const normalMatrix = new THREE.Matrix3(), matrix = new THREE.Matrix4();
     const box = new THREE.BoxGeometry(1, 1, 1).toNonIndexed();
@@ -1214,7 +1215,33 @@ export function createVillage(cfg, field, pondCfg) {
             c.copy(cBase).lerp(cDark, 0.14 + hash2(r + houseIndex * 19 + seedBase, cs * 5 + seedBase) * 0.28);
             const q0 = sample(u0, v0), q1 = sample(u1, v0), q2 = sample(u1, v1), q3 = sample(u0, v1);
             if (!isTile) { q2[1] += 0.018; q3[1] += 0.018; } // stepped thatch bundle edge
-            pushUpQuad(q0, q1, q2, q3, c);
+            if (isTile) {
+              // 瓦垄：每条筒瓦起一道真实的人字脊，阳面提亮、阴面压暗，平视与斜照下都能读出一垄一垄的瓦楞
+              // （每条瓦带由 2 个三角面变为 4 个，计入 check-scenery-refinement 的 +5% 村落预算）
+              const um = (u0 + u1) * 0.5;
+              const m0 = sample(um, v0), m1 = sample(um, v1);
+              m0[1] += 0.055; m1[1] += 0.055;
+              const lr = c.r, lg = c.g, lb = c.b;
+              c.setRGB(lr * 1.1, lg * 1.08, lb * 1.06);
+              pushUpQuad(q0, m0, m1, q3, c);
+              c.setRGB(lr * 0.8, lg * 0.8, lb * 0.84);
+              pushUpQuad(m0, q1, q2, m1, c);
+            } else {
+              pushUpQuad(q0, q1, q2, q3, c);
+            }
+          }
+        }
+      };
+
+      // 瓦当：瓦顶前后檐口每条筒瓦末端一枚深色小圆当（按条对齐瓦垄），檐口读出一串颗粒而非一条直线；
+      // 每枚 12 面，全村约 2k 面，计入 check-scenery-refinement 的 +5% 村落预算
+      const emitTileEnds = (spanW, count, zEdge) => {
+        if (!isTile) return;
+        cCap.copy(cDark).lerp(cBase, 0.18);
+        for (let r = 0; r < count; r++) {
+          const lx = -spanW * 0.5 + ((r + 0.5) / count) * spanW;
+          for (const s of [-1, 1]) {
+            bake(hi, lx, baseY + 0.03, s * (zEdge + 0.012), 0.13, 0.11, 0.05, 0, 0, 0, cCap);
           }
         }
       };
@@ -1264,6 +1291,7 @@ export function createVillage(cfg, field, pondCfg) {
         emitSlopePanel(mBR, mBL, eBL, eBR, ribsMain, 2, 6);
         emitSlopePanel(mBL, mFL, eFL, eBL, Math.max(5, Math.round(D / 0.95)), 2, 7);
         emitSlopePanel(mFR, mBR, eBR, eFR, Math.max(5, Math.round(D / 0.95)), 2, 8);
+        emitTileEnds(W, ribsMain, D * 0.5);
         // Main ridge + subtle upturned ridge finials (起翘脊吻) + eave fascia
         bake(hi, 0, baseY + rH + 0.05, 0, rx * 2 + 0.30, 0.14, 0.18, 0, 0, 0, c.copy(cDark));
         for (const s of [-1, 1]) {
@@ -1281,6 +1309,7 @@ export function createVillage(cfg, field, pondCfg) {
         const courses = Math.max(3, Math.round(Math.hypot(D * 0.5, rH) / 1.15));
         emitSlopePanel(rL, rR, eFR, eFL, ribs, courses, 9);
         emitSlopePanel(rR, rL, eBL, eBR, ribs, courses, 10);
+        emitTileEnds(ridgeW, ribs, D * 0.5);
         // Main ridge + eave trim + upturned finials on tiled roofs
         bake(hi, 0, baseY + rH + 0.045, 0, ridgeW + 0.18, 0.14, 0.18, 0, 0, 0, c.copy(cDark));
         for (const s of [-1, 1]) {

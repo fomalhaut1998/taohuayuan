@@ -398,9 +398,11 @@ export function createDeepHollows(options = {}) {
       name: '古社荫下木凳',
       prompt: '落座听风 · 古社木凳',
       x: benchP[0],
-      y: benchP[1] + 0.42,
+      y: benchP[1],
       z: benchP[2],
+      seatY: 0.42,
       lookX: altar.x,
+      lookY: censerP[1] + 0.72,
       lookZ: altar.z,
       exitAngle: yaw
     });
@@ -540,9 +542,11 @@ export function createDeepHollows(options = {}) {
       name: '冷泉幽轩席案',
       prompt: '落座展简 · 冷泉幽轩',
       x: matP[0],
-      y: matP[1] + 0.05,
+      y: matP[1] - 0.04,
       z: matP[2],
+      seatY: 0.08,
       lookX: deskP[0],
+      lookY: deskP[1] + 0.40,
       lookZ: deskP[2],
       exitAngle: yaw
     });
@@ -689,9 +693,11 @@ export function createDeepHollows(options = {}) {
       name: '碧涧茶坞歇凳',
       prompt: '试茶歇脚 · 碧涧茶坞',
       x: tBenchP[0],
-      y: tBenchP[1] + 0.40,
+      y: tBenchP[1],
       z: tBenchP[2],
+      seatY: 0.40,
       lookX: tea.x,
+      lookY: tBenchP[1] + 1.05,
       lookZ: tea.z,
       exitAngle: yaw
     });

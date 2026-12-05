@@ -311,6 +311,8 @@ export function createTerrain(cfg, distanceToRiver, look = {}) {
   const sunWarmZ = (ink.warmDirection?.[1] ?? -0.6) / sunWarmLen;
   const moss = new THREE.Color(surface?.moss || cfg.palette.deep);
   const earth = new THREE.Color(surface?.earth || cfg.palette.path);
+  const meadowOchre = new THREE.Color(ink.meadowWash?.ochre || '#B3A66B');
+  const meadowMalachite = new THREE.Color(ink.meadowWash?.malachite || '#5C8762');
   const road = look.road;
   const roadDistance = (x, z) => {
     let nearest = Infinity;
@@ -372,6 +374,23 @@ export function createTerrain(cfg, distanceToRiver, look = {}) {
       if (pond) {
         const rim = Math.abs(Math.hypot(x - pond.x, z - pond.z) - pond.radius);
         c.lerp(moss, (1 - smoothstep(0, surface.pondFringe, rim)) * surface.mossStrength);
+      }
+      // 平野草地的赭黄 / 石绿大块晕染与顺风向的淡淡扫笔：打破大片平涂的单一草绿（只改色，不改高度）
+      const mw = ink.meadowWash;
+      if (mw) {
+        const grassy = smoothstep(cfg.waterLevel + 0.7, cfg.waterLevel + 2.0, h) * (1 - smoothstep(9.0, 15.0, h));
+        if (grassy > 0.001) {
+          const flat = 1 - smoothstep(0.2, 0.46, slope);
+          const s = mw.scale || 0.019;
+          const nBroad = fbm(x * s + 3.7, z * s - 8.1, 3);
+          const nMid = fbm(x * s * 2.6 - 12.4, z * s * 2.6 + 5.5, 2);
+          c.lerp(meadowOchre, grassy * flat * smoothstep(0.54, 0.80, nBroad * 0.7 + nMid * 0.3) * (mw.ochreStrength ?? 0.36));
+          c.lerp(meadowMalachite, grassy * smoothstep(0.56, 0.82, (1 - nBroad) * 0.6 + nMid * 0.4) * (mw.malachiteStrength ?? 0.32));
+          // 扫笔：沿东北风向拉长的细纹，明暗各一分，近看像草坡上的笔触
+          const stroke = fbm(x * 0.11 + z * 0.045 + 31.0, (z * 0.11 - x * 0.045) * 0.22 - 7.0, 2);
+          const sk = (stroke - 0.5) * 2 * (mw.strokeStrength ?? 0.1) * grassy;
+          c.r *= 1 + sk; c.g *= 1 + sk; c.b *= 1 + sk * 0.6;
+        }
       }
     }
     // Aspect comes from the unchanged collision field; color only, never displace.

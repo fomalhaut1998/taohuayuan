@@ -1,11 +1,11 @@
 {
   "enabled": true,
-  "strength": 0.6,
+  "strength": 0.72,
   "edgeLow": 0.06,
-  "edgeHigh": 0.62,
+  "edgeHigh": 0.66,
   "flatLow": 0.62,
   "flatHigh": 0.9,
-  "fadeNear": 55,
-  "fadeFar": 135,
+  "fadeNear": 80,
+  "fadeFar": 190,
   "excludeNamePattern": "water|ice|snow|mist|cloud|rain|splash|glow|ember|lantern-light|footprint|petal|wayfinder"
 }

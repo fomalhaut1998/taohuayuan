@@ -487,13 +487,14 @@ function populateZoneRoads(roadSpecs, guard, rng, sinks) {
           if (rng() < petalChance) {
             const pHexA = SPRING_PETALS[Math.floor(rng() * SPRING_PETALS.length)];
             const pHexB = SPRING_PETALS[Math.floor(rng() * SPRING_PETALS.length)];
+            // 花瓣软带：较小、更融进路土（旧版 0.4×0.7m 的五边形纯色块在近景里像一张张巨型花瓣）
             spring.mound(
               px, py + 0.012, pz,
+              0.07 + rng() * 0.05,
               0.11 + rng() * 0.09,
-              0.18 + rng() * 0.15,
-              0.016 + rng() * 0.012,
+              0.012 + rng() * 0.008,
               st.yaw + (rng() - 0.5) * 0.35,
-              blendHex(pHexA, PILE_EARTH_SPRING, 0.42), pHexB, 5
+              blendHex(pHexA, PILE_EARTH_SPRING, 0.58), blendHex(pHexB, PILE_EARTH_SPRING, 0.22), 6
             );
             // 2~3 枚风吹卷翘落瓣点缀在花带与路肩间
             const driftCount = isMain || isExt ? 3 : 2;
@@ -519,7 +520,7 @@ function populateZoneRoads(roadSpecs, guard, rng, sinks) {
             const mz = st.z + st.nz * side * (hw + 0.14 + rng() * 0.18);
             if (isDrySafe(mx, mz, 0.48)) {
               const my = surfaceY(mx, mz);
-              spring.mound(mx, my + 0.008, mz, 0.14 + rng() * 0.09, 0.20 + rng() * 0.14, 0.026 + rng() * 0.016, st.yaw, '#6B9C46', '#89BA57', 5);
+              spring.mound(mx, my + 0.008, mz, 0.09 + rng() * 0.05, 0.13 + rng() * 0.09, 0.018 + rng() * 0.010, st.yaw, '#728F55', '#83A262', 6);
               if (rng() < 0.62) {
                 const fCol = SPRING_FLOWERS[Math.floor(rng() * SPRING_FLOWERS.length)];
                 spring.floret(mx + (rng() - 0.5) * 0.14, my + 0.065, mz + (rng() - 0.5) * 0.14, 0.062, 0.022, fCol, '#E4BE4E');
@@ -627,13 +628,14 @@ function populateZoneRoads(roadSpecs, guard, rng, sinks) {
           if (rng() < leafPileChance) {
             const cLo = AUTUMN_LEAVES[Math.floor(rng() * AUTUMN_LEAVES.length)];
             const cHi = AUTUMN_LEAVES[Math.floor(rng() * AUTUMN_LEAVES.length)];
+            // 秋叶堆：缩小并压向路土色，避免俯瞰时一串串亮橙色大五边形
             autumn.mound(
               ax, ay + 0.012, az,
+              0.08 + rng() * 0.06,
               0.13 + rng() * 0.10,
-              0.21 + rng() * 0.17,
-              0.022 + rng() * 0.016,
+              0.016 + rng() * 0.010,
               st.yaw + (rng() - 0.5) * 0.4,
-              blendHex(cLo, PILE_EARTH_AUTUMN, 0.38), cHi, 5
+              blendHex(cLo, PILE_EARTH_AUTUMN, 0.55), blendHex(cHi, PILE_EARTH_AUTUMN, 0.2), 6
             );
             // 路心斜扫卷曲落叶
             const scatterN = isMain || isExt ? 2 : 1;

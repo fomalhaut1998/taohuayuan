@@ -158,7 +158,9 @@ assert(get('mulberry-leaves').isInstancedMesh, 'Orchard leaves still share insta
 const tiles = get('houses-tiles');
 assert.equal(village.group.children.filter(m => m.name === 'houses-tiles').length, 1);
 assert(!Array.isArray(tiles.material), 'Roof details have only one material/draw');
-assert(triangles(tiles.geometry) <= village.houseInfo.length * 560, 'Sculpted multi-style roofs stay within per-house low-poly budget');
+// 屋面细节：筒瓦瓦垄人字脊 + 檐口瓦当（墨韵画意轮），单屋上限由 560 小幅放宽到 640 面，
+// 村落总量仍受 check-scenery-refinement 的"基线 +5%"约束
+assert(triangles(tiles.geometry) <= village.houseInfo.length * 640, 'Sculpted multi-style roofs stay within per-house low-poly budget');
 const tilePos = tiles.geometry.attributes.position;
 const tileNor = tiles.geometry.attributes.normal;
 let upwardRoofVerts = 0;

@@ -488,9 +488,10 @@ if (uMoonSilverStrength > 0.001) {
   }
 
   // 檐下阴翳：主墙顶部、山墙斜博风下缘、烟囱口熏迹
+  // （主墙檐影由 16% 加深到约 34%、起点下移，逐像素完成，不增加任何几何面）
   float underEave = 0.0;
   if (uCraftWallKind < 0.5) {
-    underEave = smoothstep(0.80, 0.99, vCraftLocalPos.y);
+    underEave = smoothstep(0.70, 0.98, vCraftLocalPos.y);
   } else if (uCraftWallKind < 1.5) {
     float vergeDist = abs(vCraftLocalPos.x) * 2.0 + vCraftLocalPos.y;
     underEave = smoothstep(0.76, 0.99, vergeDist);
@@ -499,7 +500,7 @@ if (uMoonSilverStrength > 0.001) {
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24, 0.21, 0.19), sootRim * 0.28);
     underEave = smoothstep(0.22, 0.0, vCraftLocalPos.y) * 0.75;
   }
-  diffuseColor.rgb *= (1.0 - underEave * 0.16);
+  diffuseColor.rgb *= (1.0 - underEave * (uCraftWallKind < 0.5 ? 0.34 : 0.16));
   diffuseColor.rgb *= mix(1.0, 0.85, clamp(uCraftRain, 0.0, 1.0) * plasterMask * (1.0 - underEave * 0.5));
 }
 `

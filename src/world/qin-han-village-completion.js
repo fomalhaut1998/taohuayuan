@@ -720,9 +720,9 @@ export function createQinHanCompletion(options = {}) {
   const paddyCol = [];
   const paddyNrm = [];
   const paddyUV = [];
-  const _pcDeep = new THREE.Color('#BFDCD5');
-  const _pcMid = new THREE.Color('#CBE2DB');
-  const _pcShallow = new THREE.Color('#C5D7BC');
+  const _pcDeep = new THREE.Color('#8FB4A3');
+  const _pcMid = new THREE.Color('#A2C2B1');
+  const _pcShallow = new THREE.Color('#ADBF9C');
   function pushPaddyTri(ax, ay, az, ac, au, av, bx, by, bz, bc, bu, bv, cx, cy, cz, cc, cu, cv) {
     paddyPos.push(ax, ay, az, bx, by, bz, cx, cy, cz);
     paddyCol.push(ac.r, ac.g, ac.b, bc.r, bc.g, bc.b, cc.r, cc.g, cc.b);
@@ -889,10 +889,10 @@ export function createQinHanCompletion(options = {}) {
   paddyWaterGeo.computeBoundingSphere();
 
   const paddyWaterMat = new THREE.MeshLambertMaterial({
-    color: '#88BAA9',
+    color: '#6F9888',
     vertexColors: true,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.8,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,
@@ -941,8 +941,8 @@ export function createQinHanCompletion(options = {}) {
       vec3 pSkyMirror = mix(uPaddySkyHorizon, uPaddySkyTop, clamp(0.18 + pViewDir.y * 1.15 + pw1 * 0.07, 0.0, 1.0));
       float pCloud = smoothstep(-0.22, 0.62, sin(vPaddyWPos.x * 0.11 + uPaddyTime * 0.09) * 0.6 + cos(vPaddyWPos.z * 0.09 - uPaddyTime * 0.07) * 0.4);
       vec3 pMistTone = mix(pSkyMirror, vec3(0.84, 0.92, 0.91), 0.58);
-      vec3 pSkySheet = mix(pSkyMirror + vec3(0.05) * pCloud, pMistTone, uPaddyMist * 0.68) * (0.20 + 0.42 * pFresnel) * (0.62 + 0.38 * pMirrorMask) * pNoonSheetGain(uPaddyDay, ${PADDY_NOON_G});
-      vec3 pGlint = pSkySheet + uPaddyShimmer * (pSpec * 0.48 + pRipple * pFresnel * 0.32 + pRipple * 0.08) * uPaddyShimmerAmt * (0.70 + 0.30 * pMirrorMask);
+      vec3 pSkySheet = mix(pSkyMirror + vec3(0.05) * pCloud, pMistTone, uPaddyMist * 0.68) * (0.12 + 0.36 * pFresnel) * (0.62 + 0.38 * pMirrorMask) * pNoonSheetGain(uPaddyDay, ${PADDY_NOON_G});
+      vec3 pGlint = pSkySheet + uPaddyShimmer * (pSpec * 0.48 + pRipple * pFresnel * 0.32 + pRipple * 0.04) * uPaddyShimmerAmt * (0.70 + 0.30 * pMirrorMask);
     `;
     if (shader.fragmentShader.includes('#include <opaque_fragment>')) {
       shader.fragmentShader = shader.fragmentShader.replace(
@@ -1434,9 +1434,9 @@ export function createQinHanCompletion(options = {}) {
         else paddyWaterUniforms.uPaddySkyHorizon.value.set('#E8ECE0');
       }
 
-      let baseR = 0.49, baseG = 0.74, baseB = 0.66;
+      let baseR = 0.40, baseG = 0.60, baseB = 0.52;
       let shimR = 0.90, shimG = 0.96, shimB = 0.94;
-      let shimAmt = 0.70;
+      let shimAmt = 0.56;
       let targetOpacity = 0.66;
       let mistVeil = skyMist * 0.72;
 
@@ -1445,13 +1445,14 @@ export function createQinHanCompletion(options = {}) {
         const wDawn = Math.max(0, Math.min(1, live.dawn));
         const wDusk = Math.max(0, Math.min(1, live.dusk));
         const wNight = nightAmt;
-        baseR = wDay * 0.49 + wDawn * 0.50 + wDusk * 0.89 + wNight * 0.38;
-        baseG = wDay * 0.74 + wDawn * 0.71 + wDusk * 0.60 + wNight * 0.51;
-        baseB = wDay * 0.66 + wDawn * 0.73 + wDusk * 0.40 + wNight * 0.70;
+        // 昼间水田沉一档：偏深的青绿田水，而非俯瞰时一片片发亮的浅蓝玻璃
+        baseR = wDay * 0.40 + wDawn * 0.50 + wDusk * 0.89 + wNight * 0.38;
+        baseG = wDay * 0.60 + wDawn * 0.71 + wDusk * 0.60 + wNight * 0.51;
+        baseB = wDay * 0.52 + wDawn * 0.73 + wDusk * 0.40 + wNight * 0.70;
         shimR = wDay * 0.90 + wDawn * 0.95 + wDusk * 1.00 + wNight * 0.64;
         shimG = wDay * 0.96 + wDawn * 0.85 + wDusk * 0.77 + wNight * 0.76;
         shimB = wDay * 0.94 + wDawn * 0.82 + wDusk * 0.48 + wNight * 0.92;
-        shimAmt = wDay * 0.70 + wDawn * 0.82 + wDusk * 1.04 + wNight * 0.56;
+        shimAmt = wDay * 0.56 + wDawn * 0.82 + wDusk * 1.04 + wNight * 0.56;
         targetOpacity = wDay * 0.66 + wDawn * 0.70 + wDusk * 0.72 + wNight * 0.65;
         mistVeil = Math.max(mistVeil, 0.44 * dawnAmt);
         if (duskAmt > 0.005) paddyWaterUniforms.uPaddySkyHorizon.value.lerp(_col.set('#F4B27A'), 0.45 * duskAmt);

@@ -1842,6 +1842,28 @@ body.map-open #fps { opacity: 0 !important; }
   pointer-events: none;
 }
 
+/* 绢纸肌理：仅「清雅」画质档开启。一张 256px 的程序化纤维噪声小图平铺 + 极淡的四角暗晕，
+   以 multiply 叠在画面上，不进 WebGL、不增 draw call；省电 / 均衡档完全不绘制。 */
+#paper-grain {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  display: none;
+  opacity: 0.5;
+  mix-blend-mode: multiply;
+  background-image:
+    radial-gradient(135% 115% at 50% 46%, rgba(0, 0, 0, 0) 60%, rgba(84, 62, 34, 0.16) 100%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.012 0.09' numOctaves='2' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.45 0 0 0 0 0.38 0 0 0 0 0.27 0 0 0 0.42 -0.12'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23f)'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' seed='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.40 0 0 0 0 0.34 0 0 0 0 0.25 0 0 0 0.30 -0.06'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 100% 100%, 512px 512px, 256px 256px;
+}
+body[data-quality="high"] #paper-grain {
+  display: block;
+}
+body.reduce-motion #paper-grain {
+  transition: none;
+}
+
 /* 采到的文言：竖排，左中区（严格避让顶栏、简册追踪卡与底部白话/底栏，超长自动换列） */
 .classic {
   position: fixed;

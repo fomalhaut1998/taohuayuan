@@ -114,6 +114,33 @@ export function createPlayer(canvas, cfg, field, terrainCfg, hintEl, options) {
     dt: 0.016
   };
 
+  // Safety net: if any external system (seat, teleport, cutscene, skiff...) ever writes NaN/Infinity
+  // into the player's pose, the camera matrix becomes NaN and the whole scene renders as empty sky
+  // with no way back. Restore the last known-good pose instead of staying stuck.
+  const POSE_KEYS = ['x', 'y', 'z', 'yaw', 'pitch'];
+  const lastGoodPose = { x: Number(cfg.spawn.x) || 0, y: 0, z: Number(cfg.spawn.z) || 0, yaw: Number(cfg.spawn.yaw) || 0, pitch: Number(cfg.spawn.pitch) || 0 };
+  let nonFiniteWarned = false;
+  function recoverNonFinitePose() {
+    let bad = false;
+    for (const k of POSE_KEYS) {
+      if (!Number.isFinite(state[k])) { state[k] = lastGoodPose[k]; bad = true; }
+    }
+    if (!Number.isFinite(state.targetYaw)) { state.targetYaw = state.yaw; bad = true; }
+    if (!Number.isFinite(state.targetPitch)) { state.targetPitch = state.pitch; bad = true; }
+    for (const k of ['vx', 'vy', 'vz', 'camYaw', 'camPitch', 'shoulderK', 'bob', 'bobAmount']) {
+      if (!Number.isFinite(state[k])) { state[k] = 0; bad = true; }
+    }
+    if (bad && !nonFiniteWarned && typeof console !== 'undefined') {
+      nonFiniteWarned = true;
+      console.warn('[player] non-finite pose detected and restored to last valid pose');
+    }
+    return bad;
+  }
+  function rememberGoodPose() {
+    for (const k of POSE_KEYS) if (!Number.isFinite(state[k])) return;
+    for (const k of POSE_KEYS) lastGoodPose[k] = state[k];
+  }
+
   function groundSurfaceAt(x, z) {
     return typeof field.walkSurface === 'function' ? field.walkSurface(x, z) : field.sample(x, z);
   }
@@ -541,6 +568,8 @@ export function createPlayer(canvas, cfg, field, terrainCfg, hintEl, options) {
   }
 
   function update(dt, camera) {
+    recoverNonFinitePose();
+    if (!Number.isFinite(dt)) dt = 0;
     state.dt = dt;
     state.justJumped = false;
     state.justLanded = false;
@@ -567,6 +596,7 @@ export function createPlayer(canvas, cfg, field, terrainCfg, hintEl, options) {
       jumpBufferTimer = 0;
       coyoteTimer = COYOTE_TIME;
       if (camera) placeCamera(camera);
+      rememberGoodPose();
       return;
     }
 
@@ -584,6 +614,7 @@ export function createPlayer(canvas, cfg, field, terrainCfg, hintEl, options) {
       jumpBufferTimer = 0;
       coyoteTimer = COYOTE_TIME;
       if (camera) placeCamera(camera);
+      rememberGoodPose();
       return;
     }
 
@@ -790,9 +821,11 @@ export function createPlayer(canvas, cfg, field, terrainCfg, hintEl, options) {
     state.bobAmount = motionReduced ? 0 : Math.sin(state.bob) * 0.028 * Math.min(1, vel / cfg.walkSpeed) * (1 - state.jumpPhase);
 
     if (camera) placeCamera(camera);
+    rememberGoodPose();
   }
 
   function syncCamera(camera) {
+    recoverNonFinitePose();
     if (camera) placeCamera(camera);
   }
 
