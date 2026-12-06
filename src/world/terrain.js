@@ -27,6 +27,36 @@ function valueNoise(x, y) {
   return top + (bot - top) * v;
 }
 
+/**
+ * 在规则网格（PlaneGeometry 的真实三角剖分：a-b-d / b-c-d 沿对角线）上对任意逐顶点数组做重心插值。
+ * arr 为逐顶点数组、stride 为每个顶点的分量数，out 为长度 >= stride 的数组；落在网格外返回 false。
+ * 渲染出的地面色/法线就是这种分片线性插值，地贴靠它才能与地面逐像素同色、同法线。
+ */
+export function sampleGridArray(arr, field, x, z, out, stride = 3) {
+  const fx = (x + field.half) / field.step;
+  const fz = (z + field.half) / field.step;
+  const ix = Math.floor(fx);
+  const iz = Math.floor(fz);
+  if (ix < 0 || iz < 0 || ix >= field.segments || iz >= field.segments) return false;
+  const u = fx - ix;
+  const v = fz - iz;
+  const row = (field.segments + 1) * stride;
+  const i00 = iz * row + ix * stride;
+  const i10 = i00 + stride;
+  const i01 = i00 + row;
+  const i11 = i01 + stride;
+  // u+v<=1 → 三角形 (0,0)-(1,0)-(0,1)；否则 → 三角形 (1,1)-(1,0)-(0,1)
+  const lower = u + v <= 1;
+  const ia = lower ? i00 : i11;
+  const wa = lower ? 1 - u - v : u + v - 1;
+  const wb = lower ? u : 1 - v;
+  const wc = lower ? v : 1 - u;
+  for (let k = 0; k < stride; k++) {
+    out[k] = arr[ia + k] * wa + arr[i10 + k] * wb + arr[i01 + k] * wc;
+  }
+  return true;
+}
+
 // 宣纸颗粒：程序化噪声贴图，铺在地面上压住大片塑料感的渐变（无位图资源）
 function paperTexture(repeat, seed) {
   const size = 256;
@@ -497,7 +527,29 @@ export function createTerrain(cfg, distanceToRiver, look = {}) {
     const h = field.sample(x, z);
     return groundColor(x, z, h, field.slope(x, z), new THREE.Color());
   };
-  return { mesh: mesh, field: field, heightAt: heightAt, colorAt: colorAt };
+
+  // 渲染网格「当前」顶点色的重心插值（含颗粒与物候换季后的色）；换季重着色后直接读同一数组即可
+  const tmp3 = new Float32Array(3);
+  const meshColorAt = function (x, z, out) {
+    const c = out || new THREE.Color();
+    if (!sampleGridArray(colors, field, x, z, tmp3)) return c;
+    return c.setRGB(tmp3[0], tmp3[1], tmp3[2]);
+  };
+  // 平滑法线的重心插值：地贴用它，Lambert 明暗才与地面一致
+  const normalAt = function (x, z, out) {
+    const n = out || new THREE.Vector3();
+    if (!sampleGridArray(geo.attributes.normal.array, field, x, z, tmp3)) return n.set(0, 1, 0);
+    return n.set(tmp3[0], tmp3[1], tmp3[2]).normalize();
+  };
+  // 与 PlaneGeometry 的 uv 同一套世界坐标映射（纸纹贴图才能与地面逐纹对齐）
+  const uvAt = function (x, z, out) {
+    const uv = out || new THREE.Vector2();
+    return uv.set((x + field.half) / field.size, (field.half - z) / field.size);
+  };
+  return {
+    mesh: mesh, field: field, heightAt: heightAt, colorAt: colorAt,
+    meshColorAt: meshColorAt, normalAt: normalAt, uvAt: uvAt, map: mat.map
+  };
 }
 // 远山水墨层峦：三层同心宋元山水群峰（主客揖让奇峰 + 三维前伸山脊支脉与凹谷 + 足底无痕消雾），
 // 随相机水平平移且不受近雾硬切，晨昏昼夜与风雪天光与 sky.js 空气透视浑然一体。
@@ -511,16 +563,16 @@ function circleRidged2(theta, scale, ox, oz, sharpness) {
 }
 
 function buildMountainRidgeGeometry(tierIndex, cfg, rand) {
-  const segU = 320;
-  const segV = 12;
+  const segU = 440;
+  const segV = 16;
   const span = cfg.outerRadius - cfg.innerRadius;
   const tierTs = [0.05, 0.48, 0.94];
   const tierT = tierTs[tierIndex] ?? 0.5;
   const baseRadius = cfg.innerRadius + span * tierT;
   const hMin = cfg.heightRange[0];
   const hMax = cfg.heightRange[1];
-  const minPeak = Math.max(4.5, hMin * (0.09 + tierT * 0.09));
-  const maxPeak = Math.min(62.8, (hMax - cfg.sink) * (0.68 + tierT * 0.20) + 14.5);
+  const minPeak = Math.max(4.5, hMin * (0.08 + tierT * 0.08));
+  const maxPeak = Math.min(62.8, (hMax - cfg.sink) * (0.68 + tierT * 0.22) + 14.5);
 
   const ox0 = rand() * 40 + 3.1, oz0 = rand() * 40 + 7.7;
   const ox1 = rand() * 40 + 11.3, oz1 = rand() * 40 + 15.9;
@@ -531,15 +583,15 @@ function buildMountainRidgeGeometry(tierIndex, cfg, rand) {
   const oAsymX = rand() * 30 + 5.4, oAsymZ = rand() * 30 + 9.2;
   const rPhaseA = rand() * Math.PI * 2;
   const rPhaseB = rand() * Math.PI * 2;
-  // 每层山脉错位布设 5–6 座宋元主峰群（主客揖让、互不遮掩），拉出陡峭孤峰与平远云坳的节奏
-  const tierShift = tierIndex * 0.58;
-  const hostPeaks = [
-    { az: -2.42 + tierShift, w: 0.24, h: 0.96, skew: 0.34 },
-    { az: -1.32 + tierShift, w: 0.20, h: 0.84, skew: -0.32 },
-    { az: -0.18 + tierShift, w: 0.26, h: 0.92, skew: 0.28 },
-    { az:  0.92 + tierShift, w: 0.22, h: 0.88, skew: -0.36 },
-    { az:  2.08 + tierShift, w: 0.25, h: 0.95, skew: 0.30 },
-    { az:  2.96 + tierShift, w: 0.18, h: 0.78, skew: -0.26 }
+  // 宋元「主客揖让 + 断崖错肩 + 辅峰拱卫」群峰骨架：告别单峰对称尖三角，塑造黄山/漓江式多肩峻岭与平远云坳
+  const tierShift = tierIndex * 0.62;
+  const massifClusters = [
+    { az: -2.46 + tierShift, w: 0.23, h: 0.96, skew:  0.42, crown: 0.18, subA: [-0.11, 0.72, 0.13], subB: [ 0.13, 0.62, 0.15] },
+    { az: -1.42 + tierShift, w: 0.19, h: 0.86, skew: -0.38, crown: 0.22, subA: [-0.09, 0.64, 0.12], subB: [ 0.12, 0.74, 0.14] },
+    { az: -0.26 + tierShift, w: 0.24, h: 0.94, skew:  0.35, crown: 0.16, subA: [-0.13, 0.68, 0.15], subB: [ 0.10, 0.76, 0.12] },
+    { az:  0.86 + tierShift, w: 0.21, h: 0.90, skew: -0.44, crown: 0.20, subA: [-0.10, 0.75, 0.13], subB: [ 0.14, 0.58, 0.15] },
+    { az:  1.98 + tierShift, w: 0.24, h: 0.97, skew:  0.38, crown: 0.19, subA: [-0.12, 0.66, 0.14], subB: [ 0.11, 0.78, 0.13] },
+    { az:  2.92 + tierShift, w: 0.18, h: 0.80, skew: -0.34, crown: 0.24, subA: [-0.08, 0.60, 0.11], subB: [ 0.11, 0.68, 0.13] }
   ];
 
   // Dawn and dusk solar azimuths keep gentle scenic mountain saddles so low sun sits above cols cleanly
@@ -549,6 +601,22 @@ function buildMountainRidgeGeometry(tierIndex, cfg, rand) {
   const azSigned = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
   const sunWarmX = 0.78;
   const sunWarmZ = -0.62;
+
+  // 非对称山崖峰体包络：陡峭断崖侧 + 略带平肩/岩台冠顶 + 舒展长坡侧，绝非单调直线尖三角
+  function sculptedLobe(sd, width, height, skew, crown) {
+    const steepSide = sd * skew >= 0;
+    const effW = width * (steepSide ? 0.54 : 1.44);
+    const q = Math.abs(sd) / effW;
+    if (q >= 1.25) return 0;
+    const t = Math.max(0, 1 - q / 1.25);
+    // 顶部圆钝石冠与微凹岩台过渡，打破尖针角感
+    const smoothCap = t * t * (3 - 2 * t);
+    const cragProfile = Math.pow(t, steepSide ? 1.15 : 1.68);
+    const base = cragProfile * (1 - crown) + smoothCap * crown;
+    // 崖腰错层岩阶（terrace step），模拟层叠岩盘与飞檐悬崖
+    const shelf = 0.055 * Math.sin(t * Math.PI * 3.0) * t * (1 - t);
+    return Math.max(0, (base + shelf) * height);
+  }
 
   const thetas = new Float64Array(segU + 1);
   const radii = new Float64Array(segU + 1);
@@ -566,50 +634,54 @@ function buildMountainRidgeGeometry(tierIndex, cfg, rand) {
       (circleNoise2(theta, 4.2, ox0, oz1) - 0.5) * 18;
     radii[iu] = baseRadius + radialWobble;
 
-    // 非对称山脉扭折：一侧峭壁危耸、一侧长岭舒缓，告别正弦波圆包山
-    const asym = (circleNoise2(theta, 2.8 + tierIndex * 0.45, oAsymX, oAsymZ) - 0.5);
+    // 非对称山脉扭折：一侧峭壁危耸、一侧长岭舒缓
+    const asym = (circleNoise2(theta, 3.1 + tierIndex * 0.48, oAsymX, oAsymZ) - 0.5);
     leans[iu] = asym >= 0 ? 1 : -1;
-    const thW = theta + asym * 0.20;
+    const thW = theta + asym * 0.22;
 
-    // 主客群峰轮廓：尖耸主峰（一面峭直一面舒缓）+ 客峰陪衬 + 深云坳呼吸留白
+    // 宋元主客群峰轮廓：平滑联合主峰与双侧辅峰，形成天然双峰并峙、奇岩错肩、深坳留白
     let peakEnv = 0;
-    for (let k = 0; k < hostPeaks.length; k++) {
-      const pk = hostPeaks[k];
-      const sd = azSigned(theta, pk.az);
-      const effW = pk.w * (sd * pk.skew >= 0 ? 0.64 : 1.38);
-      const q = Math.abs(sd) / effW;
-      if (q < 1.35) {
-        const spire = Math.pow(Math.max(0, 1 - q / 1.35), 1.55) * pk.h;
-        if (spire > peakEnv) peakEnv = spire;
-      }
+    for (let k = 0; k < massifClusters.length; k++) {
+      const m = massifClusters[k];
+      const sdMain = azSigned(theta, m.az);
+      const hMain = sculptedLobe(sdMain, m.w, m.h, m.skew, m.crown);
+      const hSubA = sculptedLobe(azSigned(theta, m.az + m.subA[0]), m.subA[2], m.subA[1], -m.skew * 0.85, 0.26);
+      const hSubB = sculptedLobe(azSigned(theta, m.az + m.subB[0]), m.subB[2], m.subB[1], m.skew * 0.75, 0.22);
+      // 柔和并集（smooth-max），峰肩相连自然而不突兀穿插
+      const ab = Math.max(hSubA, hSubB) + 0.08 * Math.min(hSubA, hSubB);
+      const clusterH = Math.max(hMain, ab) + 0.06 * Math.min(hMain, ab);
+      if (clusterH > peakEnv) peakEnv = clusterH;
     }
 
     const massif = Math.pow(
-      0.54 * circleNoise2(thW, 1.85 + tierIndex * 0.25, ox0, oz0) +
-      0.46 * circleNoise2(thW, 3.35 + tierIndex * 0.35, ox1, oz1),
-      1.32
+      0.52 * circleNoise2(thW, 2.05 + tierIndex * 0.28, ox0, oz0) +
+      0.48 * circleNoise2(thW, 3.85 + tierIndex * 0.38, ox1, oz1),
+      1.38
     );
-    const rPrimary = circleRidged2(thW, 6.2 + tierIndex * 0.85, ox2, oz2, 1.72);
-    const rSecondary = circleRidged2(thW, 12.6 + tierIndex * 1.45, ox3, oz3, 1.92);
-    const rCrag = circleRidged2(thW, 23.5 + tierIndex * 2.4, ox4, oz4, 2.15) * (1 - tierT * 0.42);
+    const rPrimary = circleRidged2(thW, 6.8 + tierIndex * 0.90, ox2, oz2, 1.85);
+    const rSecondary = circleRidged2(thW, 14.2 + tierIndex * 1.65, ox3, oz3, 2.05);
+    const rCrag = circleRidged2(thW, 27.5 + tierIndex * 2.8, ox4, oz4, 2.25) * (1 - tierT * 0.38);
+    // 峰顶细微双裂缺口与奇峰错落（打破单调斜坡线）
+    const crestNotch = (circleNoise2(thW, 18.5 + tierIndex * 2.1, ox4 + 7.2, oz3 + 5.1) - 0.5) * 0.11 * peakEnv;
 
     const ridgeMix = Math.min(
       1,
       Math.max(
         0,
-        peakEnv * (0.46 + 0.34 * rPrimary + 0.14 * rSecondary) +
-        massif * (0.18 + 0.24 * rPrimary + 0.14 * rSecondary) +
-        0.10 * rCrag
+        peakEnv * (0.44 + 0.34 * rPrimary + 0.16 * rSecondary) +
+        massif * (0.14 + 0.22 * rPrimary + 0.14 * rSecondary) +
+        0.13 * rCrag +
+        crestNotch
       )
     );
 
     const dDawn = azDist(theta, dawnAz);
     const dDusk = azDist(theta, duskAz);
     const colDip =
-      (dDawn < 0.44 ? 0.46 * Math.pow(Math.cos((dDawn / 0.44) * Math.PI * 0.5), 2) : 0) +
-      (dDusk < 0.44 ? 0.46 * Math.pow(Math.cos((dDusk / 0.44) * Math.PI * 0.5), 2) : 0);
+      (dDawn < 0.46 ? 0.54 * Math.pow(Math.cos((dDawn / 0.46) * Math.PI * 0.5), 2) : 0) +
+      (dDusk < 0.46 ? 0.54 * Math.pow(Math.cos((dDusk / 0.46) * Math.PI * 0.5), 2) : 0);
 
-    crests[iu] = Math.min(63.2, (minPeak + ridgeMix * (maxPeak - minPeak)) * (1 - colDip));
+    crests[iu] = Math.min(62.8, (minPeak + ridgeMix * (maxPeak - minPeak)) * (1 - colDip));
   }
 
   const positions = [];
@@ -772,8 +844,8 @@ export function createMountains(cfg, landscape = inkLandscape) {
     const live = typeof sky?.getAppearanceState === 'function' ? sky.getAppearanceState() : null;
     const hasSmoothPhase = Boolean(live && Number.isFinite(live.day) && Number.isFinite(live.dawn) && Number.isFinite(live.dusk));
     const base = hasSmoothPhase
-      ? (live.day + (live.dawn + live.dusk) * 0.25)
-      : (tid === 'day' ? 1 : (tid === 'dawn' || tid === 'dusk') ? 0.25 : 0);
+      ? (live.day + live.dawn * 0.08)
+      : (tid === 'day' ? 1 : tid === 'dawn' ? 0.08 : 0);
     const rain = Number.isFinite(sky && sky.rainIntensity) ? sky.rainIntensity : 0;
     const snow = Number.isFinite(sky && sky.snowIntensity) ? sky.snowIntensity : 0;
     const precip = Math.min(1, Math.max(0, rain + snow * 0.85));

@@ -9,6 +9,7 @@ import { createBoats } from '../src/world/boats.js';
 import { createCliff } from '../src/world/cliff.js';
 import { createVillage } from '../src/world/village.js';
 import { createProps } from '../src/world/props.js';
+import { attachGroundSurface } from '../src/world/ground-surface.js';
 import { createHinterland, segmentDistance } from '../src/world/hinterland.js';
 import { createVillageScenes } from '../src/world/village-scenes.js';
 import { createVillageLife } from '../src/world/village-life.js';
@@ -263,34 +264,54 @@ const completion = createQinHanCompletion({
   world, field, village, props, leisureGrove, qinHanHomestead, blockers: allBlockers
 });
 const compStats0 = completion.getStats();
-assert.ok(compStats0.built && compStats0.skirtCount >= 1, 'threshing floor slope skirt built');
+assert.ok(compStats0.built && compStats0.skirtCount >= 1, 'drying-mat slope skirts built (threshing floor now hugs terrain via props.yards)');
 assert.equal(compStats0.houseDressedCount, village.houseInfo.length, 'all 11 village houses dressed in Qin-Han style');
 assert.equal(compStats0.openHearthCount, 3, '3 open-door hearth alcoves sculpted');
 assert.ok(compStats0.cropInstances >= 1200, `3D millet/hemp/rice crops populated (${compStats0.cropInstances} clumps)`);
 assert.equal(compStats0.nightVillagers, 3, '3 nighttime bonfire villagers configured');
 assert.ok(compStats0.shelters >= 5, `pavilion, hut, shed & house eaves registered as acoustic shelters (${compStats0.shelters})`);
 
-// Verify threshing skirt extends well beneath lowest ground point around (44, -128)
+// Check actual baked triangles via independent Three ray hits, not a re-statement of ring lifts.
 const threshMark = props.marks.find(m => m.kind === 'thresh');
 assert.ok(threshMark, 'thresh mark exists');
-let minPerimeterGround = Infinity;
-for (let k = 0; k < 32; k++) {
-  const a = (k / 32) * Math.PI * 2;
-  const gx = threshMark.x + Math.cos(a) * (threshMark.r + 0.48);
-  const gz = threshMark.z + Math.sin(a) * (threshMark.r + 0.48);
-  minPerimeterGround = Math.min(minPerimeterGround, field.sample(gx, gz));
-}
-const staticMesh = completion.group.getObjectByName('qin-han-completion-static');
-const posAttr = staticMesh.geometry.attributes.position;
-let skirtMinY = Infinity;
-for (let i = 0; i < posAttr.count; i++) {
-  const vx = posAttr.getX(i), vy = posAttr.getY(i), vz = posAttr.getZ(i);
-  if (Math.hypot(vx - threshMark.x, vz - threshMark.z) <= threshMark.r + 1.0) {
-    skirtMinY = Math.min(skirtMinY, vy);
+const yard = props.yards.find(y => y.x === threshMark.x && y.z === threshMark.z);
+assert.ok(yard && typeof yard.top === 'function', 'threshing yard surface exposed via props.yards');
+assert.ok(props.tris <= 55208, `village props retain their 55,208-triangle budget (${props.tris})`);
+const propsMesh = props.group.getObjectByName('village-props');
+const floorPositions = propsMesh.geometry.attributes.position.array.subarray(yard.firstVertex * 3, (yard.firstVertex + yard.vertexCount) * 3);
+const floorGeo = new THREE.BufferGeometry();
+floorGeo.setAttribute('position', new THREE.BufferAttribute(floorPositions, 3));
+const floorMesh = new THREE.Mesh(floorGeo, propsMesh.material);
+const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0));
+const walkField = new Heightfield(field.size, field.segments, field.heights);
+const { walkSurface, surfaceMaterial } = attachGroundSurface(walkField, { props });
+let coreMinAbove = Infinity, rimMinBelow = Infinity, maxHeightError = 0, buriedSamples = 0;
+for (let i = 0; i < floorPositions.length; i += 3) {
+  const x = floorPositions[i], y = floorPositions[i + 1], z = floorPositions[i + 2];
+  if (Math.hypot(x - yard.x, z - yard.z) > yard.r * 1.06) {
+    rimMinBelow = Math.min(rimMinBelow, field.sampleMesh(x, z) - y);
   }
 }
-assert.ok(skirtMinY <= minPerimeterGround - 0.15,
-  `thresh skirt grounds completely beneath slope (skirtMinY=${skirtMinY.toFixed(2)}, minGround=${minPerimeterGround.toFixed(2)})`);
+for (const ratio of [0, 0.7, 0.94, 1.02, 1.065]) {
+  for (let k = 0; k < (ratio === 0 ? 1 : 48); k++) {
+    const a = k / 48 * Math.PI * 2;
+    const x = yard.x + Math.cos(a) * yard.r * ratio;
+    const z = yard.z + Math.sin(a) * yard.r * ratio;
+    const groundY = field.sampleMesh(x, z);
+    ray.ray.origin.set(x, groundY + 2, z);
+    const hit = ray.intersectObject(floorMesh)[0];
+    assert.ok(hit, 'sample point lies in the baked floor mesh');
+    const y = hit.point.y;
+    if (ratio === 0.7) coreMinAbove = Math.min(coreMinAbove, y - groundY);
+    if (y < groundY) buriedSamples++;
+    maxHeightError = Math.max(maxHeightError, Math.abs(walkSurface(x, z) - Math.max(y, groundY)));
+    assert.equal(surfaceMaterial(x, z), y > groundY ? 'dirt' : 'grass', 'footstep material follows the visible surface');
+  }
+}
+assert.ok(Number.isFinite(rimMinBelow) && rimMinBelow >= 0.15, `baked outer ring is buried all around (min=${rimMinBelow})`);
+assert.ok(coreMinAbove >= 0.03, `baked floor stays above the core terrain (min=${coreMinAbove})`);
+assert.ok(buriedSamples > 0 && maxHeightError < 1e-5, `walk surface follows the upper visible triangles through the buried edge (max error=${maxHeightError})`);
+floorGeo.dispose();
 
 // Verify 3D crop mesh draws, non-black instanceColor & skyAppearance compatibility
 const cropMesh = completion.group.getObjectByName('qin-han-millet-crops');
@@ -431,7 +452,8 @@ if (prevWin === undefined) delete globalThis.window; else globalThis.window = pr
 console.log(JSON.stringify({
   passed: true,
   item2SkiffTris: skiffStats0.triangles,
-  item3SkirtMinY: +skirtMinY.toFixed(2),
+  item3YardRimMinBelow: +rimMinBelow.toFixed(2),
+  item3YardCoreMinAbove: +coreMinAbove.toFixed(2),
   item3OpenHearths: compStats0.openHearthCount,
   item4CropInstances: compStats0.cropInstances,
   item4NightVillagers: compStats0.nightVillagers,

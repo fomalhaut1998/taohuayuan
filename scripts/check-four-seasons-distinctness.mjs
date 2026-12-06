@@ -106,6 +106,11 @@ const riverSpine = sampleRiverSpine(riverCurve, 160);
 const distanceToRiver = createRiverDistance(riverSpine);
 const terrain = createTerrain(world.terrain, distanceToRiver, { road: world.village.road, pond: world.terrain.pond });
 terrain.field.colorAt = terrain.colorAt;
+// 与 src/main.js 同一套接线：地贴边缘要取地形网格当前色 / 平滑法线 / 纸纹 uv
+terrain.field.meshColorAt = terrain.meshColorAt;
+terrain.field.normalAt = terrain.normalAt;
+terrain.field.uvAt = terrain.uvAt;
+terrain.field.paperMap = terrain.mesh.material.map;
 const stream = createStream(world.stream, world.terrain, riverCurve);
 const cliff = createCliff(world.cliff, terrain.field);
 const basin = world.terrain.basin;

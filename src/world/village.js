@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { foliageGeometry } from './model-geometry.js';
 import { buildNaturalRoadRibbon } from './road-geometry.js';
 import { chainProgramCacheKey } from '../systems/shader-cache-key.js';
+import foliageLod from '../data/foliage-lod.json' with { type: 'json' };
 
 // ---- 小工具：把一堆带色三角塞进一个 BufferGeometry（零外部资源、每类一次 draw call）----
 function newBuf() {
@@ -303,6 +304,7 @@ const HOUSE_PROFILES = [
     roofHeight: 2.38, overhang: 0.72,
     roofColor: '#5B646C', roofColorDark: '#424950',
     porchDepth: 1.35, porchRail: true, sideShed: null,
+    tileRibLimits: { upper: 4, hip: 4, porch: 6 },
     chimneySide: 1, chimneyScale: 1.05
   },
   // #1 柴门火塘人家（夯土草堂 · 厚茅悬山 · 柴门挑廊）
@@ -344,6 +346,7 @@ const HOUSE_PROFILES = [
     roofColor: '#865E46', roofColorDark: '#664533',
     porchDepth: 0, porchRail: false,
     sideShed: { side: -1, w: 1.9, d: 4.4, h: 2.32 },
+    tileRibLimits: { main: 12 },
     chimneySide: 1, chimneyScale: 1.18
   },
   // #5 桃源简室书斋（白墙黛瓦硬山书院）
@@ -364,6 +367,7 @@ const HOUSE_PROFILES = [
     roofHeight: 2.18, overhang: 0.68,
     roofColor: '#8A6751', roofColorDark: '#6B4E3C',
     porchDepth: 1.20, porchRail: true, sideShed: null,
+    tileRibLimits: { hip: 4 },
     chimneySide: 1, chimneyScale: 1.08
   },
   // #7 农具谷室（高脊大粮仓 · 纵脊高坡厚茅 · 右侧农具披檐）
@@ -1124,6 +1128,7 @@ export function createVillage(cfg, field, pondCfg) {
   // ---- 差异化秦汉屋面（悬山 / 歇山 / 庑殿四坡 / 硬山黛瓦 + 前廊披檐 + 侧棚附檐，合并入单一 houses-tiles 批次）----
   {
     const detail = newBuf();
+    const houseTriangleRanges = [];
     const c = new THREE.Color();
     const cBase = new THREE.Color();
     const cDark = new THREE.Color();
@@ -1133,14 +1138,14 @@ export function createVillage(cfg, field, pondCfg) {
     const box = new THREE.BoxGeometry(1, 1, 1).toNonIndexed();
     const quat = new THREE.Quaternion(), euler = new THREE.Euler();
 
-    function pushUpTri(a, b, dPt, col) {
+    function pushRoofTri(a, b, dPt, col, faceUp = false) {
       const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
       const vx = dPt[0] - a[0], vy = dPt[1] - a[1], vz = dPt[2] - a[2];
       let nx = uy * vz - uz * vy;
       let ny = uz * vx - ux * vz;
       let nz = ux * vy - uy * vx;
       let p1 = b, p2 = dPt;
-      if (ny < 0) {
+      if (faceUp && ny < 0) {
         p1 = dPt; p2 = b;
         nx = -nx; ny = -ny; nz = -nz;
       }
@@ -1152,11 +1157,12 @@ export function createVillage(cfg, field, pondCfg) {
         detail.col.push(col.r, col.g, col.b);
       }
     }
+    const pushUpTri = (a, b, dPt, col) => pushRoofTri(a, b, dPt, col, true);
     function pushUpQuad(a, b, cPt, dPt, col) {
       pushUpTri(a, b, cPt, col);
       pushUpTri(a, cPt, dPt, col);
     }
-    const bake = (hi, lx, y, lz, sx, sy, sz, rx, ry, rz, color) => {
+    const bake = (hi, lx, y, lz, sx, sy, sz, rx, ry, rz, color, shadeUnderside = false) => {
       quat.setFromEuler(euler.set(rx, hi.rot + ry, rz, 'YXZ'));
       matrix.compose(new THREE.Vector3(
         hi.x + lx * Math.cos(hi.rot) + lz * Math.sin(hi.rot),
@@ -1169,11 +1175,18 @@ export function createVillage(cfg, field, pondCfg) {
         normal.fromBufferAttribute(box.attributes.normal, k).applyMatrix3(normalMatrix).normalize();
         detail.pos.push(p.x, p.y, p.z);
         detail.nor.push(normal.x, normal.y, normal.z);
-        detail.col.push(color.r, color.g, color.b);
+        const contact = shadeUnderside && normal.y < -0.99 ? 0.91 : 1;
+        detail.col.push(color.r * contact, color.g * contact, color.b * contact);
       }
     };
+    // 接触暗部只烘在原有檐板的底面；不叠加墙脚、外侧面或屋面雪色。
+    const bakeEaveFascia = (hi, lx, y, lz, sx, sy, sz, color) =>
+      bake(hi, lx, y, lz, sx, sy, sz, 0, 0, 0, color, true);
 
     for (const [houseIndex, hi] of houseInfo.entries()) {
+      const start = detail.pos.length / 9;
+      const ribLimits = HOUSE_PROFILES[houseIndex % HOUSE_PROFILES.length].tileRibLimits;
+      const ribsFor = (section, wanted) => Math.min(wanted, ribLimits?.[section] ?? wanted);
       const ovh = hi.overhang ?? hc.overhang;
       const rH = hi.roofHeight ?? hc.roofHeight;
       const W = hi.w + ovh * 2;
@@ -1233,16 +1246,44 @@ export function createVillage(cfg, field, pondCfg) {
         }
       };
 
-      // 瓦当：瓦顶前后檐口每条筒瓦末端一枚深色小圆当（按条对齐瓦垄），檐口读出一串颗粒而非一条直线；
-      // 每枚 12 面，全村约 2k 面，计入 check-scenery-refinement 的 +5% 村落预算
+      // 瓦当与人字瓦垄同心：保留前脸，檐下收成封闭的四面楔；后尖嵌入坡面，非单面贴片。
       const emitTileEnds = (spanW, count, zEdge) => {
         if (!isTile) return;
         cCap.copy(cDark).lerp(cBase, 0.18);
         for (let r = 0; r < count; r++) {
           const lx = -spanW * 0.5 + ((r + 0.5) / count) * spanW;
           for (const s of [-1, 1]) {
-            bake(hi, lx, baseY + 0.03, s * (zEdge + 0.012), 0.13, 0.11, 0.05, 0, 0, 0, cCap);
+            const z = s * (zEdge + 0.037);
+            const a = wp(lx - s * 0.065, baseY - 0.025, z);
+            const b = wp(lx + s * 0.065, baseY - 0.025, z);
+            const tip = wp(lx, baseY + 0.085, z);
+            const heel = wp(lx, baseY + 0.026, s * (zEdge - 0.11));
+            pushRoofTri(a, b, tip, cCap);
+            pushRoofTri(b, a, heel, cCap); // 檐下也有真正的底面
+            pushRoofTri(tip, b, heel, cCap);
+            pushRoofTri(a, tip, heel, cCap);
           }
+        }
+      };
+
+      // 换掉各端原有的 12 面斜方块：根脚咬住正脊，外端提翘收尖，保持背面与底面封闭。
+      const emitRidgeFinial = (ridgeHalf, side) => {
+        const y = baseY + rH;
+        const profile = [
+          [-0.08, 0.012, 0.084], [0.225, 0.115, 0.049],
+          [0.185, 0.31, 0.027], [0.02, 0.178, 0.068]
+        ];
+        const front = profile.map(([x, dy, w]) => wp(side * (ridgeHalf + x), y + dy, side * w));
+        const back = profile.map(([x, dy, w]) => wp(side * (ridgeHalf + x), y + dy, -side * w));
+        const facet = (a, b, d, e) => {
+          pushRoofTri(a, b, d, cDark);
+          pushRoofTri(a, d, e, cDark);
+        };
+        facet(front[0], front[1], front[2], front[3]);
+        facet(back[3], back[2], back[1], back[0]);
+        for (let i = 0; i < 4; i++) {
+          const j = (i + 1) % 4;
+          facet(front[j], front[i], back[i], back[j]);
         }
       };
 
@@ -1283,21 +1324,23 @@ export function createVillage(cfg, field, pondCfg) {
         const eFL = wp(-W * 0.5, baseY, D * 0.5), eFR = wp(W * 0.5, baseY, D * 0.5);
         const eBL = wp(-W * 0.5, baseY, -D * 0.5), eBR = wp(W * 0.5, baseY, -D * 0.5);
         const ribsMain = Math.max(8, Math.round(W / 0.85));
+        const upperRibs = ribsFor('upper', Math.max(6, Math.round(rx * 2 / 0.78)));
+        const hipRibs = ribsFor('hip', Math.max(5, Math.round(D / 0.95)));
         // Upper twin gable slopes
-        emitSlopePanel(rL, rR, mFR, mFL, Math.max(6, Math.round(rx * 2 / 0.78)), 2, 3);
-        emitSlopePanel(rR, rL, mBL, mBR, Math.max(6, Math.round(rx * 2 / 0.78)), 2, 4);
+        emitSlopePanel(rL, rR, mFR, mFL, upperRibs, 2, 3);
+        emitSlopePanel(rR, rL, mBL, mBR, upperRibs, 2, 4);
         // Lower flared hipped skirts wrapping all 4 sides
         emitSlopePanel(mFL, mFR, eFR, eFL, ribsMain, 2, 5);
         emitSlopePanel(mBR, mBL, eBL, eBR, ribsMain, 2, 6);
-        emitSlopePanel(mBL, mFL, eFL, eBL, Math.max(5, Math.round(D / 0.95)), 2, 7);
-        emitSlopePanel(mFR, mBR, eBR, eFR, Math.max(5, Math.round(D / 0.95)), 2, 8);
+        emitSlopePanel(mBL, mFL, eFL, eBL, hipRibs, 2, 7);
+        emitSlopePanel(mFR, mBR, eBR, eFR, hipRibs, 2, 8);
         emitTileEnds(W, ribsMain, D * 0.5);
         // Main ridge + subtle upturned ridge finials (起翘脊吻) + eave fascia
         bake(hi, 0, baseY + rH + 0.05, 0, rx * 2 + 0.30, 0.14, 0.18, 0, 0, 0, c.copy(cDark));
         for (const s of [-1, 1]) {
-          bake(hi, s * (rx + 0.14), baseY + rH + 0.15, 0, 0.18, 0.24, 0.16, 0, 0, s * -0.22, c.copy(cDark));
-          bake(hi, 0, baseY - 0.015, s * (D * 0.5 - 0.03), W, 0.07, 0.07, 0, 0, 0, c.copy(cDark).lerp(cBase, 0.3));
-          bake(hi, s * (W * 0.5 - 0.03), baseY - 0.015, 0, 0.07, 0.07, D, 0, 0, 0, c.copy(cDark).lerp(cBase, 0.3));
+          if (isTile) emitRidgeFinial(rx, s);
+          bakeEaveFascia(hi, 0, baseY - 0.015, s * (D * 0.5 - 0.03), W, 0.07, 0.07, c.copy(cDark).lerp(cBase, 0.3));
+          bakeEaveFascia(hi, s * (W * 0.5 - 0.03), baseY - 0.015, 0, 0.07, 0.07, D, c.copy(cDark).lerp(cBase, 0.3));
         }
       } else if (isX) {
         // 悬山 / 硬山（横脊朝街宽坡出檐）
@@ -1305,7 +1348,7 @@ export function createVillage(cfg, field, pondCfg) {
         const rL = wp(-ridgeW * 0.5, baseY + rH, 0), rR = wp(ridgeW * 0.5, baseY + rH, 0);
         const eFL = wp(-ridgeW * 0.5, baseY, D * 0.5), eFR = wp(ridgeW * 0.5, baseY, D * 0.5);
         const eBL = wp(-ridgeW * 0.5, baseY, -D * 0.5), eBR = wp(ridgeW * 0.5, baseY, -D * 0.5);
-        const ribs = Math.max(9, Math.round(ridgeW / (isTile ? 0.78 : 0.95)));
+        const ribs = ribsFor('main', Math.max(9, Math.round(ridgeW / (isTile ? 0.78 : 0.95))));
         const courses = Math.max(3, Math.round(Math.hypot(D * 0.5, rH) / 1.15));
         emitSlopePanel(rL, rR, eFR, eFL, ribs, courses, 9);
         emitSlopePanel(rR, rL, eBL, eBR, ribs, courses, 10);
@@ -1313,10 +1356,8 @@ export function createVillage(cfg, field, pondCfg) {
         // Main ridge + eave trim + upturned finials on tiled roofs
         bake(hi, 0, baseY + rH + 0.045, 0, ridgeW + 0.18, 0.14, 0.18, 0, 0, 0, c.copy(cDark));
         for (const s of [-1, 1]) {
-          bake(hi, 0, baseY - 0.015, s * (D * 0.5 - 0.03), ridgeW, 0.07, 0.07, 0, 0, 0, c.copy(cDark).lerp(cBase, 0.3));
-          if (isTile) {
-            bake(hi, s * (ridgeW * 0.5 + 0.06), baseY + rH + 0.14, 0, 0.16, 0.22, 0.16, 0, 0, s * -0.20, c.copy(cDark));
-          }
+          bakeEaveFascia(hi, 0, baseY - 0.015, s * (D * 0.5 - 0.03), ridgeW, 0.07, 0.07, c.copy(cDark).lerp(cBase, 0.3));
+          if (isTile) emitRidgeFinial(ridgeW * 0.5, s);
         }
       } else {
         // 纵脊高坡悬山（#7 高脊粮仓）
@@ -1329,7 +1370,7 @@ export function createVillage(cfg, field, pondCfg) {
         emitSlopePanel(rF, rB, eRB, eRF, ribs, courses, 12);
         bake(hi, 0, baseY + rH + 0.05, 0, 0.20, 0.14, D + 0.18, 0, 0, 0, c.copy(cDark));
         for (const s of [-1, 1]) {
-          bake(hi, s * (W * 0.5 - 0.03), baseY - 0.015, 0, 0.07, 0.07, D, 0, 0, 0, c.copy(cDark).lerp(cBase, 0.3));
+          bakeEaveFascia(hi, s * (W * 0.5 - 0.03), baseY - 0.015, 0, 0.07, 0.07, D, c.copy(cDark).lerp(cBase, 0.3));
         }
       }
 
@@ -1340,8 +1381,9 @@ export function createVillage(cfg, field, pondCfg) {
         const pz1 = hi.d * 0.5 + hi.porchDepth + 0.34;
         const py0 = baseY + 0.04;
         const py1 = baseY - 0.44;
-        emitSlopePanel(wp(-pw, py0, pz0), wp(pw, py0, pz0), wp(pw, py1, pz1), wp(-pw, py1, pz1), Math.max(7, Math.round(hi.w / 1.05)), 2, 21);
-        bake(hi, 0, py1 - 0.02, pz1 - 0.03, pw * 2 + 0.08, 0.07, 0.07, 0, 0, 0, c.copy(cDark));
+        const porchRibs = ribsFor('porch', Math.max(7, Math.round(hi.w / 1.05)));
+        emitSlopePanel(wp(-pw, py0, pz0), wp(pw, py0, pz0), wp(pw, py1, pz1), wp(-pw, py1, pz1), porchRibs, 2, 21);
+        bakeEaveFascia(hi, 0, py1 - 0.02, pz1 - 0.03, pw * 2 + 0.08, 0.07, 0.07, c.copy(cDark));
       }
 
       // Side lean-to workshop/granary shed roof (also snow-covered in winter!)
@@ -1358,11 +1400,13 @@ export function createVillage(cfg, field, pondCfg) {
         } else {
           emitSlopePanel(wp(sx0, sy0, -szH), wp(sx0, sy0, szH), wp(sx1, sy1, szH), wp(sx1, sy1, -szH), 5, 2, 25);
         }
-        bake(hi, sx1 - s * 0.03, sy1 - 0.02, 0, 0.07, 0.07, szH * 2 + 0.06, 0, 0, 0, c.copy(cDark));
+        bakeEaveFascia(hi, sx1 - s * 0.03, sy1 - 0.02, 0, 0.07, 0.07, szH * 2 + 0.06, c.copy(cDark));
       }
+      houseTriangleRanges.push({ start, count: detail.pos.length / 9 - start });
     }
     box.dispose();
     const geometry = toGeo(detail);
+    geometry.userData.houseTriangleRanges = houseTriangleRanges;
     geometry.computeBoundingBox(); geometry.computeBoundingSphere();
     const tiles = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
     tiles.name = 'houses-tiles';
@@ -1378,9 +1422,18 @@ export function createVillage(cfg, field, pondCfg) {
   group.add(chimMesh);
   // 压边石：保持原有 rand() 序列稳定，同时过滤掉落入扩大后屋舍与前廊地基内的碎石
   if (laneStones.length) {
+    const stoneGeo = new THREE.IcosahedronGeometry(1, 0);
+    const stonePos = stoneGeo.attributes.position;
+    const contactRGB = new Float32Array(stonePos.count * 3);
+    // 一份中性接触灰阶供所有压边石共享；顶端乘 1，物候仍只改 instanceColor。
+    for (let i = 0; i < stonePos.count; i++) {
+      const shade = 0.82 + 0.18 * THREE.MathUtils.smoothstep(stonePos.getY(i), -0.48, 0.52);
+      contactRGB[i * 3] = contactRGB[i * 3 + 1] = contactRGB[i * 3 + 2] = shade;
+    }
+    stoneGeo.setAttribute('color', new THREE.BufferAttribute(contactRGB, 3));
     const stMesh = new THREE.InstancedMesh(
-      new THREE.IcosahedronGeometry(1, 0),
-      new THREE.MeshLambertMaterial({ flatShading: true }),
+      stoneGeo,
+      new THREE.MeshLambertMaterial({ flatShading: true, vertexColors: true }),
       laneStones.length
     );
     stMesh.name = 'lane-stones';
@@ -1545,8 +1598,9 @@ export function createVillage(cfg, field, pondCfg) {
     mb.count * leavesPer
   );
   cans.name = 'mulberry-leaves';
-  // 远处（60 米开外）叶片缩到零：那时每片叶子只剩两三个像素，只会闪成噪点，
-  // 体量交给冠心的两团暗绿。近处（桑园就在路边二三十米）完全不受影响。
+  // 从 fadeStart 开始收去会闪成噪点的细叶，fadeEnd 后只留冠心。
+  // 与 CPU 距离上限共用止点；路边近叶原样保留。
+  const { fadeStart, fadeEnd } = foliageLod.mulberryLeaves;
   cans.material.onBeforeCompile = function (shader) {
     shader.vertexShader = shader.vertexShader.replace(
       '#include <begin_vertex>',
@@ -1555,7 +1609,7 @@ export function createVillage(cfg, field, pondCfg) {
         '#ifdef USE_INSTANCING',
         '  vec4 leafOrigin = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);',
         '  float leafDist = distance(leafOrigin.xyz, cameraPosition);',
-        '  transformed *= 1.0 - smoothstep(60.0, 110.0, leafDist);',
+        `  transformed *= 1.0 - smoothstep(${fadeStart.toFixed(1)}, ${fadeEnd.toFixed(1)}, leafDist);`,
         '#endif'
       ].join(String.fromCharCode(10))
     );

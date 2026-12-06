@@ -247,44 +247,29 @@ export function createQinHanCompletion(options = {}) {
   const cMat = '#C2AF78';
 
   // ============================================================================
-  // 1. 晒谷场与晒席防悬空夯土斜坡裙边 + 毛石护脚
+  // 1. 晒席防悬空夯土斜坡裙边（晒谷场已改为贴地夯土圆片，见 props.js thresh）
   // ============================================================================
   let skirtCount = 0;
   const marks = props?.marks || [];
   for (const m of marks) {
     if (m.kind === 'thresh') {
+      // 晒谷场不再需要「防悬空裙边 + 毛石护脚」：props.js 的 thresh 已是随地形起伏、
+      // 外圈压进地里并羽化入草色的贴地圆片，旧裙边反而会在低侧戳出夯土面，形成暗色硬楔。
+      // 这里只按原顺序消耗同一组随机数，保证本文件后续（屋舍、作物…）的确定性几何不变。
       const cy = surface(m.x, m.z);
       const topR = Math.max(1, (m.r || 6.4) - 0.04);
       const botR = topR + 0.48;
       const segs = 28;
-      const topY = cy + 0.045;
       for (let i = 0; i < segs; i++) {
         const a0 = (i / segs) * TAU;
         const a1 = ((i + 1) / segs) * TAU;
-        const tx0 = m.x + Math.cos(a0) * topR;
-        const tz0 = m.z + Math.sin(a0) * topR;
-        const tx1 = m.x + Math.cos(a1) * topR;
-        const tz1 = m.z + Math.sin(a1) * topR;
         const bx0 = m.x + Math.cos(a0) * botR;
         const bz0 = m.z + Math.sin(a0) * botR;
         const bx1 = m.x + Math.cos(a1) * botR;
         const bz1 = m.z + Math.sin(a1) * botR;
-        const by0 = Math.min(cy - 0.16, surface(bx0, bz0) - 0.42);
-        const by1 = Math.min(cy - 0.16, surface(bx1, bz1) - 0.42);
-        pushQuadPts(staticSk, [tx0, topY, tz0], [bx0, by0, bz0], [bx1, by1, bz1], [tx1, topY, tz1],
-          i % 2 === 0 ? cEarth : cEarthDark);
-        // Add mossy retaining fieldstones along pronounced downhill arcs
         const drop = cy - Math.min(surface(bx0, bz0), surface(bx1, bz1));
-        if (drop > 0.09 && i % 2 === 0) {
-          const sx = (tx0 + bx1) * 0.5;
-          const sz = (tz0 + bz1) * 0.5;
-          const sy = surface(sx, sz);
-          const sh = Math.max(0.28, drop + 0.18);
-          putSolid(rockGeo, sx, sy + sh * 0.15, sz, 0.85 + rand() * 0.35, sh, 0.72 + rand() * 0.3,
-            i % 4 === 0 ? cMoss : cStone, 0.1, a0 + rand() * 0.4, 0);
-        }
+        if (drop > 0.09 && i % 2 === 0) { rand(); rand(); rand(); }
       }
-      skirtCount++;
     } else if (m.kind === 'drying-mat') {
       const cy = surface(m.x, m.z);
       const hw = (m.w || 1.7) * 0.5 - 0.02;
@@ -299,6 +284,7 @@ export function createQinHanCompletion(options = {}) {
         const by1 = Math.min(cy - 0.06, surface(x1, z1) - 0.16);
         pushQuadPts(staticSk, [x0, cy + 0.02, z0], [x0, by0, z0], [x1, by1, z1], [x1, cy + 0.02, z1], cEarthDark);
       }
+      skirtCount++;
     }
   }
 
@@ -878,7 +864,10 @@ export function createQinHanCompletion(options = {}) {
     uPaddySkyHorizon: { value: new THREE.Color('#E8ECE0') },
     uPaddyMist: { value: 0 },
     uPaddyRain: { value: 0 },
-    uPaddyDay: { value: 0 }
+    uPaddyDay: { value: 0 },
+    uPaddyTwilight: { value: 0 },
+    uPaddyDusk: { value: 0 },
+    uPaddyCloudClock: { value: 0 }
   };
   const paddyWaterGeo = new THREE.BufferGeometry();
   paddyWaterGeo.setAttribute('position', new THREE.Float32BufferAttribute(paddyPos.length ? paddyPos : [0, -20, 0, 0, -20, 0.1, 0.1, -20, 0], 3));
@@ -908,12 +897,15 @@ export function createQinHanCompletion(options = {}) {
     shader.uniforms.uPaddySkyHorizon = paddyWaterUniforms.uPaddySkyHorizon;
     shader.uniforms.uPaddyMist = paddyWaterUniforms.uPaddyMist;
     shader.uniforms.uPaddyRain = paddyWaterUniforms.uPaddyRain;
+    shader.uniforms.uPaddyTwilight = paddyWaterUniforms.uPaddyTwilight;
+    shader.uniforms.uPaddyDusk = paddyWaterUniforms.uPaddyDusk;
+    shader.uniforms.uPaddyCloudClock = paddyWaterUniforms.uPaddyCloudClock;
     shader.vertexShader = 'attribute vec2 aPaddyUV;\nvarying vec3 vPaddyWPos;\nvarying vec2 vPaddyUV;\n' + shader.vertexShader.replace(
       '#include <project_vertex>',
       'vPaddyWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvPaddyUV = aPaddyUV;\n#include <project_vertex>'
     );
     shader.fragmentShader =
-      'uniform float uPaddyTime;\nuniform vec3 uPaddySunDir;\nuniform vec3 uPaddyShimmer;\nuniform float uPaddyShimmerAmt;\nuniform vec3 uPaddySkyTop;\nuniform vec3 uPaddySkyHorizon;\nuniform float uPaddyMist;\nuniform float uPaddyRain;\nuniform float uPaddyDay;\nvarying vec3 vPaddyWPos;\nvarying vec2 vPaddyUV;\nfloat pNoonRowLo(float day, float c) {\n  return 0.84 - day * c;\n}\nfloat pNoonRowHi(float day, float c) {\n  return 1.06 + day * c;\n}\nfloat pNoonSheetGain(float day, float g) {\n  return 1.0 + day * g;\n}\n' +
+      'uniform float uPaddyTime;\nuniform vec3 uPaddySunDir;\nuniform vec3 uPaddyShimmer;\nuniform float uPaddyShimmerAmt;\nuniform vec3 uPaddySkyTop;\nuniform vec3 uPaddySkyHorizon;\nuniform float uPaddyMist;\nuniform float uPaddyRain;\nuniform float uPaddyDay;\nuniform float uPaddyTwilight;\nuniform float uPaddyDusk;\nuniform float uPaddyCloudClock;\nvarying vec3 vPaddyWPos;\nvarying vec2 vPaddyUV;\nfloat pNoonRowLo(float day, float c) {\n  return 0.84 - day * c;\n}\nfloat pNoonRowHi(float day, float c) {\n  return 1.06 + day * c;\n}\nfloat pNoonSheetGain(float day, float g) {\n  return 1.0 + day * g;\n}\nfloat pHash(vec2 p) {\n  p = fract(p * vec2(127.1, 311.7));\n  p += dot(p, p + 34.53);\n  return fract(p.x * p.y);\n}\nfloat pNoise(vec2 p) {\n  vec2 i = floor(p);\n  vec2 f = fract(p);\n  f = f * f * (3.0 - 2.0 * f);\n  return mix(mix(pHash(i), pHash(i + vec2(1.0, 0.0)), f.x), mix(pHash(i + vec2(0.0, 1.0)), pHash(i + vec2(1.0, 1.0)), f.x), f.y);\n}\nfloat pFbm(vec2 p) {\n  return 0.56 * pNoise(p) + 0.30 * pNoise(p * 2.05 + vec2(3.7, -2.1)) + 0.14 * pNoise(p * 4.13 + vec2(-5.2, 6.4));\n}\n' +
       shader.fragmentShader;
     const paddyColorGlsl = `
       float pEdge = min(min(vPaddyUV.x, 1.0 - vPaddyUV.x), min(vPaddyUV.y, 1.0 - vPaddyUV.y));
@@ -928,21 +920,63 @@ export function createQinHanCompletion(options = {}) {
       );
     }
     const shimmerGlsl = `
-      float pw1 = sin(vPaddyWPos.x * 2.35 + vPaddyWPos.z * 1.65 - uPaddyTime * 1.55);
-      float pw2 = cos(vPaddyWPos.x * 1.75 - vPaddyWPos.z * 2.55 + uPaddyTime * 1.22);
+      float pw1 = sin(vPaddyWPos.x * 2.35 + vPaddyWPos.z * 1.65 - uPaddyTime * 1.45);
+      float pw2 = cos(vPaddyWPos.x * 1.75 - vPaddyWPos.z * 2.55 + uPaddyTime * 1.15);
       float pRainRing = sin(length(fract(vPaddyWPos.xz * 0.85) - 0.5) * 26.0 - uPaddyTime * 9.5) * uPaddyRain;
       float pRipple = 0.5 + 0.5 * (pw1 * 0.54 + pw2 * 0.40 + pRainRing * 0.35);
       vec3 pViewDir = normalize(cameraPosition - vPaddyWPos);
-      vec3 pNormal = normalize(vec3((pw1 + pRainRing * 0.6) * 0.062, 1.0, (pw2 - pRainRing * 0.5) * 0.062));
-      vec3 pHalf = normalize(normalize(uPaddySunDir) + pViewDir);
-      float pSpec = pow(max(dot(pNormal, pHalf), 0.0), 17.0);
-      float pFresnel = pow(1.0 - clamp(pViewDir.y, 0.0, 1.0), 2.15);
-      float pMirrorMask = (0.55 + 0.45 * cos(vPaddyUV.y * 5.0 * 6.2831853)) * smoothstep(0.0, 0.12, min(min(vPaddyUV.x, 1.0 - vPaddyUV.x), min(vPaddyUV.y, 1.0 - vPaddyUV.y)));
-      vec3 pSkyMirror = mix(uPaddySkyHorizon, uPaddySkyTop, clamp(0.18 + pViewDir.y * 1.15 + pw1 * 0.07, 0.0, 1.0));
-      float pCloud = smoothstep(-0.22, 0.62, sin(vPaddyWPos.x * 0.11 + uPaddyTime * 0.09) * 0.6 + cos(vPaddyWPos.z * 0.09 - uPaddyTime * 0.07) * 0.4);
-      vec3 pMistTone = mix(pSkyMirror, vec3(0.84, 0.92, 0.91), 0.58);
-      vec3 pSkySheet = mix(pSkyMirror + vec3(0.05) * pCloud, pMistTone, uPaddyMist * 0.68) * (0.12 + 0.36 * pFresnel) * (0.62 + 0.38 * pMirrorMask) * pNoonSheetGain(uPaddyDay, ${PADDY_NOON_G});
-      vec3 pGlint = pSkySheet + uPaddyShimmer * (pSpec * 0.48 + pRipple * pFresnel * 0.32 + pRipple * 0.04) * uPaddyShimmerAmt * (0.70 + 0.30 * pMirrorMask);
+      // 镜面级微澜法线：无雨时如琉璃镜面清晰映出天穹云影，遇雨则化作细碎雨纹
+      float pWaveAmp = mix(0.022, 0.085, uPaddyRain);
+      vec3 pNormal = normalize(vec3((pw1 + pRainRing * 0.75) * pWaveAmp, 1.0, (pw2 - pRainRing * 0.65) * pWaveAmp));
+      vec3 pSunN = normalize(uPaddySunDir);
+      vec3 pHalf = normalize(pSunN + pViewDir);
+      float pSpecBroad = pow(max(dot(pNormal, pHalf), 0.0), 18.0);
+      float pSpecSharp = pow(max(dot(pNormal, pHalf), 0.0), 58.0);
+      float pFresnel = clamp(0.28 + 0.72 * pow(1.0 - clamp(pViewDir.y, 0.0, 1.0), 2.05), 0.0, 1.0);
+      float pMirrorMask = (0.58 + 0.42 * cos(vPaddyUV.y * 5.0 * 6.2831853)) * smoothstep(0.0, 0.10, min(min(vPaddyUV.x, 1.0 - vPaddyUV.x), min(vPaddyUV.y, 1.0 - vPaddyUV.y)));
+
+      // 水田「天空之镜」：按真实反射视线映射天穹渐变 + 晨暮流霞 + 游云倒影 + 远山青黛倒影
+      vec3 pRefl = reflect(-pViewDir, pNormal);
+      float pReflY = clamp(pRefl.y, 0.0, 1.0);
+      vec3 pZenithRefl = uPaddySkyTop * mix(vec3(0.86, 0.94, 1.08), vec3(1.0), uPaddyTwilight);
+      vec3 pSkyMirror = mix(uPaddySkyHorizon, pZenithRefl, pow(pReflY, 0.58));
+      vec2 pReflXZ = normalize(pRefl.xz + vec2(0.0001));
+      vec2 pSunXZ = normalize(pSunN.xz + vec2(0.0001));
+      float pSunAz = pow(clamp(dot(pReflXZ, pSunXZ) * 0.5 + 0.5, 0.0, 1.0), 2.0);
+      float pSunFwd = pow(max(dot(pReflXZ, pSunXZ), 0.0), 2.4);
+      if (uPaddyTwilight > 0.005) {
+        vec3 pTwGold = mix(vec3(1.12, 0.78, 0.48), vec3(1.22, 0.54, 0.22), uPaddyDusk);
+        vec3 pTwRose = mix(vec3(0.92, 0.66, 0.64), vec3(0.88, 0.42, 0.40), uPaddyDusk);
+        float pHorBand = exp(-pow(pReflY * 3.8, 2.0));
+        pSkyMirror = mix(pSkyMirror, pTwRose, uPaddyTwilight * pHorBand * (0.34 + 0.44 * pSunAz));
+        pSkyMirror = mix(pSkyMirror, pTwGold, uPaddyTwilight * pHorBand * pSunFwd * 0.74);
+      }
+
+      // 映入水田的实时舒卷流云（与天穹 cloudClock 同步漂移）
+      vec2 pCloudPlane = pRefl.xz / (pReflY + 0.24) * 1.48 + vec2(uPaddyCloudClock * 0.45, uPaddyCloudClock * 0.20);
+      vec2 pCloudWarp = vec2(pNoise(pCloudPlane * 0.7 + 1.9), pNoise(pCloudPlane * 0.7 - 4.3)) - 0.5;
+      float pCloud = smoothstep(0.42, 0.70, pFbm(pCloudPlane + pCloudWarp * 0.85));
+      vec3 pCloudDayCol = mix(uPaddySkyHorizon * 1.04, vec3(0.99, 1.00, 1.00), 0.82);
+      vec3 pCloudTwCol = mix(vec3(1.08, 0.80, 0.56), vec3(1.18, 0.60, 0.28), uPaddyDusk);
+      vec3 pCloudCol = mix(pCloudDayCol, pCloudTwCol, uPaddyTwilight * (0.40 + 0.60 * pSunAz));
+      pSkyMirror = mix(pSkyMirror, pCloudCol, pCloud * (1.0 - uPaddyRain * 0.65) * smoothstep(0.02, 0.14, pReflY) * 0.86);
+
+      // 掠射远岸隐约倒映的黛青远山剪影
+      float pReflAz = atan(pReflXZ.y, pReflXZ.x);
+      float pMtnSilH = 0.11 + 0.070 * sin(pReflAz * 5.0 + 0.8) + 0.036 * cos(pReflAz * 11.0 - 1.4);
+      float pMtnReflMask = (1.0 - smoothstep(pMtnSilH - 0.03, pMtnSilH + 0.03, pReflY)) * (1.0 - uPaddyRain * 0.65);
+      vec3 pMtnReflCol = mix(uPaddySkyHorizon * 0.52, vec3(0.24, 0.34, 0.40), 0.52);
+      if (uPaddyTwilight > 0.005) {
+        pMtnReflCol = mix(pMtnReflCol, vec3(0.42, 0.26, 0.28), uPaddyTwilight * 0.68);
+      }
+      pSkyMirror = mix(pSkyMirror, pMtnReflCol, pMtnReflMask * 0.56);
+
+      vec3 pMistTone = mix(pSkyMirror, vec3(0.84, 0.92, 0.91), 0.52);
+      vec3 pMirrorTone = mix(pSkyMirror, pMistTone, uPaddyMist * 0.56);
+      float pMirrorMix = clamp(pFresnel * (0.68 + 0.26 * pMirrorMask) * (1.0 - uPaddyRain * 0.38) * (0.88 + 0.12 * pNoonSheetGain(uPaddyDay, ${PADDY_NOON_G})), 0.0, 0.90);
+      // 保留水田底泥与秧行轮廓的同时，让每一块梯田都化作澄澈「天空之镜」
+      outgoingLight = mix(outgoingLight * mix(1.0, 0.58, pMirrorMask * 0.72), pMirrorTone, pMirrorMix);
+      vec3 pGlint = uPaddyShimmer * (pSpecSharp * 0.98 + pSpecBroad * 0.36 + pRipple * pFresnel * 0.16) * uPaddyShimmerAmt * (0.72 + 0.28 * pMirrorMask);
     `;
     if (shader.fragmentShader.includes('#include <opaque_fragment>')) {
       shader.fragmentShader = shader.fragmentShader.replace(
@@ -1525,11 +1559,19 @@ export function createQinHanCompletion(options = {}) {
       }
 
       paddyWaterMat.color.setRGB(baseR, baseG, baseB);
-      paddyWaterMat.opacity = targetOpacity;
+      paddyWaterMat.opacity = Math.min(0.90, targetOpacity + (paddyPhenId === 'autumn' || paddyPhenId === 'winter' ? 0 : 0.16));
       paddyWaterUniforms.uPaddyShimmer.value.setRGB(shimR, shimG, shimB);
       paddyWaterUniforms.uPaddyShimmerAmt.value = shimAmt;
       paddyWaterUniforms.uPaddyMist.value = Math.min(1, mistVeil);
       paddyWaterUniforms.uPaddyRain.value = Math.min(1, w.rain);
+      const twSum = Math.min(1, Math.max(0, dawnAmt + duskAmt));
+      paddyWaterUniforms.uPaddyTwilight.value = twSum;
+      paddyWaterUniforms.uPaddyDusk.value = twSum > 0.001 ? Math.min(1, duskAmt / twSum) : 0;
+      if (live && Number.isFinite(live.cloudClock)) {
+        paddyWaterUniforms.uPaddyCloudClock.value = live.cloudClock;
+      } else {
+        paddyWaterUniforms.uPaddyCloudClock.value = simTime * 0.06;
+      }
       const paddyDayBase = hasSmoothPhase
         ? (Math.max(0, Math.min(1, live.day)) + Math.max(0, Math.min(1, live.dawn)) * 0.35)
         : (w.timeId === 'day' ? 1 : w.timeId === 'dawn' ? 0.35 : 0);

@@ -293,7 +293,7 @@ export function createLeisureGrove(options) {
           const d=pt.width*.5+.18+((k*13)%3)*.05,cx=pt.x+tx*s*d,cz=pt.z+tz*s*d,gy=Math.max(surface(cx,cz),pt.y+.05);
           baker.peach([cx,gy+.055,cz],[.18+(k%2)*.05,.10,.15+(k%3)*.03],(k+s)%2?P.moss:P.stone);
         }
-        const nearBridgeDeck=Math.abs(pt.r-dist)<.68;
+        const nearBridgeDeck=Math.abs(pt.r-dist)<.95;
         if(!nearBridgeDeck&&(k%2===0||k===pts.length-2)){
           const rd=pt.width*.5+.30,rx=pt.x+tx*s*rd+ux*(s*.06),rz=pt.z+tz*s*rd+uz*(s*.06),ry=Math.max(surface(rx,rz),pt.y+.03);
           for(let b=0;b<2;b++){

@@ -84,7 +84,7 @@ vec3 craftLanternSwayOffset(vec3 pivot, float swayWeight, float simTime, vec2 wi
 
 /**
  * 建筑营造细部、竹编风灯暖光与夏夜流萤朝露系统：
- * 1. 零改 village.js、零增 Draw Call 的宋元界画笔意（顺坡茅草束、夯土灰泥墙根返潮、阡陌车辙细砂与雨湿微光）
+ * 1. 零增 Draw Call 的宋元界画笔意（顺坡茅草束、夯土灰泥墙根返潮、阡陌车辙细砂与雨湿微光）
  * 2. 竹编纸罩风灯（谷内 7 盏 + 溪津渡口 1 盏）与人物衣袂篝火/风灯暖色边缘光
  * 3. 夏夜荷塘双生流萤（空中 + 水面涟漪倒影）与晓雾草尖朝露微芒
  */
@@ -417,7 +417,7 @@ if (uMoonSilverStrength > 0.001) {
       );
   }
 
-  function patchWallShader(shader, wallKind) {
+  function patchWallShader(shader, wallKind, bodyVariant = -1) {
     if (!shader.fragmentShader.includes(COLOR_FRAGMENT)) return;
     if (!injectCraftVaryings(shader)) return;
 
@@ -453,6 +453,43 @@ if (uMoonSilverStrength > 0.001) {
         shader.fragmentShader;
     }
 
+    // In the normalized wall geometry, only exterior earth planes have signed
+    // normal-distance 0.5. The end guard excludes the coplanar corner posts.
+    const outerWallCoords = /* glsl */`
+  float craftFaceX = step(0.99, abs(vCraftObjNormal.x));
+  float craftWallU = mix(vCraftLocalPos.x, vCraftLocalPos.z, craftFaceX);
+  float craftSignedFace = dot(vCraftLocalPos.xz, vCraftObjNormal.xz);
+  float craftOuterWall = (1.0 - smoothstep(0.0005, 0.0015, abs(craftSignedFace - 0.5)))
+                       * (1.0 - smoothstep(0.464, 0.475, abs(craftWallU)));
+  float craftWallNear = 1.0 - smoothstep(9.0, 23.0, length(vViewPosition));
+`;
+    const materialDetail = bodyVariant === 0 ? outerWallCoords + /* glsl */`
+  // 原石青墙裙读作一排条石；只有竖缝与石块自身的明度差，不另画墙脚暗带。
+  float craftStonePhase = (craftWallU + 0.5) * 8.4 + 0.23 + (mottleCoarse - 0.5) * 0.065;
+  float craftStonePx = fwidth(craftStonePhase);
+  float craftStoneZone = smoothstep(0.08, 0.11, vCraftLocalPos.y)
+                       * (1.0 - smoothstep(0.203, 0.220, vCraftLocalPos.y));
+  float craftStoneWeight = craftOuterWall * craftWallNear * craftStoneZone * (1.0 - smoothstep(0.13, 0.32, craftStonePx));
+  if (craftStoneWeight > 0.001) {
+    float craftJambDist = abs(fract(craftStonePhase) - 0.5);
+    float craftStoneJoint = 1.0 - smoothstep(0.013, 0.043 + 0.5 * craftStonePx, craftJambDist);
+    float craftStoneFace = 3.0 + 2.0 * vCraftObjNormal.x + vCraftObjNormal.z;
+    float craftStoneTone = (craftHash21(vec2(floor(craftStonePhase + 0.5), craftStoneFace)) - 0.5) * 0.12;
+    diffuseColor.rgb *= 1.0 + (craftStoneTone - craftStoneJoint * 0.19) * craftStoneWeight;
+  }
+` : bodyVariant === 1 ? outerWallCoords + /* glsl */`
+  // 版筑竖向短长笔触叠在已有横夯层上；墙脚与檐边按旧返潮和檐影着色。
+  float craftRammedU = craftWallU * 37.0 + (mottleCoarse - 0.5) * 0.71 + (mottleFine - 0.5) * 0.13;
+  float craftRammedPx = fwidth(craftRammedU);
+  float craftRammedZone = smoothstep(0.43, 0.92, vCraftWallH)
+                         * (1.0 - smoothstep(0.74, 0.92, vCraftLocalPos.y));
+  float craftRammedWeight = craftOuterWall * craftWallNear * craftRammedZone * (1.0 - smoothstep(0.16, 0.46, craftRammedPx));
+  if (craftRammedWeight > 0.001) {
+    float craftRammedFibre = craftNoise2(vec2(craftRammedU, vCraftWallH * 0.82)) - 0.5;
+    diffuseColor.rgb *= 1.0 + craftRammedFibre * craftRammedWeight * 0.115;
+  }
+` : '';
+
     shader.fragmentShader = shader.fragmentShader.replace(
       COLOR_FRAGMENT,
       /* glsl */`
@@ -474,7 +511,7 @@ if (uMoonSilverStrength > 0.001) {
   vec3 limePatch = diffuseColor.rgb * (1.0 + earthStrata * plasterMask);
   vec3 warmRammed = diffuseColor.rgb * vec3(0.95, 0.91, 0.83);
   diffuseColor.rgb = mix(limePatch, warmRammed, clamp((0.52 - mottleCoarse) * 0.55, 0.0, 0.28) * plasterMask);
-
+${materialDetail}
   // 墙根 0..0.65m 返潮青苔与泥溅暗晕（仅主墙体接地段生效）
   if (uCraftWallKind < 0.5) {
     float capillaryTop = 0.65 + (mottleCoarse - 0.5) * 0.14 + uCraftRain * 0.12;
@@ -681,7 +718,9 @@ if (uWarmRimStrength > 0.001) {
               hookedRoofMaterials++;
             }
           } else if (name === 'houses-body-0' || name === 'houses-body-1' || name === 'houses-body-2') {
-            if (chainBeforeCompile(mat, 'craft-wall-body-v1', s => patchWallShader(s, 0.0))) {
+            const variant = Number(name.at(-1));
+            const key = variant === 0 ? 'craft-wall-body-stone-v1' : variant === 1 ? 'craft-wall-body-rammed-v1' : 'craft-wall-body-v1';
+            if (chainBeforeCompile(mat, key, s => patchWallShader(s, 0.0, variant))) {
               hookedWallMaterials++;
             }
           } else if (name === 'houses-gable') {

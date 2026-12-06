@@ -148,13 +148,18 @@ export function createMountainHaze(materials, cfg) {
           'vec3 deepInk = vec3(0.64, 0.72, 0.79);\n' +
           'float sunMask = smoothstep(-0.15, 0.55, sunAspect) * (0.45 + 0.55 * max(0.0, ridgeSpur));\n' +
           'float shadeMask = smoothstep(-0.10, 0.60, -sunAspect) * (0.50 + 0.50 * max(0.0, -ridgeSpur));\n' +
+          'float twDamp = clamp(1.0 - uInkMountainSunRim * 1.20, 0.0, 1.0);\n' +
+          'float mineralGate = (0.08 + 0.92 * twDamp) * precipDamp;\n' +
           'outgoingLight = mix(outgoingLight, outgoingLight * warmOchre, sunMask * uInkMountainCrest * 0.58 * precipDamp);\n' +
-          'outgoingLight = mix(outgoingLight, outgoingLight * malachite, inkShoulder * (0.35 + 0.65 * max(0.0, inkFiber)) * uInkMountainCrest * 0.86 * precipDamp);\n' +
-          'outgoingLight = mix(outgoingLight, outgoingLight * azurite, (shadeMask * 0.72 + inkCrest * 0.64) * uInkMountainCrest * 0.98 * precipDamp);\n' +
+          'outgoingLight = mix(outgoingLight, outgoingLight * malachite, inkShoulder * (0.35 + 0.65 * max(0.0, inkFiber)) * uInkMountainCrest * 0.86 * mineralGate);\n' +
+          'outgoingLight = mix(outgoingLight, outgoingLight * azurite, (shadeMask * 0.72 + inkCrest * 0.64) * uInkMountainCrest * 0.98 * mineralGate);\n' +
           'outgoingLight = mix(outgoingLight, outgoingLight * deepInk, smoothstep(0.18, 0.78, -inkFiber) * uInkMountainCrag * inkCragMask * 0.94);\n' +
-          // 远山黛眉：沿峰顶脊线轻着一笔苍青墨晕，使重峦剪影在晴昼与暮色中挺拔可读
-          'float ridgeBrow = smoothstep(0.76, 0.99, vInkRidgeInfo.z) * (1.0 - smoothstep(0.985, 1.0, vInkRidgeInfo.z) * 0.25);\n' +
-          'outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.72, 0.80, 0.84), ridgeBrow * uInkMountainCrest * 0.72 * precipDamp);\n' +
+          // 远山黛眉 + 斧劈/折带岩层崖面：沿峰顶脊线轻着苍青墨晕，峰肩显露宋元层叠峭壁肌理
+          'float ridgeBrow = smoothstep(0.74, 0.99, vInkRidgeInfo.z) * (1.0 - smoothstep(0.985, 1.0, vInkRidgeInfo.z) * 0.22);\n' +
+          'float strataNoise = inkNoise2(vec2(inkAz * 9.5 + pimaWarp * 1.2, vInkMountainWorld.y * 0.22 + ridgeSpur * 0.8));\n' +
+          'float strataLedge = smoothstep(0.56, 0.82, strataNoise) * smoothstep(0.36, 0.78, vInkRidgeInfo.z) * (1.0 - uInkMountainTier * 0.55) * precipDamp;\n' +
+          'outgoingLight = mix(outgoingLight, outgoingLight * mix(vec3(0.74, 0.83, 0.86), vec3(1.06, 1.01, 0.92), smoothstep(-0.1, 0.45, sunAspect)), strataLedge * uInkMountainCrag * 0.95 * mineralGate);\n' +
+          'outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.68, 0.77, 0.82), ridgeBrow * uInkMountainCrest * 0.84 * mineralGate);\n' +
           // 冬寂与飞雪：山脊山坳覆宣纸留白瑞雪，阴坡呈矿青雪影，晨昏向阳峰脊轻染「雪峰朝晖 / 寒山晚照」；夜间随天光转青银冷雪，绝不发白发光
           'float fogDayScale = smoothstep(0.05, 0.34, dot(uInkMountainFog, vec3(0.2126, 0.7152, 0.0722)));\n' +
           'float winAmt = clamp(max(uInkMountainWinter, uInkMountainSnow * 0.88), 0.0, 1.0);\n' +
@@ -194,18 +199,19 @@ export function createMountainHaze(materials, cfg) {
           'float upperSilk = upperBand * upperSpan * (0.20 + 0.42 * uInkMountainCloudMood) * (1.0 - inkCrest * 0.38);\n' +
           'float gullyMist = max(0.0, -ridgeSpur) * (1.0 - inkCrest) * (0.22 + 0.14 * uInkMountainCloudMood);\n' +
           'float waistVeil = (waistBand * waistSpan * (0.42 + 0.32 * uInkMountainCloudMood + 0.18 * uInkMountainRain + 0.18 * uInkMountainSnow) + upperSilk + gullyMist) * (1.0 - inkFar * 0.24);\n' +
-          'float tierHorizonVeil = uInkMountainTier * (0.07 + 0.09 * inkFoot + 0.07 * uInkMountainSunRim) * (0.30 + 0.70 * fogDayScale);\n' +
+          'float tierHorizonVeil = uInkMountainTier * (0.07 + 0.09 * inkFoot + 0.16 * uInkMountainSunRim) * (0.30 + 0.70 * fogDayScale);\n' +
           'float snowVeil = uInkMountainSnow * (0.20 + 0.45 * inkFoot + 0.22 * inkFar);\n' +
           'float inkHaze = clamp(max(inkBaseMelt * 0.92, inkFoot * uInkMountainWeights.x) + inkFar * uInkMountainWeights.y + uInkMountainRain * uInkMountainWeights.z * (0.3 + 0.7 * inkFoot) + waistVeil + tierHorizonVeil + snowVeil, 0.0, max(uInkMountainWeights.w, 0.94));\n' +
           'float cloudRibbonMask = clamp((waistBand * waistSpan * 0.28 + upperSilk * 0.46) * (0.22 + 0.78 * fogDayScale), 0.0, 0.42);\n' +
-          'vec3 coolFarMist = mix(uInkMountainFog, vec3(0.73, 0.82, 0.88), (0.18 + 0.14 * winAmt) * fogDayScale);\n' +
+          'vec3 coolFarMist = mix(uInkMountainFog, vec3(0.73, 0.82, 0.88), (0.18 + 0.14 * winAmt) * fogDayScale * twDamp);\n' +
           'vec3 mistCol = mix(uInkMountainFog, coolFarMist, uInkMountainTier * (1.0 - sunAlign * 0.65) * 0.55);\n' +
           'mistCol = mix(mistCol, uInkMountainCloudTint, cloudRibbonMask);\n' +
-          // 晨昏日影流金云缘：仅朝向晨曦/落日方位一侧的山腰云带与峰脊轻镀淡金暖晖，背阳侧保留石青冷调，远层柔和承接霞岚
+          // 晨昏日影流金云缘：仅朝向晨曦/落日方位一侧的山腰云带与峰脊轻镀淡金暖晖，背阳侧融入暮岚不再泛青白
           'if (uInkMountainSunRim > 0.005) {\n' +
-          '  float gildMask = sunAlign * uInkMountainSunRim * clamp(cloudRibbonMask * 1.45 + ridgeBrow * 0.28 + uInkMountainTier * inkFoot * 0.26, 0.0, 0.68);\n' +
+          '  float gildMask = sunAlign * uInkMountainSunRim * clamp(cloudRibbonMask * 1.45 + ridgeBrow * 0.34 + uInkMountainTier * 0.36, 0.0, 0.72);\n' +
           '  mistCol = mix(mistCol, uInkMountainSunGold, gildMask);\n' +
-          '  outgoingLight = mix(outgoingLight, uInkMountainSunGold, sunAlign * ridgeBrow * uInkMountainSunRim * (0.22 - uInkMountainTier * 0.06));\n' +
+          '  outgoingLight = mix(outgoingLight, mix(uInkMountainFog, uInkMountainSunGold, 0.42 * sunAlign), uInkMountainSunRim * (0.20 + 0.36 * uInkMountainTier));\n' +
+          '  outgoingLight = mix(outgoingLight, uInkMountainSunGold, sunAlign * ridgeBrow * uInkMountainSunRim * (0.26 - uInkMountainTier * 0.06));\n' +
           '}\n' +
           'outgoingLight = mix(outgoingLight, mistCol, inkHaze);\n#include <opaque_fragment>'
         );

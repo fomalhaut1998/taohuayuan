@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { installSkyAppearance, skyDesaturation } from './scene-appearance.js';
 import { applyTwilightPalette, twilightWeatherGate } from './twilight.js';
+import { SKY_RADIANCE_GLSL } from './sky-radiance.js';
+import { applyInkLightColors } from './ink-lighting.js';
 import phenologySeasons from '../data/phenology-seasons.json' with { type: 'json' };
+import solarOrbit from '../data/solar-orbit.json' with { type: 'json' };
 
 // 天时与天气合成的一套天光：天空穹顶、日月星、雾，以及所有不受光材质的明度。
 // 四档天时、四种天气来自 world.json；晨昏视觉默认值单独留在 twilight。
@@ -41,21 +44,7 @@ uniform float uStarOp;
 varying vec3 vDir;
 
 // 程序化云：不贴素材，用几层柔和的值噪声在穹顶上铺一层会走的云
-float chash(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
-}
-float cnoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  float a = chash(i);
-  float b = chash(i + vec2(1.0, 0.0));
-  float c = chash(i + vec2(0.0, 1.0));
-  float d = chash(i + vec2(1.0, 1.0));
-  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
+${SKY_RADIANCE_GLSL}
 float cfbm(vec2 p) {
   float v = 0.0;
   float a = 0.52;
@@ -65,16 +54,6 @@ float cfbm(vec2 p) {
     p = rot * p * 2.03 + vec2(1.7, 3.1);
     a *= 0.49;
   }
-  return v;
-}
-float cfbm3(vec2 p) {
-  float v = 0.0;
-  mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-  v += 0.55 * cnoise(p);
-  p = rot * p * 2.03 + vec2(1.7, 3.1);
-  v += 0.29 * cnoise(p);
-  p = rot * p * 2.03 + vec2(1.7, 3.1);
-  v += 0.16 * cnoise(p);
   return v;
 }
 float cfbm2(vec2 p) {
@@ -109,7 +88,7 @@ float noonCloudStroke(float dy, float hx, float hz, float t, vec4 p) {
 void main() {
   vec3 d = normalize(vDir);
   vec3 sunN = normalize(uGlowDir);
-  vec3 col = mix(uBottom, uTop, pow(clamp(d.y, 0.0, 1.0), 0.62));
+  vec3 col = mix(uBottom, uTop, skyGradientWeight(d.y));
   float sunCos = max(dot(d, sunN), 0.0);
   float g = pow(sunCos, 9.0) * uGlowAmt;
   col += uGlow * g;
@@ -130,43 +109,40 @@ void main() {
     float midArch = exp(-pow(max(elev - 0.16, 0.0) * 3.8, 2.0));
     float highClear = smoothstep(0.18, 0.58, elev);
 
-    // Directional Rayleigh + Mie atmospheric twilight gradient (no chalky opaque horizon slab)
-    vec3 coreGold = mix(vec3(1.0, 0.84, 0.58), vec3(1.0, 0.64, 0.30), uTwilightDusk);
-    vec3 warmHorizon = mix(vec3(0.96, 0.74, 0.58), vec3(0.92, 0.50, 0.36), uTwilightDusk);
-    vec3 venusBand = mix(vec3(0.56, 0.58, 0.74), vec3(0.42, 0.38, 0.56), uTwilightDusk);
-    vec3 deepZenith = mix(vec3(0.28, 0.45, 0.72), vec3(0.14, 0.22, 0.42), uTwilightDusk);
+    // Directional Rayleigh + Mie atmospheric twilight gradient (soft ink-wash chroma calibrated for NeutralToneMapping)
+    vec3 coreGold = mix(vec3(1.02, 0.82, 0.54), vec3(1.04, 0.62, 0.28), uTwilightDusk);
+    vec3 warmHorizon = mix(vec3(0.96, 0.72, 0.54), vec3(0.92, 0.48, 0.34), uTwilightDusk);
+    vec3 venusBand = mix(vec3(0.54, 0.56, 0.72), vec3(0.40, 0.36, 0.54), uTwilightDusk);
+    vec3 deepZenith = mix(vec3(0.26, 0.44, 0.70), vec3(0.14, 0.22, 0.42), uTwilightDusk);
 
-    col = mix(col, deepZenith, uTwilightAmount * highClear * 0.42);
-    col = mix(col, venusBand, uTwilightAmount * midArch * (1.0 - forwardFacing * 0.76) * 0.36);
-    col = mix(col, warmHorizon, uTwilightAmount * twilightBand * (0.12 + 0.46 * forwardFacing));
-    col = mix(col, coreGold, uTwilightAmount * twilightBand * tightFacing * 0.52);
+    col = mix(col, deepZenith, uTwilightAmount * highClear * 0.40);
+    col = mix(col, venusBand, uTwilightAmount * midArch * (1.0 - forwardFacing * 0.76) * 0.34);
+    col = mix(col, warmHorizon, uTwilightAmount * twilightBand * (0.12 + 0.44 * forwardFacing));
+    col = mix(col, coreGold, uTwilightAmount * twilightBand * tightFacing * 0.48);
 
     // Broad atmospheric Mie aureole melting naturally into the horizon & mountains
     float wideScatter = pow(sunCos, 4.5) * (1.0 - smoothstep(0.08, 0.52, elev));
     float innerAureole = pow(sunCos, 18.0) * (1.0 - smoothstep(0.16, 0.48, elev));
-    col += coreGold * (wideScatter * 0.18 + innerAureole * 0.24) * uTwilightAmount;
+    col += coreGold * (wideScatter * 0.16 + innerAureole * 0.20) * uTwilightAmount;
 
     float horizonVeil = exp(-pow(elev * 10.5, 2.0));
-    vec3 sunVeilCol = mix(vec3(0.94, 0.78, 0.66), vec3(0.88, 0.60, 0.48), uTwilightDusk);
-    vec3 backVeilCol = mix(vec3(0.76, 0.68, 0.72), vec3(0.60, 0.50, 0.58), uTwilightDusk);
+    vec3 sunVeilCol = mix(vec3(0.94, 0.76, 0.62), vec3(0.88, 0.58, 0.44), uTwilightDusk);
+    vec3 backVeilCol = mix(vec3(0.76, 0.66, 0.70), vec3(0.60, 0.48, 0.56), uTwilightDusk);
     vec3 veilCol = mix(backVeilCol, sunVeilCol, twilightFacing);
     col = mix(col, veilCol, uTwilightAmount * horizonVeil * (0.16 + 0.18 * forwardFacing));
   }
 
   // 云是一层水平顶棚：视线越贴地平线，看到的云越远、越淡；双阶域扭曲 + 云头受光鼓起 + 云底氤氲留白
-  float vis = uCloudOpacity * smoothstep(0.02, mix(0.28, 0.13, uCloudLow), d.y);
+  float vis = skyCloudVisibility(d.y, uCloudLow, uCloudOpacity);
   vec2 cp = vec2(0.0);
   float body = 0.0;
   if (vis > 0.001 || uTwilightAmount > 0.0) {
-    float ceilScale = 1.0 / (max(d.y, 0.06) + 0.14);
-    vec2 uv = d.xz * ceilScale + vec2(uCloudTime * 0.36, uCloudTime * 0.15);
-    vec2 warpLo = vec2(cnoise(uv * 0.16 + 3.1), cnoise(uv * 0.16 + 8.7)) - 0.5;
-    uv += warpLo * 2.15;
-    cp = uv * 0.46;
-    float thr = mix(0.68, 0.28, clamp(uCloudCover, 0.0, 1.0));
+    vec2 warpLo;
+    cp = skyCloudDeck(d, uCloudTime, warpLo);
+    float thr = skyCloudThreshold(uCloudCover);
     float soft = max(0.065, uCloudSoft * 1.25);
     vec2 sunStep = normalize(uGlowDir.xz + vec2(0.0001)) * 0.26;
-    float macro = cfbm3(cp * 0.62 + vec2(1.4, -0.8));
+    float macro = skyCloudMacro(cp);
     float puff = cfbm3(cp * 1.28 + warpLo * 0.9);
     float n = macro * 0.58 + puff * 0.42;
     float dens = vis > 0.001 ? smoothstep(thr - soft * 1.15, thr + soft * 0.95, n) : 0.0;
@@ -188,8 +164,8 @@ void main() {
       if (uTwilightAmount > 0.0) {
         float sunSide = pow(max(twilightFacing, 0.0), 1.4);
         float underRim = (1.0 - body * 0.65) * (0.28 + 0.72 * sunSide);
-        vec3 rimTint = mix(vec3(1.0, 0.82, 0.64), vec3(1.0, 0.64, 0.36), uTwilightDusk);
-        vec3 shadowTop = mix(vec3(0.46, 0.52, 0.68), vec3(0.28, 0.32, 0.48), uTwilightDusk);
+        vec3 rimTint = mix(vec3(1.00, 0.80, 0.60), vec3(1.02, 0.60, 0.34), uTwilightDusk);
+        vec3 shadowTop = mix(vec3(0.46, 0.52, 0.68), vec3(0.30, 0.34, 0.50), uTwilightDusk);
         cc = mix(cc, shadowTop, uTwilightAmount * 0.42 * (0.35 + 0.65 * (1.0 - sunSide)));
         cc = mix(cc, rimTint, uTwilightAmount * underRim * 0.70);
       }
@@ -225,8 +201,8 @@ void main() {
       float wispMain = cfbm3(spA * 1.45 + vec2(warp * 1.15, -warp * 0.65));
       float twilightCloud = smoothstep(0.46, 0.74, wispMain);
       float warmEdge = smoothstep(0.44, 0.72, wispMain) * (0.20 + 0.80 * twilightFacing);
-      vec3 slateCloud = mix(vec3(0.54, 0.56, 0.72), vec3(0.32, 0.34, 0.50), uTwilightDusk);
-      vec3 fireCloud = mix(vec3(1.0, 0.80, 0.62), vec3(1.0, 0.60, 0.34), uTwilightDusk);
+      vec3 slateCloud = mix(vec3(0.52, 0.54, 0.70), vec3(0.32, 0.34, 0.50), uTwilightDusk);
+      vec3 fireCloud = mix(vec3(1.00, 0.78, 0.58), vec3(1.02, 0.58, 0.32), uTwilightDusk);
       vec3 litCloud = mix(slateCloud, fireCloud, warmEdge * 0.88);
       litCloud += vec3(0.16, 0.09, 0.03) * body * twilightFacing;
       float wispAlpha = twilightCloud * cloudElevation * uTwilightAmount * (0.22 + 0.34 * twilightFacing);
@@ -253,6 +229,7 @@ void main() {
   col *= 1.0 + (paperFiber - 0.5) * ${PAPER_FIBER.toFixed(4)} + (paperMottle - 0.5) * ${PAPER_MOTTLE.toFixed(4)};
 
   gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `;
@@ -383,6 +360,47 @@ function slerpDirection(out, a, b, alpha) {
   return out;
 }
 
+// A monotone cubic per angle keeps the authored headings, with no stops or
+// overshoot at the preset knots. The clock drives this independently of the
+// four palette transitions. All curve storage is built once, not per frame.
+function createSolarSampler(times) {
+  const { sunriseHour, noonHour, sunsetHour, phaseHours: { dawn, day, dusk } } = solarOrbit;
+  const east = times.dawn?.sunDir, morning = times.day?.sunDir, west = times.dusk?.sunDir;
+  if (!east || !morning || !west) return null;
+  const yaw = v => Math.atan2(v[0], v[2]);
+  const pitch = v => Math.atan2(v[1], Math.hypot(v[0], v[2]));
+  const unwrap = (from, to) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from));
+  const a = yaw(east), b = unwrap(a, yaw(morning)), c = unwrap(b, yaw(west));
+  const am = (b - a) / (day - dawn), pm = (c - b) / (dusk - day);
+  const hours = [sunriseHour, dawn, day, noonHour, dusk, sunsetHour];
+  const azimuths = [a - am * (dawn - sunriseHour), a, b, b + pm * (noonHour - day), c, c + pm * (sunsetHour - dusk)];
+  const elevations = [0, pitch(east), pitch(morning), solarOrbit.noonElevationDegrees * Math.PI / 180, pitch(west), 0];
+  function tangents(values) {
+    const delta = hours.slice(1).map((hour, i) => (values[i + 1] - values[i]) / (hour - hours[i]));
+    return hours.map((_, i) => {
+      if (i === 0) return delta[0];
+      if (i === delta.length) return delta[i - 1];
+      const left = delta[i - 1], right = delta[i];
+      return left * right > 0 ? 2 * left * right / (left + right) : 0;
+    });
+  }
+  const azTangent = tangents(azimuths), elTangent = tangents(elevations);
+  function interpolate(values, slopes, i, span, t) {
+    const low = values[i], change = values[i + 1] - low;
+    const m0 = span * slopes[i], m1 = span * slopes[i + 1];
+    return low + t * (m0 + t * (3 * change - 2 * m0 - m1 + t * (m0 + m1 - 2 * change)));
+  }
+  return (out, hour) => {
+    let i = 0;
+    while (i < hours.length - 2 && hour > hours[i + 1]) i++;
+    const span = hours[i + 1] - hours[i], t = (hour - hours[i]) / span;
+    const az = interpolate(azimuths, azTangent, i, span, t);
+    const el = interpolate(elevations, elTangent, i, span, t);
+    const horizontal = Math.cos(el);
+    out.set(Math.sin(az) * horizontal, Math.sin(el), Math.cos(az) * horizontal);
+  };
+}
+
 function blankState() {
   const s = {
     dir: new THREE.Vector3(0.44, 0.72, 0.39)
@@ -440,7 +458,13 @@ export function createSky(cfg, scene, renderer, camera, opts) {
   let timeDuration = TIME_TRANSITION_SEC;
   const wscalar = { rain: 0, snow: 0, mist: 0, wind: 0 };
   // Stable public payload: no per-frame vectors, colours, or object allocations.
-  const twilight = { amount: 0, dawn: 0, dusk: 0, direction: cur.dir, color: cur.sun, clock: 0 };
+  const sunDirection = new THREE.Vector3();
+  const lightDirection = new THREE.Vector3();
+  const moonDirection = new THREE.Vector3(...(times.night?.sunDir || [0, 1, 0])).normalize();
+  const sampleSolar = createSolarSampler(times);
+  const orbitDirection = new THREE.Vector3(), solarFrom = new THREE.Vector3();
+  let solarHour = NaN, sampledHour = NaN, solarProgress = 1, solarSeek = false;
+  const twilight = { amount: 0, dawn: 0, dusk: 0, direction: sunDirection, color: cur.sun, clock: 0 };
 
   const white = new THREE.Color('#FFFFFF');
   const rainColor = new THREE.Color();
@@ -634,10 +658,17 @@ export function createSky(cfg, scene, renderer, camera, opts) {
     get dawn() { return cur.dawn; },
     get dusk() { return cur.dusk; },
     get night() { return cur.legacyNight; },
+    get mist() { return wscalar.mist; },
     get desaturation() { return desaturation.value; },
     get unlitScale() { return cur.unlit; },
-    skyTop: cur.skyTop, skyBottom: cur.skyBottom, fogColor: cur.fog,
-    sunDir: cur.dir
+    get cloudClock() { return cloudClock; },
+    get cloudCover() { return domeMat.uniforms.uCloudCover.value; },
+    get cloudOpacity() { return domeMat.uniforms.uCloudOpacity.value; },
+    get cloudSoft() { return domeMat.uniforms.uCloudSoft.value; },
+    get cloudLow() { return domeMat.uniforms.uCloudLow.value; },
+    skyTop: cur.skyTop, skyBottom: cur.skyBottom, fogColor: cur.fog, cloudColor: cur.cloud,
+    sunDir: sunDirection,
+    get phenWeight() { return phenWeight; }
   });
   const nightStarOpacity = times.night ? times.night.starOpacity : 0.9;
   const unlitLight = new THREE.Color();
@@ -888,6 +919,14 @@ export function createSky(cfg, scene, renderer, camera, opts) {
       if (Number.isFinite(phenCfg.fogFarMul)) pFogFarMul += (phenCfg.fogFarMul - 1) * pw;
       if (phenCfg.sunMix) tgt.sun.lerp(_phenTmp.set(phenCfg.sunTint), phenCfg.sunMix * groundWeight * pw);
       if (phenCfg.hemiGroundMix) tgt.hemiGround.lerp(_phenTmp.set(phenCfg.hemiGroundTint), phenCfg.hemiGroundMix * groundWeight * pw);
+      if (phenCfg.hemiSkyMix) tgt.hemiSky.lerp(_phenTmp.set(phenCfg.hemiSkyTint), phenCfg.hemiSkyMix * groundWeight * pw);
+      // 冬雪暮夜：雪地反照率近白，暖色天光/日光一乘就发脏粉棕；按暮/夜权重把天光、日光与雾色拉向淡紫
+      const twDusk = Math.max(tgt.dusk, tgt.dawn);
+      const twNight = tgt.legacyNight;
+      if (phenCfg.twilightHemiSkyMix) tgt.hemiSky.lerp(_phenTmp.set(phenCfg.twilightHemiSkyTint), phenCfg.twilightHemiSkyMix * twDusk * pw);
+      if (phenCfg.nightHemiSkyMix) tgt.hemiSky.lerp(_phenTmp.set(phenCfg.nightHemiSkyTint), phenCfg.nightHemiSkyMix * twNight * pw);
+      if (phenCfg.twilightSunMix) tgt.sun.lerp(_phenTmp.set(phenCfg.twilightSunTint), phenCfg.twilightSunMix * twDusk * pw);
+      if (phenCfg.twilightFogMix) tgt.fog.lerp(_phenTmp.set(phenCfg.twilightFogTint), phenCfg.twilightFogMix * twDusk * pw);
       if (Number.isFinite(phenCfg.cloudCoverDelta)) {
         pCloudDelta += phenCfg.cloudCoverDelta * dayWeight * pw;
       }
@@ -942,7 +981,6 @@ export function createSky(cfg, scene, renderer, camera, opts) {
     domeMat.uniforms.uTop.value.copy(cur.skyTop);
     domeMat.uniforms.uBottom.value.copy(cur.skyBottom);
     domeMat.uniforms.uGlow.value.copy(cur.glow);
-    domeMat.uniforms.uGlowDir.value.copy(cur.dir);
     domeMat.uniforms.uGlowAmt.value = cur.glowI;
     domeMat.uniforms.uCloudColor.value.copy(cur.cloud);
     domeMat.uniforms.uCloudCover.value = cur.cloudCover;
@@ -959,24 +997,17 @@ export function createSky(cfg, scene, renderer, camera, opts) {
     scene.fog.near = cur.fogNear;
     scene.fog.far = cur.fogFar;
 
-    if (lights.sun) {
-      lights.sun.color.copy(cur.sun);
-      lights.sun.intensity = cur.sunI;
-      lights.sun.position.copy(cur.dir).multiplyScalar(120);
-    }
-    if (lights.hemi) {
-      lights.hemi.color.copy(cur.hemiSky);
-      lights.hemi.groundColor.copy(cur.hemiGround);
-      lights.hemi.intensity = cur.hemiI;
-    }
+    // Only the existing lamps get the warm/cool wash & key-to-fill contrast sculpting.
+    // Sprites and water keep cur.sun.
+    if (lights.sun) lights.sun.intensity = cur.sunI;
+    if (lights.hemi) lights.hemi.intensity = cur.hemiI;
+    applyInkLightColors(lights, cur, phenWeight);
     if (lights.fill) {
       lights.fill.color.copy(cur.fill);
       lights.fill.intensity = cur.fillI;
-      lights.fill.position.set(-cur.dir.x * 80, 42, -cur.dir.z * 80);
     }
 
     const twilightPhase = Math.min(1, cur.dawn + cur.dusk);
-    sunMat.opacity = cur.sunOp * (1 - twilightPhase + twilightPhase * cur.twilightGate);
     // The original day texture is untouched. Match visual core radius across the
     // day->twilight handoff (0.16 vs 0.085) so the disc never pops in size.
     const useTwilightSun = twilightPhase > 0.45;
@@ -989,7 +1020,6 @@ export function createSky(cfg, scene, renderer, camera, opts) {
     moonMat.opacity = cur.moonOp;
     sunMat.color.copy(cur.sun);
     moonMat.color.copy(cur.sun);
-    sunSprite.visible = cur.sunOp > 0.01;
     moonSprite.visible = cur.moonOp > 0.01;
 
     starMat.uniforms.uOpacity.value = cur.starOp;
@@ -1000,11 +1030,52 @@ export function createSky(cfg, scene, renderer, camera, opts) {
     applyMaterials();
   }
 
+  function setSolarHour(hour, transition) {
+    if (!sampleSolar || !Number.isFinite(hour)) return;
+    solarHour = hour;
+    // A discontinuous T jump can ease just as before; the normal hour feed
+    // does not restart it. Exact seeks (capture/restore) cancel that blend.
+    if (transition === undefined) return;
+    solarProgress = transition && Number.isFinite(sampledHour) ? 0 : 1;
+    solarSeek = solarProgress === 1;
+    if (solarProgress === 0) {
+      if (cur.legacyNight > 0.99) {
+        sampleSolar(solarFrom, hour < solarOrbit.noonHour ? solarOrbit.sunriseHour : solarOrbit.sunsetHour);
+      } else solarFrom.copy(sunDirection);
+    }
+  }
+
+  function applyCelestialDirection(dt, stateChanged) {
+    let directionChanged = false;
+    if (dt > 0 && Number.isFinite(solarHour)) {
+      const hour = Math.max(solarOrbit.sunriseHour, Math.min(solarOrbit.sunsetHour, solarHour));
+      if (hour !== sampledHour || solarProgress < 1 || solarSeek) {
+        if (hour !== sampledHour) sampleSolar(orbitDirection, hour);
+        sampledHour = hour;
+        solarSeek = false;
+        solarProgress = Math.min(1, solarProgress + dt / TIME_TRANSITION_SEC);
+        slerpDirection(sunDirection, solarFrom, orbitDirection, easeInOut(solarProgress));
+        directionChanged = true;
+      }
+    }
+    if (!stateChanged && !directionChanged) return;
+    const clockDriven = Number.isFinite(sampledHour);
+    if (clockDriven) slerpDirection(lightDirection, sunDirection, moonDirection, cur.legacyNight);
+    else { sunDirection.copy(cur.dir); lightDirection.copy(cur.dir); }
+    domeMat.uniforms.uGlowDir.value.copy(lightDirection);
+    if (lights.sun) lights.sun.position.copy(lightDirection).multiplyScalar(120);
+    if (lights.fill) lights.fill.position.set(-lightDirection.x * 80, 42, -lightDirection.z * 80);
+    const twilightPhase = Math.min(1, cur.dawn + cur.dusk);
+    const aboveHorizon = clockDriven ? easeInOut(sunDirection.y / 0.085) : 1;
+    sunMat.opacity = cur.sunOp * (1 - twilightPhase + twilightPhase * cur.twilightGate) * aboveHorizon;
+    sunSprite.visible = cur.sunOp > 0.01 && aboveHorizon > 0.001;
+  }
+
   function place(cam) {
     dome.position.set(cam.position.x, 0, cam.position.z);
     stars.position.set(cam.position.x, 0, cam.position.z);
     stars.rotation.y = clock * 0.004;
-    sunSprite.position.copy(cam.position).addScaledVector(cur.dir, cfg.sun.distance);
+    sunSprite.position.copy(cam.position).addScaledVector(sunDirection, cfg.sun.distance);
     moonSprite.position.copy(cam.position).addScaledVector(cur.dir, cfg.moon.distance);
   }
 
@@ -1172,6 +1243,7 @@ export function createSky(cfg, scene, renderer, camera, opts) {
     cycleTime: cycleTime,
     cycleWeather: cycleWeather,
     setAuto: function (on) { autoOn = !!on; },
+    setSolarHour,
     syncCamera: place,
     // Explicit late roots only; never traverse the scene in update().
     registerMaterials: registerMaterials,
@@ -1278,6 +1350,7 @@ export function createSky(cfg, scene, renderer, camera, opts) {
         domeMat.uniforms.uCloudTime.value = cloudClock;
         domeMat.uniforms.uNoonCloud.value.x = noonCloudAmt;
       }
+      applyCelestialDirection(advancing ? dt : 0, stateChanged);
       place(cam);
       starMat.uniforms.uTime.value = clock;
 
@@ -1344,6 +1417,7 @@ export function createSky(cfg, scene, renderer, camera, opts) {
   copyState(cur, tgt);
   registerMaterials(scene);
   apply();
+  applyCelestialDirection(0, true);
   place(camera);
   updateHud();
 

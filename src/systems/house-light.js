@@ -43,8 +43,8 @@ export function createHouseLight(houses) {
     update(dt, time) {
       const target = time === 'night' ? 1 : time === 'dusk' ? 0.58 : 0;
       amount += (target - amount) * (1 - Math.exp(-dt * 0.8));
-      material.emissiveIntensity = amount * 1.6;
-      material.opacity = amount * 0.36;
+      material.emissiveIntensity = amount * 2.25;
+      material.opacity = amount * 0.44;
       mesh.visible = amount > 0.015;
     },
     get intensity() { return amount; }

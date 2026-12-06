@@ -18,9 +18,22 @@
   "duskStrength": 0.74,
   "nightStrength": 0.16,
   "rainAttenuation": 0.4,
-  "treeOpacity": 0.3,
-  "houseOpacity": 0.25,
-  "actorOpacity": 0.33,
+  "projected": {
+    "enabled": true,
+    "color": "#223244",
+    "maxInstances": 28,
+    "maxCells": 8,
+    "distance": 49,
+    "maxReach": 13,
+    "treeOpacity": 0.34,
+    "roofOpacity": 0.35,
+    "groundOffset": 0.043,
+    "groundFade": 22,
+    "groundCutoff": 38
+  },
+  "treeOpacity": 0.34,
+  "houseOpacity": 0.29,
+  "actorOpacity": 0.35,
   "treeRadius": [
     1.02,
     0.94

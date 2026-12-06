@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import phenologySeasons from '../data/phenology-seasons.json' with { type: 'json' };
 import { buildSeasonalLotusGeometry, buildSeasonalVignettes } from './phenology-vignettes.js';
 import { buildSeasonalRoadDressing, applySeasonalRoadVertexColors } from '../world/seasonal-roads.js';
+import { refreshGroundPatchColors } from '../world/scatter.js';
+import { blendPropsGroundColor } from '../world/props.js';
+import { sampleGridArray } from '../world/terrain.js';
 import { isModalBusy, isControlTarget } from './modal-state.js';
 
 const TAU = Math.PI * 2;
@@ -318,11 +321,28 @@ export function createPhenologySystem(options = {}) {
     qianmoPaths,
     exterior,
     valleyBorderlands,
-    outerWilds
+    outerWilds,
+    leisureGrove
   });
   for (const s of ['spring', 'summer', 'autumn', 'winter']) {
     if (roadDressing.interiorMeshes[s]) interiorGroup.add(roadDressing.interiorMeshes[s]);
     if (roadDressing.exteriorMeshes[s]) exteriorGroup.add(roadDressing.exteriorMeshes[s]);
+  }
+  // 道路装饰层羽化快照：雪堆 / 霜斑 / 秋脊带逐顶点 feather 权重，换季时边缘按权重取地形当前色
+  const dressingSnaps = [];
+  for (const s of ['spring', 'summer', 'autumn', 'winter']) {
+    for (const m of [roadDressing.interiorMeshes[s], roadDressing.exteriorMeshes[s]]) {
+      const fea = m?.geometry?.attributes?.feather?.array;
+      if (!fea) continue;
+      dressingSnaps.push({
+        season: s,
+        geo: m.geometry,
+        fea,
+        road: m.geometry.attributes.featherRoad?.array ?? null,
+        pos: m.geometry.attributes.position.array,
+        core: Float32Array.from(m.geometry.attributes.color.array)
+      });
+    }
   }
 
   // 2. 昼夜与雨雾流动远谷轻岚
@@ -449,12 +469,19 @@ export function createPhenologySystem(options = {}) {
       const base = new Float32Array(arr);
       const blossomMask = new Uint8Array(arr.length / 3);
       const budMask = new Uint8Array(arr.length / 3);
-      for (let i = 0, v = 0; i < arr.length; i += 3, v++) {
-        const r = base[i], gr = base[i + 1], b = base[i + 2];
-        if (r > 0.30 && b > 0.14 && (r - gr) > 0.04 && r > b * 1.05) {
-          blossomMask[v] = 1;
-        } else if (gr > r + 0.05 && gr > b + 0.05) {
-          budMask[v] = 1;
+      const bands = g.userData.peachColorBands;
+      if (bands) {
+        blossomMask.fill(1, bands.blossomStart, bands.budStart);
+        budMask.fill(1, bands.budStart);
+      } else {
+        // Compatibility for older peach geometries without generated roles.
+        for (let i = 0, v = 0; i < arr.length; i += 3, v++) {
+          const r = base[i], gr = base[i + 1], b = base[i + 2];
+          if (r > 0.30 && b > 0.14 && (r - gr) > 0.04 && r > b * 1.05) {
+            blossomMask[v] = 1;
+          } else if (gr > r + 0.05 && gr > b + 0.05) {
+            budMask[v] = 1;
+          }
         }
       }
       floraSnaps.push({ geo: g, base, blossomMask, budMask });
@@ -595,7 +622,11 @@ export function createPhenologySystem(options = {}) {
 
     // 7. Props, hinterland, leisureGrove, botanicals, pondLife, inkAtmosphere
     const vp = snapshotGeo(props?.group?.getObjectByName?.('village-props'));
-    if (vp) { propsSnap.geo = vp.geo; propsSnap.colors = vp.colors; }
+    if (vp) {
+      propsSnap.geo = vp.geo;
+      // 建模时已经晕好春色，保留一份逐字节回春的快照。
+      propsSnap.colors = vp.colors;
+    }
 
     hinterland?.group?.traverse?.(obj => {
       if (!obj.isMesh || !obj.name) return;
@@ -675,15 +706,110 @@ export function createPhenologySystem(options = {}) {
   const _c3 = new THREE.Color();
   const _c4 = new THREE.Color();
 
-  const SNOW_GROUND = new THREE.Color('#E9E7DF');
+  const SNOW_GROUND = new THREE.Color('#E6EBEF');
   const SNOW_ROOF = new THREE.Color('#E6E4DC');
   const SNOW_PETAL = new THREE.Color('#F2F1EA');
   const SNOW_GRASS = new THREE.Color('#E6E5DD');
+  // 地贴冬候中心晕染色：薄雪压出的冷调阴影（边缘仍取地形当前色）
+  const SNOW_SHADE = new THREE.Color('#C8D3E0');
 
   // Precomputed palette colors (linear RGB)
   const PAL_SUMMER_GRASS = [new THREE.Color('#3A783F'), new THREE.Color('#478A4A'), new THREE.Color('#569A55')];
   const PAL_AUTUMN_GRASS = [new THREE.Color('#C8A34E'), new THREE.Color('#D6B55E'), new THREE.Color('#A68E48'), new THREE.Color('#BA8642')];
   const PAL_AUTUMN_HILL = [new THREE.Color('#A86E3E'), new THREE.Color('#8C5332')];
+
+  // 地贴重着色：边缘读地形网格「当前」顶点色（随物候换季），中心才向当季色调晕染
+  const _patchTmp = new Float32Array(3);
+  const patchTerrainLike = {
+    field,
+    meshColorAt: (x, z, out) => {
+      const arr = groundSnap.geo?.attributes?.color?.array;
+      if (arr && sampleGridArray(arr, field, x, z, _patchTmp)) return out.setRGB(_patchTmp[0], _patchTmp[1], _patchTmp[2]);
+      if (typeof field?.colorAt === 'function') return field.colorAt(x, z);
+      return out.setRGB(0.5, 0.5, 0.5);
+    }
+  };
+  const patchPalette = { summer: PAL_SUMMER_GRASS, autumn: PAL_AUTUMN_GRASS, snowShade: SNOW_SHADE };
+
+  // 道路装饰层羽化：先还原建模色，再把当季雪堆 / 霜斑 / 秋脊的边缘按 feather 权重晕进所处地表的当前色。
+  // 落在路面上的顶点取「最近道路表面顶点」的当前色（否则会把路心的脊晕成路外草色），其余取地形当前色。
+  const _dressCol = new THREE.Color();
+  let dressingRoadMap = null;
+  function buildDressingRoadMap() {
+    const snaps = [villageRoadSnap, villageSpurSnap, qianmoGroundSnap, hinterlandRoadSnap, exteriorRoadSnap]
+      .filter((s) => s.geo?.attributes?.position?.array && s.geo?.attributes?.color?.array);
+    if (!snaps.length) return null;
+    const cell = 1.5;
+    const keyOf = (cx, cz) => (cx + 512) * 1024 + (cz + 512);
+    const grid = new Map();
+    for (let s = 0; s < snaps.length; s++) {
+      const p = snaps[s].geo.attributes.position.array;
+      for (let i = 0, v = 0; i < p.length; i += 3, v++) {
+        const key = keyOf(Math.floor(p[i] / cell), Math.floor(p[i + 2] / cell));
+        let bucket = grid.get(key);
+        if (!bucket) grid.set(key, (bucket = []));
+        bucket.push(s, v);
+      }
+    }
+    const maps = dressingSnaps.map((snap) => {
+      const idx = new Int32Array(snap.fea.length).fill(-1);
+      const src = new Int8Array(snap.fea.length).fill(-1);
+      if (!snap.road) return { idx, src };
+      for (let v = 0; v < snap.fea.length; v++) {
+        if (!(snap.road[v] > 0)) continue;
+        const x = snap.pos[v * 3];
+        const z = snap.pos[v * 3 + 2];
+        const cx = Math.floor(x / cell);
+        const cz = Math.floor(z / cell);
+        let bestD = 1.44;
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dz = -1; dz <= 1; dz++) {
+            const bucket = grid.get(keyOf(cx + dx, cz + dz));
+            if (!bucket) continue;
+            for (let j = 0; j < bucket.length; j += 2) {
+              const p = snaps[bucket[j]].geo.attributes.position.array;
+              const o = bucket[j + 1] * 3;
+              const d = (p[o] - x) * (p[o] - x) + (p[o + 2] - z) * (p[o + 2] - z);
+              if (d < bestD) {
+                bestD = d;
+                idx[v] = bucket[j + 1];
+                src[v] = bucket[j];
+              }
+            }
+          }
+        }
+      }
+      return { idx, src };
+    });
+    return { snaps, maps };
+  }
+  function refreshDressingFeathers(seasonId) {
+    if (!dressingRoadMap) dressingRoadMap = buildDressingRoadMap();
+    for (let s = 0; s < dressingSnaps.length; s++) {
+      const snap = dressingSnaps[s];
+      const dst = snap.geo.attributes.color.array;
+      dst.set(snap.core);
+      if (snap.season === seasonId) {
+        const map = dressingRoadMap ? dressingRoadMap.maps[s] : null;
+        for (let v = 0; v < snap.fea.length; v++) {
+          const w = snap.fea[v];
+          if (w <= 0) continue;
+          if (map && map.idx[v] >= 0) {
+            const roadCol = dressingRoadMap.snaps[map.src[v]].geo.attributes.color.array;
+            const o = map.idx[v] * 3;
+            _dressCol.setRGB(roadCol[o], roadCol[o + 1], roadCol[o + 2]);
+          } else {
+            patchTerrainLike.meshColorAt(snap.pos[v * 3], snap.pos[v * 3 + 2], _dressCol);
+          }
+          const i = v * 3;
+          dst[i] += (_dressCol.r - dst[i]) * w;
+          dst[i + 1] += (_dressCol.g - dst[i + 1]) * w;
+          dst[i + 2] += (_dressCol.b - dst[i + 2]) * w;
+        }
+      }
+      snap.geo.attributes.color.needsUpdate = true;
+    }
+  }
 
   const PAL_SUMMER_LEAF = [new THREE.Color('#285932'), new THREE.Color('#427E43'), new THREE.Color('#68A356')];
   const PAL_SUMMER_PEACH = (phenologySeasons.palettes?.flora?.summerFruit || ['#BED87A', '#DCE094'])
@@ -788,10 +914,10 @@ export function createPhenologySystem(options = {}) {
       roofTilesSnap.geo.attributes.color.array.set(roofTilesSnap.colors);
       roofTilesSnap.geo.attributes.color.needsUpdate = true;
     }
-    if (patchSnap.geo && patchSnap.colors) {
-      patchSnap.geo.attributes.color.array.set(patchSnap.colors);
-      patchSnap.geo.attributes.color.needsUpdate = true;
+    if (patchSnap.geo) {
+      refreshGroundPatchColors(patchSnap.geo, patchTerrainLike, 'spring', patchPalette);
     }
+    refreshDressingFeathers('spring');
     if (patchSnap.stems) {
       patchSnap.stems.visible = true;
       if (patchSnap.stemsColorHex !== null) patchSnap.stems.material.color.setHex(patchSnap.stemsColorHex);
@@ -893,7 +1019,7 @@ export function createPhenologySystem(options = {}) {
     const hAvg = 0.25 * (sampleY(x + 3.2, z) + sampleY(x - 3.2, z) + sampleY(x, z + 3.2) + sampleY(x, z - 3.2));
     const concavity = clamp((hAvg - hCenter) * 0.85, -0.22, 0.26);
     // 覆雪率底数抬高：大雪时节平野应是成片素白，凸脊与草根处仍微露赭色
-    const drift = clamp(0.48 + macro * 0.30 + brush * 0.16 + concavity, 0.38, 0.9);
+    const drift = clamp(0.66 + macro * 0.24 + brush * 0.13 + concavity, 0.56, 0.97);
     return drift * clamp(ny, 0.1, 1);
   }
 
@@ -958,40 +1084,9 @@ export function createPhenologySystem(options = {}) {
       groundSnap.geo.attributes.color.needsUpdate = true;
     }
 
-    // 2) 地贴色斑 (ground-patch)
-    if (patchSnap.geo && patchSnap.colors) {
-      const dst = patchSnap.geo.attributes.color.array;
-      const src = patchSnap.colors;
-      const nor = patchSnap.geo.attributes.normal?.array;
-      const posArr = patchSnap.geo.attributes.position?.array;
-      if (id === 'winter') {
-        const useWorldDrift = Boolean(posArr && posArr.length >= 300);
-        for (let i = 0; i < src.length; i += 3) {
-          const ny = Math.abs(nor ? nor[i + 1] : 1);
-          if (ny <= 0.1) { dst[i] = src[i]; dst[i + 1] = src[i + 1]; dst[i + 2] = src[i + 2]; continue; }
-          const f = useWorldDrift ? snowWashFactor(posArr[i], posArr[i + 2], ny, 0.8) : (0.8 * clamp(ny, 0.1, 1));
-          dst[i] = src[i] + (SNOW_GROUND.r - src[i]) * f;
-          dst[i + 1] = src[i + 1] + (SNOW_GROUND.g - src[i + 1]) * f;
-          dst[i + 2] = src[i + 2] + (SNOW_GROUND.b - src[i + 2]) * f;
-        }
-      } else {
-        const isSum = id === 'summer';
-        for (let i = 0; i < src.length; i += 3) {
-          const sr = src[i], sg = src[i + 1], sb = src[i + 2];
-          const gDom = clamp((sg - sr - 0.015) * 9.0, 0, 1);
-          if (gDom <= 0.001) { dst[i] = sr; dst[i + 1] = sg; dst[i + 2] = sb; continue; }
-          const px = posArr ? posArr[i] : 0;
-          const pz = posArr ? posArr[i + 2] : 0;
-          const w1 = 0.5 + 0.5 * Math.sin(px * 0.06 + pz * 0.05);
-          const lum = 0.2126 * sr + 0.7152 * sg + 0.0722 * sb;
-          const detail = clamp(lum / 0.34, 0.72, 1.32);
-          _c1.copy(isSum ? PAL_SUMMER_GRASS[0] : PAL_AUTUMN_GRASS[0]).lerp(isSum ? PAL_SUMMER_GRASS[2] : PAL_AUTUMN_GRASS[3], w1);
-          dst[i] = lerp(sr, clamp(_c1.r * detail, 0, 1), gDom * 0.90);
-          dst[i + 1] = lerp(sg, clamp(_c1.g * detail, 0, 1), gDom * 0.90);
-          dst[i + 2] = lerp(sb, clamp(_c1.b * detail, 0, 1), gDom * 0.90);
-        }
-      }
-      patchSnap.geo.attributes.color.needsUpdate = true;
+    // 2) 地贴色斑 (ground-patch)：边缘恒取地形网格当前色，中心才向当季色调晕染
+    if (patchSnap.geo) {
+      refreshGroundPatchColors(patchSnap.geo, patchTerrainLike, id, patchPalette);
     }
 
     // 3) 主村道、门前巷道、阡陌田道、后山小径与外溪步径四季分色（春基线 / 夏晴土润苔 / 秋赭土落叶辙 / 冬雪肩暗辙）
@@ -1000,6 +1095,9 @@ export function createPhenologySystem(options = {}) {
     applySeasonalRoadVertexColors(qianmoGroundSnap, id, { strongTracks: true });
     applySeasonalRoadVertexColors(hinterlandRoadSnap, id, { strongTracks: false });
     applySeasonalRoadVertexColors(exteriorRoadSnap, id, { strongTracks: false });
+
+    // 3b) 道路装饰层（雪堆 / 霜斑 / 秋脊）边缘羽化进所处地表当前色 —— 必须在主地形与路面重着色之后
+    refreshDressingFeathers(id);
 
     // 路牙压边石四季质感（夏润青苔 / 秋枯赭暖 / 冬覆薄雪）
     if (laneStoneSnap.mesh && laneStoneSnap.colors) {
@@ -1569,8 +1667,14 @@ export function createPhenologySystem(options = {}) {
       const src = propsSnap.colors;
       const posArr = propsSnap.geo.attributes.position?.array;
       const norArr = propsSnap.geo.attributes.normal?.array;
+      const feather = propsSnap.geo.userData.groundFeather;
+      let v = 0;
       for (let i = 0; i < src.length; i += 3) {
-        const sr = src[i], sg = src[i + 1], sb = src[i + 2];
+        // 有羽化权重的色先回到原土色，别把上次已经混过的地色再混进来。
+        const usesAuthored = feather?.offsets[v] === i;
+        const base = usesAuthored ? feather.authored : src;
+        const j = usesAuthored ? v++ * 3 : i;
+        const sr = base[j], sg = base[j + 1], sb = base[j + 2];
         const py = posArr ? posArr[i + 1] : 2;
         const ny = norArr ? norArr[i + 1] : 0.5;
         const isLeaf = (sg - sr > 0.06) && (sg - sb > 0.10);
@@ -1618,6 +1722,7 @@ export function createPhenologySystem(options = {}) {
           }
         }
       }
+      blendPropsGroundColor(propsSnap.geo, patchTerrainLike.meshColorAt);
       propsSnap.geo.attributes.color.needsUpdate = true;
     }
 

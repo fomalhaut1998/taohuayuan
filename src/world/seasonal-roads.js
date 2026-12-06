@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { chaikinSmooth, resamplePolyline } from './road-geometry.js';
-import { sampleGroundSurface } from './ground-surface.js';
+import { sampleGroundSurface, sampleGroundMaterial } from './ground-surface.js';
 
 const TAU = Math.PI * 2;
 
@@ -39,11 +39,15 @@ function createRoadSink() {
   const pos = [];
   const nor = [];
   const col = [];
+  // 逐顶点 feather 权重（0 = 保持建模色，1 = 完全取所处地表的当前色）；物候换季时据此把雪堆/隆脊边缘晕进地面
+  const fea = [];
+  // 逐顶点「落在路面上」标记（1 = 羽化目标取路面当前色，0 = 取地形当前色）
+  const feaRoad = [];
   const cA = new THREE.Color();
   const cB = new THREE.Color();
   const cC = new THREE.Color();
 
-  function tri(a, b, c, hexA, hexB = hexA, hexC = hexA, forceUp = false) {
+  function tri(a, b, c, hexA, hexB = hexA, hexC = hexA, forceUp = false, fa = 0, fb = 0, fc = 0, ra = 0, rb = ra, rc = ra) {
     const abx = b[0] - a[0], aby = b[1] - a[1], abz = b[2] - a[2];
     const acx = c[0] - a[0], acy = c[1] - a[1], acz = c[2] - a[2];
     let nx = aby * acz - abz * acy;
@@ -51,10 +55,10 @@ function createRoadSink() {
     let nz = abx * acy - aby * acx;
     const lenSq = nx * nx + ny * ny + nz * nz;
     if (lenSq < 1e-10 || !Number.isFinite(lenSq)) return;
-    let v1 = b, v2 = c, h1 = hexB, h2 = hexC;
+    let v1 = b, v2 = c, h1 = hexB, h2 = hexC, f1 = fb, f2 = fc, r1 = rb, r2 = rc;
     if (forceUp && ny < 0) {
       nx = -nx; ny = -ny; nz = -nz;
-      v1 = c; v2 = b; h1 = hexC; h2 = hexB;
+      v1 = c; v2 = b; h1 = hexC; h2 = hexB; f1 = fc; f2 = fb; r1 = rc; r2 = rb;
     }
     const inv = 1 / Math.sqrt(lenSq);
     nx *= inv; ny *= inv; nz *= inv;
@@ -64,11 +68,13 @@ function createRoadSink() {
     pos.push(a[0], a[1], a[2], v1[0], v1[1], v1[2], v2[0], v2[1], v2[2]);
     nor.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
     col.push(cA.r, cA.g, cA.b, cB.r, cB.g, cB.b, cC.r, cC.g, cC.b);
+    fea.push(fa, f1, f2);
+    feaRoad.push(ra, r1, r2);
   }
 
-  function quad(a, b, c, d, hexA, hexB = hexA, hexC = hexB, hexD = hexA, forceUp = false) {
-    tri(a, b, c, hexA, hexB, hexC, forceUp);
-    tri(a, c, d, hexA, hexC, hexD, forceUp);
+  function quad(a, b, c, d, hexA, hexB = hexA, hexC = hexB, hexD = hexA, forceUp = false, fa = 0, fb = 0, fc = 0, fd = 0, ra = 0, rb = ra, rc = ra, rd = ra) {
+    tri(a, b, c, hexA, hexB, hexC, forceUp, fa, fb, fc, ra, rb, rc);
+    tri(a, c, d, hexA, hexC, hexD, forceUp, fa, fc, fd, ra, rc, rd);
   }
 
   // 低多边形隆起软丘/雪堆/落英堆/苔垫（四周贴地微埋，顶面柔和起伏）
@@ -155,25 +161,59 @@ function createRoadSink() {
     }
   }
 
-  // 立体连续雪埂 / 夯土车辙隆脊（沿道路方向铺展的三角断面长带）
-  function ridgeStrip(slices, hexLow, hexMid, hexHigh) {
+  // 断续雪堆 / 夯土车辙隆脊：五点圆顶断面（内缘 / 内肩 / 脊 / 外肩 / 外缘）沿路铺展。
+  // 旧版是三点三角断面的贯通长带，近景里读作一根「白色管子」；现在脊线圆钝、宽窄起伏，
+  // 且逐顶点带 feather 权重 —— 物候换季时边缘按权重取地形当前色，雪堆自然融进雪地。
+  function driftStrip(slices, hexIn, hexInSh, hexCrest, hexOutSh, hexOut) {
     if (slices.length < 2) return;
+    const hexes = [hexIn, hexInSh, hexCrest, hexOutSh, hexOut];
     for (let i = 0; i < slices.length - 1; i++) {
       const s0 = slices[i];
       const s1 = slices[i + 1];
-      // 内斜坡 (inner -> crest) 与外斜坡 (crest -> outer)
-      quad(s0.inPt, s0.crest, s1.crest, s1.inPt, hexMid, hexHigh, hexHigh, hexMid, true);
-      quad(s0.crest, s0.outPt, s1.outPt, s1.crest, hexHigh, hexLow, hexLow, hexHigh, true);
+      for (let j = 0; j < 4; j++) {
+        quad(
+          s0.pts[j], s0.pts[j + 1], s1.pts[j + 1], s1.pts[j],
+          hexes[j], hexes[j + 1], hexes[j + 1], hexes[j],
+          true,
+          s0.fea[j], s0.fea[j + 1], s1.fea[j + 1], s1.fea[j],
+          s0.road[j], s0.road[j + 1], s1.road[j + 1], s1.road[j]
+        );
+      }
     }
-    // 首尾自然收口压入地面
-    const f = slices[0];
-    const l = slices[slices.length - 1];
-    const fMid = [(f.inPt[0] + f.outPt[0]) * 0.5, Math.min(f.inPt[1], f.outPt[1]) - 0.015, (f.inPt[2] + f.outPt[2]) * 0.5];
-    const lMid = [(l.inPt[0] + l.outPt[0]) * 0.5, Math.min(l.inPt[1], l.outPt[1]) - 0.015, (l.inPt[2] + l.outPt[2]) * 0.5];
-    tri(f.inPt, fMid, f.crest, hexMid, hexLow, hexHigh, true);
-    tri(fMid, f.outPt, f.crest, hexLow, hexLow, hexHigh, true);
-    tri(l.crest, lMid, l.inPt, hexHigh, hexLow, hexMid, true);
-    tri(l.crest, l.outPt, lMid, hexHigh, hexLow, hexLow, true);
+    // 首尾收口：脊线压入地面，权重取相邻剖面点（断续处已随 taper 归 1，收口本身不可见）
+    const cap = (s) => {
+      const mid = [
+        (s.pts[0][0] + s.pts[4][0]) * 0.5,
+        Math.min(s.pts[0][1], s.pts[4][1]) - 0.012,
+        (s.pts[0][2] + s.pts[4][2]) * 0.5
+      ];
+      for (let j = 0; j < 4; j++) {
+        const fw = Math.max(s.fea[j], s.fea[j + 1]);
+        const rw = Math.max(s.road[j], s.road[j + 1]);
+        tri(s.pts[j], mid, s.pts[j + 1], hexes[j], hexOut, hexes[j + 1], true, fw, 1, fw, rw, rw, rw);
+      }
+    };
+    cap(slices[0]);
+    cap(slices[slices.length - 1]);
+  }
+
+  // 不规则薄霜斑（替代矩形冰片）：低平扇形，中心微隆、边缘向路面色晕开
+  function frostPatch(cx, cy, cz, rx, rz, yaw, hexCenter, hexRim, rimFeather = 0.72, segs = 7) {
+    const cs = Math.cos(yaw);
+    const sn = Math.sin(yaw);
+    const center = [cx, cy + 0.007, cz];
+    const rim = [];
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * TAU + cx * 0.37 + cz * 0.21;
+      const w = 0.72 + 0.46 * hash2(cx * 3.1 + i * 1.7, cz * 2.3 - i * 0.9);
+      const lx = Math.cos(a) * rx * w;
+      const lz = Math.sin(a) * rz * w;
+      rim.push([cx + lx * cs - lz * sn, cy + 0.0015, cz + lx * sn + lz * cs]);
+    }
+    for (let i = 0; i < segs; i++) {
+      const n = (i + 1) % segs;
+      tri(center, rim[n], rim[i], hexCenter, hexRim, hexRim, true, 0, rimFeather, rimFeather, 1);
+    }
   }
 
   // 散落稻草秸秆 / 冬日寒枝
@@ -197,6 +237,10 @@ function createRoadSink() {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    if (fea.length === pos.length / 3 && fea.some((v) => v > 0)) {
+      geo.setAttribute('feather', new THREE.Float32BufferAttribute(fea, 1));
+      geo.setAttribute('featherRoad', new THREE.Float32BufferAttribute(feaRoad, 1));
+    }
     geo.computeBoundingBox();
     geo.computeBoundingSphere();
     const mat = new THREE.MeshLambertMaterial({
@@ -224,7 +268,8 @@ function createRoadSink() {
     curledLeaf,
     archBlade,
     floret,
-    ridgeStrip,
+    driftStrip,
+    frostPatch,
     strawTwig,
     finish,
     get triCount() { return pos.length / 9; }
@@ -377,7 +422,7 @@ function collectRoadSpecs({ world, village, hinterland, qianmoPaths, exterior, v
   return { interior, exterior: ext };
 }
 
-function makeRoadGuard({ world, field, village, cliff }) {
+function makeRoadGuard({ world, field, village, cliff, leisureGrove }) {
   const waterLevel = Number(world?.terrain?.waterLevel ?? -1.0);
   const pond = world?.terrain?.pond || null;
   const houses = village?.houseInfo || [];
@@ -386,6 +431,8 @@ function makeRoadGuard({ world, field, village, cliff }) {
   const slitUz = slit ? Math.sin(slit.angle || 0) : 0;
   const slitTx = -slitUz;
   const slitTz = slitUx;
+  const bridge = leisureGrove?.layout?.bridge || null;
+  const brookPts = leisureGrove?.layout?.brook?.points || null;
 
   function surfaceY(x, z) {
     const y = sampleGroundSurface(field, x, z);
@@ -395,6 +442,34 @@ function makeRoadGuard({ world, field, village, cliff }) {
   function isDrySafe(x, z, keepHouseMargin = 0.55) {
     const y = surfaceY(x, z);
     if (!Number.isFinite(y) || y < waterLevel + 0.16) return false;
+    if (sampleGroundMaterial(field, x, z) === 'wood') return false;
+    if (bridge && Number.isFinite(bridge.x) && Number.isFinite(bridge.z)) {
+      const dx = x - bridge.x;
+      const dz = z - bridge.z;
+      const along = dx * bridge.tx + dz * bridge.tz;
+      const across = dx * bridge.ux + dz * bridge.uz;
+      if (Math.abs(along) < (bridge.length || 3.6) * 0.5 + 0.70 && Math.abs(across) < (bridge.width || 1.14) * 0.5 + 0.65) {
+        return false;
+      }
+    }
+    if (brookPts && brookPts.length >= 2) {
+      for (let k = 0; k < brookPts.length - 1; k++) {
+        const a = brookPts[k];
+        const b = brookPts[k + 1];
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const l2 = dx * dx + dz * dz;
+        let t = l2 > 1e-8 ? ((x - a.x) * dx + (z - a.z) * dz) / l2 : 0;
+        if (t < 0) t = 0;
+        else if (t > 1) t = 1;
+        const px = a.x + dx * t;
+        const pz = a.z + dz * t;
+        const hw = ((a.width || 1.1) + ((b.width || 1.1) - (a.width || 1.1)) * t) * 0.5 + 0.36;
+        const ex = x - px;
+        const ez = z - pz;
+        if (ex * ex + ez * ez <= hw * hw) return false;
+      }
+    }
     if (pond && Number.isFinite(pond.x) && Number.isFinite(pond.z)) {
       const pr = (pond.waterRadius || (pond.radius || 13) * 0.74) + 0.65;
       if (Math.hypot(x - pond.x, z - pond.z) < pr) return false;
@@ -456,13 +531,65 @@ function populateZoneRoads(roadSpecs, guard, rng, sinks) {
     const snowCenter = [];
     const autumnRidge = [];
 
-    const flushWinterSegment = (arr, lowHex, midHex, highHex) => {
-      if (arr.length >= 2) winter.ridgeStrip(arr, lowHex, midHex, highHex);
+    // 断续处收尾：把每段首尾两个切片压低并整体羽化，避免端头像一堵白墙（近景读作一块白板）
+    const taperStripEnds = (arr) => {
+      const n = arr.length;
+      const passes = [[0, n - 1, 0.26], [1, n - 2, 0.62]];
+      for (const [i0, i1, k] of passes) {
+        for (const i of [i0, i1]) {
+          if (i < 0 || i >= n) continue;
+          const s = arr[i];
+          for (let j = 0; j < 5; j++) {
+            s.pts[j][1] = s.base[j] + (s.pts[j][1] - s.base[j]) * k;
+            s.fea[j] = Math.max(s.fea[j], (1 - k) * (j === 0 || j === 4 ? 1 : 0.86));
+          }
+        }
+      }
+    };
+    const flushWinterSegment = (arr) => {
+      if (arr.length >= 2) {
+        taperStripEnds(arr);
+        winter.driftStrip(arr, '#D9E1E5', '#ECF0EF', '#F6F5F0', '#E8EDEE', '#D6DEE2');
+      }
+      arr.length = 0;
+    };
+    const flushCenterSegment = (arr) => {
+      if (arr.length >= 2) {
+        taperStripEnds(arr);
+        winter.driftStrip(arr, '#D8DEE1', '#E9ECEC', '#F3F2ED', '#E9ECEC', '#D8DEE1');
+      }
       arr.length = 0;
     };
     const flushAutumnSegment = (arr) => {
-      if (arr.length >= 2) autumn.ridgeStrip(arr, '#9A784C', '#AF8959', '#C09B6A');
+      if (arr.length >= 2) {
+        taperStripEnds(arr);
+        autumn.driftStrip(arr, '#9A784C', '#AD8858', '#BC9868', '#AD8858', '#9A784C');
+      }
       arr.length = 0;
+    };
+    // 沿道路法线方向展开的五点圆顶剖面切片：lateral 为距路心的带符号距离，lift 为相对地表的抬升；
+    // smooth 为该切片的存在度（断续处趋 0 → 整体贴地并整体取地形色，雪堆自然收尾而不是被切断）
+    const driftSlice = (st, lateral, lift, featherBase, smooth) => {
+      const pts = [];
+      const fea = [];
+      const road = [];
+      const base = [];
+      for (let j = 0; j < 5; j++) {
+        // 肩部横向摆动 + 肩高起伏：避免近景里读成一根光滑的管子
+        const wob = j === 0 || j === 4 ? 0.45 : 1;
+        const lat = lateral[j] + (smoothNoise2(st.x * 1.7 + j * 3.1 + st.z * 0.9, st.z * 1.7 - j * 2.3) - 0.5) * 0.14 * wob;
+        const px = st.x + st.nx * lat;
+        const pz = st.z + st.nz * lat;
+        const ly = (j === 1 || j === 3)
+          ? lift[j] * (0.76 + 0.48 * smoothNoise2(st.x * 2.3 + j * 5.7, st.z * 2.3 - j * 1.9))
+          : lift[j];
+        const sy = surfaceY(px, pz);
+        pts.push([px, sy + ly, pz]);
+        base.push(sy);
+        fea.push(featherBase[j] + (1 - featherBase[j]) * (1 - smooth));
+        road.push(Math.abs(lat) <= hw ? 1 : 0);
+      }
+      return { pts, fea, road, base };
     };
 
     for (let k = 0; k < stations.length; k++) {
@@ -602,14 +729,24 @@ function populateZoneRoads(roadSpecs, guard, rng, sinks) {
       // 3) 秋熟 · 车辙隆脊 + 满路丹枫银杏落叶毯 + 散落稻穗枯草
       // ======================================================================
       if (safeCenter && (isMain || isQianmo) && endFade > 0.25) {
-        const yC = surfaceY(st.x, st.z);
-        const ridgeW = isMain ? 0.34 : 0.20;
-        const ridgeH = (isMain ? 0.036 : 0.022) * endFade * (0.82 + 0.34 * smoothNoise2(st.x * 0.35, st.z * 0.35));
-        autumnRidge.push({
-          inPt: [st.x - st.nx * ridgeW, yC + 0.006, st.z - st.nz * ridgeW],
-          crest: [st.x, yC + 0.008 + ridgeH, st.z],
-          outPt: [st.x + st.nx * ridgeW, yC + 0.006, st.z + st.nz * ridgeW]
-        });
+        const nR = smoothNoise2(st.x * 0.35, st.z * 0.35);
+        const presence = smoothNoise2(st.x * 0.37 + 2.2, st.z * 0.37 - 8.1);
+        const taper = clamp((presence - 0.30) / 0.22, 0, 1);
+        if (taper <= 0.02) {
+          flushAutumnSegment(autumnRidge);
+        } else {
+          // 断续夯土隆脊：旧版是贯通全长的三角脊，近景读作一根棕色管子
+          const smooth = taper * taper * (3 - 2 * taper);
+          const ridgeW = (isMain ? 0.30 : 0.18) + 0.14 * nR;
+          const ridgeH = (isMain ? 0.028 : 0.018) * endFade * smooth * (0.5 + 0.8 * nR);
+          autumnRidge.push(driftSlice(
+            st,
+            [-1, -0.52, 0, 0.52, 1].map((k) => k * ridgeW),
+            [0.004, 0.62 * ridgeH, 0.006 + ridgeH, 0.62 * ridgeH, 0.004],
+            [1, 0.35, 0, 0.35, 1],
+            smooth
+          ));
+        }
       } else {
         flushAutumnSegment(autumnRidge);
       }
@@ -687,24 +824,31 @@ function populateZoneRoads(roadSpecs, guard, rng, sinks) {
       if (safeCenter && endFade > 0.18) {
         // 两侧立体连绵积雪埂（显著改变冬日道路断面轮廓）
         const buildBankPoint = (side, arr) => {
-          const n = smoothNoise2(st.x * 0.22 + side * 6.3, st.z * 0.22 - 3.9);
-          const inOff = hw * (isMain ? 0.78 : 0.72) + (n - 0.5) * 0.14;
-          const crestOff = hw + (isMain ? 0.24 : 0.16) + n * 0.12;
-          const outOff = hw + (isMain ? 0.68 : 0.46) + n * 0.16;
-          const ix = st.x + st.nx * side * inOff, iz = st.z + st.nz * side * inOff;
-          const cx = st.x + st.nx * side * crestOff, cz = st.z + st.nz * side * crestOff;
-          const ox = st.x + st.nx * side * outOff, oz = st.z + st.nz * side * outOff;
-          if (!isDrySafe(cx, cz, 0.48)) {
-            flushWinterSegment(arr, '#C9D5DC', '#DFE5E7', '#F2F2EC');
+          const n1 = smoothNoise2(st.x * 0.22 + side * 6.3, st.z * 0.22 - 3.9);
+          const n2 = smoothNoise2(st.x * 0.61 - side * 2.9, st.z * 0.61 + 4.4);
+          const presence = smoothNoise2(st.x * 0.33 - side * 5.2, st.z * 0.33 + 1.7);
+          const taper = clamp((presence - 0.26) / 0.20, 0, 1);
+          const inOff = hw * (0.70 + 0.22 * n1) - 0.04;
+          const outOff = hw + 0.26 + 0.80 * n2;
+          const span = outOff - inOff;
+          const crestFrac = 0.48 + (n1 - 0.5) * 0.22;
+          const cx = st.x + st.nx * side * (inOff + span * crestFrac);
+          const cz = st.z + st.nz * side * (inOff + span * crestFrac);
+          if (taper <= 0.02 || !isDrySafe(cx, cz, 0.48)) {
+            flushWinterSegment(arr);
             return;
           }
-          const hBase = isMain ? 0.16 : isLane || isExt ? 0.12 : 0.095;
-          const h = hBase * endFade * (0.72 + 0.58 * n);
-          arr.push({
-            inPt: [ix, surfaceY(ix, iz) + 0.006, iz],
-            crest: [cx, surfaceY(cx, cz) + h, cz],
-            outPt: [ox, surfaceY(ox, oz) - 0.008, oz]
-          });
+          // 断续雪堆：旧版 0.16m 高、三点三角断面、贯通全长，近景读作一根白色管子
+          const smooth = taper * taper * (3 - 2 * taper);
+          const hBase = isMain ? 0.085 : isLane || isExt ? 0.062 : 0.05;
+          const h = hBase * endFade * smooth * (0.38 + 0.80 * n1 * (0.55 + 0.45 * n2));
+          arr.push(driftSlice(
+            st,
+            [0, 0.30, crestFrac, 0.78, 1].map((k) => side * (inOff + span * k)),
+            [0.004, 0.60 * h, h, 0.56 * h, -0.006],
+            [1, 0.22, 0, 0.22, 1],
+            smooth
+          ));
         };
         buildBankPoint(-1, snowBankL);
         buildBankPoint(1, snowBankR);
@@ -712,16 +856,25 @@ function populateZoneRoads(roadSpecs, guard, rng, sinks) {
         // 主村道与宽巷路芯（两道车辙之间）立体松雪脊
         if ((isMain || isLane) && endFade > 0.28) {
           const nC = smoothNoise2(st.x * 0.31 + 1.5, st.z * 0.31 - 2.1);
-          const midW = isMain ? 0.38 : 0.24;
-          const midH = (isMain ? 0.056 : 0.038) * endFade * (0.70 + 0.55 * nC);
-          const yC = surfaceY(st.x, st.z);
-          snowCenter.push({
-            inPt: [st.x - st.nx * midW, yC + 0.006, st.z - st.nz * midW],
-            crest: [st.x, yC + 0.008 + midH, st.z],
-            outPt: [st.x + st.nx * midW, yC + 0.006, st.z + st.nz * midW]
-          });
+          const presenceC = smoothNoise2(st.x * 0.43 + 7.7, st.z * 0.43 - 3.3);
+          const taperC = clamp((presenceC - 0.34) / 0.20, 0, 1);
+          if (taperC <= 0.02) {
+            flushCenterSegment(snowCenter);
+          } else {
+            // 两道车辙之间的松雪脊：压低、断续、宽窄起伏，边缘晕进路面
+            const smoothC = taperC * taperC * (3 - 2 * taperC);
+            const midW = (isMain ? 0.24 : 0.16) + 0.20 * nC;
+            const midH = (isMain ? 0.034 : 0.024) * endFade * smoothC * (0.45 + 0.75 * nC);
+            snowCenter.push(driftSlice(
+              st,
+              [-1, -0.5, 0, 0.5, 1].map((k) => k * midW),
+              [0.004, 0.62 * midH, 0.006 + midH, 0.62 * midH, 0.004],
+              [1, 0.3, 0, 0.3, 1],
+              smoothC
+            ));
+          }
         } else {
-          flushWinterSegment(snowCenter, '#D5DDE1', '#E6EAE8', '#F4F4EE');
+          flushCenterSegment(snowCenter);
         }
 
         // 车辙凹槽薄冻冰片（清冷青白釉面冰痕）
@@ -731,7 +884,7 @@ function populateZoneRoads(roadSpecs, guard, rng, sinks) {
           const iz = st.z + st.nz * rSide * (hw * 0.50);
           if (isDrySafe(ix, iz, 0.36)) {
             const iy = surfaceY(ix, iz);
-            winter.chamferSlab(ix, iy + 0.006, iz, 0.16 + rng() * 0.08, 0.44 + rng() * 0.24, 0.012, st.yaw + (rng() - 0.5) * 0.08, '#D5E6EC', '#B6CED7', 0.05);
+            winter.frostPatch(ix, iy + 0.004, iz, 0.10 + rng() * 0.07, 0.30 + rng() * 0.30, st.yaw + (rng() - 0.5) * 0.3, '#D7E3E7', '#BDCAD0', 0.72, 7);
           }
         }
 
@@ -747,15 +900,15 @@ function populateZoneRoads(roadSpecs, guard, rng, sinks) {
           }
         }
       } else {
-        flushWinterSegment(snowBankL, '#C9D5DC', '#DFE5E7', '#F2F2EC');
-        flushWinterSegment(snowBankR, '#C9D5DC', '#DFE5E7', '#F2F2EC');
-        flushWinterSegment(snowCenter, '#D5DDE1', '#E6EAE8', '#F4F4EE');
+        flushWinterSegment(snowBankL);
+        flushWinterSegment(snowBankR);
+        flushCenterSegment(snowCenter);
       }
     }
 
-    flushWinterSegment(snowBankL, '#C9D5DC', '#DFE5E7', '#F2F2EC');
-    flushWinterSegment(snowBankR, '#C9D5DC', '#DFE5E7', '#F2F2EC');
-    flushWinterSegment(snowCenter, '#D5DDE1', '#E6EAE8', '#F4F4EE');
+    flushWinterSegment(snowBankL);
+    flushWinterSegment(snowBankR);
+    flushCenterSegment(snowCenter);
     flushAutumnSegment(autumnRidge);
   }
 }
@@ -859,7 +1012,7 @@ export function buildSeasonalRoadDressing(options = {}) {
 
 const _cA = new THREE.Color();
 const _cB = new THREE.Color();
-const _cSnow = new THREE.Color('#E9E7DF');
+const _cSnow = new THREE.Color('#E6EBEF');
 const _cSummerGrass = new THREE.Color('#438446');
 const _cSummerEarth = new THREE.Color('#CAB68B');
 const _cSummerMossShade = new THREE.Color('#6F8156');

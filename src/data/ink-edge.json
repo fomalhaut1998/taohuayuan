@@ -1,11 +1,12 @@
 {
   "enabled": true,
-  "strength": 0.72,
-  "edgeLow": 0.06,
-  "edgeHigh": 0.66,
+  "strength": 0.52,
+  "facing": 0.32,
+  "strokePixels": 1.4,
+  "facingStepMax": 0.015,
   "flatLow": 0.62,
-  "flatHigh": 0.9,
-  "fadeNear": 80,
-  "fadeFar": 190,
-  "excludeNamePattern": "water|ice|snow|mist|cloud|rain|splash|glow|ember|lantern-light|footprint|petal|wayfinder"
+  "flatHigh": 0.82,
+  "fadeNear": 18,
+  "fadeFar": 46,
+  "excludeNamePattern": "water|ice|snow|mist|cloud|rain|splash|glow|ember|lantern-light|footprint|petal|wayfinder|(^|-)ground(-|$)|^seasonal-road-|^(terrain|stream|pond|pond-film|outer-wilds-rill|village-road|village-fields)$"
 }

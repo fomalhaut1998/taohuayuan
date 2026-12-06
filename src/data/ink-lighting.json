@@ -1,0 +1,12 @@
+{
+  "sun": { "tint": "#F8CA98", "strength": 0.56 },
+  "hemiSky": { "tint": "#AECDE8", "strength": 0.64 },
+  "hemiGround": { "tint": "#89A3B0", "strength": 0.72 },
+  "phaseStrength": { "day": 1, "dawn": 0.92, "dusk": 0.94 },
+  "seasonStrength": { "spring": 1, "summer": 0.90, "autumn": 0.80, "winter": 0 },
+  "intensityScale": {
+    "day": { "sun": 1.14, "hemi": 0.93 },
+    "dawn": { "sun": 1.16, "hemi": 0.91 },
+    "dusk": { "sun": 1.22, "hemi": 0.89 }
+  }
+}

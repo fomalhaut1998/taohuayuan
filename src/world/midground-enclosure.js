@@ -58,52 +58,64 @@ const SEASON_TINTS = Object.freeze({
   winter: new THREE.Color('#8A9AA6')
 });
 
-// 两道山脊的形制：近岭沿用原有体量（保持村后北岭高度与安全围合半径），远峰更高更远、峰位与近岭错开
+function sculptedLobe(sd, w, h, skew, flatCrown = 0.22) {
+  const effW = w * (sd * skew >= 0 ? 0.56 : 1.38);
+  const q = Math.abs(sd) / effW;
+  if (q >= 1.28) return 0;
+  const t = Math.max(0, 1 - q / 1.28);
+  // 宋元青绿山水峰型：峭崖与缓脊非对称、峰顶微平/圆浑而非等腰尖锥，带岩肩折角
+  const dome = Math.pow(t, 1.28 - flatCrown * 0.42) * (1 + flatCrown * 0.32 * (1 - t));
+  const shelf = 0.14 * Math.exp(-Math.pow((q - 0.58) / 0.18, 2));
+  return Math.min(1.08, dome + shelf) * h;
+}
+
+// 两道山脊的形制：近岭以「主峰耸峙、客峰护卫、石肩叠落、深鞍藏岚」的宋元群峰重塑，
+// 远峰错位探出于近岭鞍部之后，保持单合批（< 4,000 三角面）与安全围合半径。
 const RIDGES = Object.freeze([
   {
     layer: 0,
     thetaStart: -Math.PI * 1.10,
     thetaEnd: Math.PI * 0.10,
-    segV: 12,
+    segV: 10,
     baseRadius: 228,
     innerSkirt: 26,
     outerSkirt: 34,
     baseY: -12.0,
-    heightBase: 30.0,
-    heightAmp: 40.0,
-    detailAmp: 6.5,
+    heightBase: 19.0,
+    heightAmp: 53.0,
+    detailAmp: 7.5,
     maxH: 72.0,
     spurAmp: 12.0,
     noise: [12.4, -7.2, 29.3, 14.1, -18.2, 23.6, 41.7, -9.5, 7.1, 31.8, 15.8, -21.4],
     peaks: [
-      { az: -Math.PI * 0.96, w: 0.34, h: 0.86, skew: -1 },  // 正西竹坞外峰
-      { az: -Math.PI * 0.76, w: 0.38, h: 0.95, skew: 1 },   // 西北层峦
-      { az: -Math.PI * 0.58, w: 0.30, h: 0.82, skew: -1 },  // 北偏西辅峰
-      { az: -Math.PI * 0.48, w: 0.42, h: 1.00, skew: 1 },   // 正北苍岚主峰
-      { az: -Math.PI * 0.24, w: 0.36, h: 0.90, skew: -1 },  // 东北叠嶂
-      { az: -Math.PI * 0.03, w: 0.34, h: 0.88, skew: 1 }    // 正东观云外岭
+      { az: -Math.PI * 0.96, w: 0.26, h: 0.84, skew: -1, flat: 0.28, subOff:  0.10, subH: 0.58, shOff: -0.14, shH: 0.44 }, // 正西竹坞外峰
+      { az: -Math.PI * 0.77, w: 0.29, h: 0.94, skew:  1, flat: 0.24, subOff: -0.11, subH: 0.66, shOff:  0.16, shH: 0.48 }, // 西北奇岩层峦
+      { az: -Math.PI * 0.60, w: 0.22, h: 0.74, skew: -1, flat: 0.16, subOff:  0.08, subH: 0.52, shOff: -0.12, shH: 0.36 }, // 北偏西辅峰
+      { az: -Math.PI * 0.47, w: 0.31, h: 1.00, skew:  1, flat: 0.32, subOff: -0.11, subH: 0.74, shOff:  0.17, shH: 0.52 }, // 正北苍岚主峰（峭壁+平冠+子峰）
+      { az: -Math.PI * 0.25, w: 0.28, h: 0.88, skew: -1, flat: 0.26, subOff:  0.10, subH: 0.64, shOff: -0.15, shH: 0.46 }, // 东北叠嶂
+      { az: -Math.PI * 0.04, w: 0.25, h: 0.82, skew:  1, flat: 0.22, subOff: -0.09, subH: 0.56, shOff:  0.13, shH: 0.40 }  // 正东观云外岭
     ]
   },
   {
     layer: 1,
     thetaStart: -Math.PI * 1.04,
     thetaEnd: Math.PI * 0.04,
-    segV: 8,
+    segV: 6,
     baseRadius: 296,
     innerSkirt: 36,
     outerSkirt: 22,
     baseY: -12.0,
-    heightBase: 46.0,
-    heightAmp: 82.0,
-    detailAmp: 9.0,
+    heightBase: 28.0,
+    heightAmp: 100.0,
+    detailAmp: 10.5,
     maxH: 132.0,
     spurAmp: 16.0,
     noise: [-33.1, 18.7, 52.6, -27.4, 9.3, -44.8, -15.6, 37.2, 61.4, -6.6, -28.9, 47.3],
     peaks: [
-      { az: -Math.PI * 0.87, w: 0.26, h: 0.88, skew: 1 },   // 西北远岫（立于近岭西北鞍部之后）
-      { az: -Math.PI * 0.67, w: 0.22, h: 0.78, skew: -1 },  // 北偏西远尖
-      { az: -Math.PI * 0.37, w: 0.30, h: 1.00, skew: -1 },  // 北偏东主峰（近岭主峰与东北叠嶂之间探出）
-      { az: -Math.PI * 0.13, w: 0.24, h: 0.84, skew: 1 }    // 东北远岫
+      { az: -Math.PI * 0.88, w: 0.22, h: 0.86, skew:  1, flat: 0.22, subOff: -0.09, subH: 0.64, shOff:  0.13, shH: 0.44 }, // 西北远岫（从近岭鞍部探出）
+      { az: -Math.PI * 0.68, w: 0.19, h: 0.78, skew: -1, flat: 0.18, subOff:  0.07, subH: 0.58, shOff: -0.11, shH: 0.40 }, // 北偏西莲花远尖
+      { az: -Math.PI * 0.36, w: 0.25, h: 1.00, skew: -1, flat: 0.30, subOff:  0.09, subH: 0.76, shOff: -0.15, shH: 0.50 }, // 北偏东云台主峰（群峰冠冕）
+      { az: -Math.PI * 0.14, w: 0.21, h: 0.82, skew:  1, flat: 0.20, subOff: -0.08, subH: 0.60, shOff:  0.12, shH: 0.42 }  // 东北远岫
     ]
   }
 ]);
@@ -137,19 +149,20 @@ function buildRidge(spec, segU, cx, cz, out) {
     let peakEnv = 0;
     for (let k = 0; k < spec.peaks.length; k++) {
       const pk = spec.peaks[k];
-      const sd = azSigned(theta, pk.az);
-      const effW = pk.w * (sd * pk.skew >= 0 ? 0.68 : 1.32);
-      const q = Math.abs(sd) / effW;
-      if (q < 1.3) {
-        const spire = Math.pow(Math.max(0, 1 - q / 1.3), 1.48) * pk.h;
-        if (spire > peakEnv) peakEnv = spire;
-      }
+      const mainH = sculptedLobe(azSigned(theta, pk.az), pk.w, pk.h, pk.skew, pk.flat);
+      const subH = sculptedLobe(azSigned(theta, pk.az + pk.subOff), pk.w * 0.56, pk.subH, -pk.skew, 0.14);
+      const shH = sculptedLobe(azSigned(theta, pk.az + pk.shOff), pk.w * 0.72, pk.shH, pk.skew, 0.38);
+      const clusterH = Math.max(mainH, subH, shH);
+      if (clusterH > peakEnv) peakEnv = clusterH;
     }
 
-    const rPrimary = circleRidged(thW, 5.4, nz[4], nz[5], 1.55);
-    const rDetail = circleRidged(thW, 11.2, nz[6], nz[7], 1.85);
-    const massif = circleNoise(thW, 2.2, nz[8], nz[9]);
-    const rawH = spec.heightBase + (peakEnv * 0.62 + massif * 0.22 + rPrimary * 0.16) * spec.heightAmp + rDetail * spec.detailAmp;
+    const rPrimary = circleRidged(thW, 6.2, nz[4], nz[5], 1.72);
+    const rDetail = circleRidged(thW, 13.8, nz[6], nz[7], 2.05);
+    const massif = circleNoise(thW, 2.4, nz[8], nz[9]);
+    // 岩脊叠台与微凹峰缺：打破单调斜坡，呈现出黄山/桂林式的顿挫奇峰天际线
+    const terraceRipple = Math.sin(peakEnv * 9.2 + massif * 2.4) * 0.028 * peakEnv;
+    const crestNotch = Math.pow(Math.max(0, 1 - Math.abs(Math.sin(theta * 14.0 + nz[0] * 0.2))), 6.0) * 0.075 * peakEnv;
+    const rawH = spec.heightBase + (peakEnv * 0.70 + massif * 0.14 + rPrimary * 0.16 + terraceRipple - crestNotch) * spec.heightAmp + rDetail * spec.detailAmp;
 
     // 东西两翼尾端平滑收势沉入山麓地下，飞览视角无断崖与悬空边缘
     const endTaper = smoothstep(0, 0.15, u) * smoothstep(0, 0.15, 1 - u);
@@ -187,8 +200,8 @@ function buildRidge(spec, segU, cx, cz, out) {
       const spurEnv = Math.sin(Math.pow(hT, 0.74) * Math.PI) * endTaper;
       const spurProj = spurRaw * spurEnv * spec.spurAmp;
 
-      const hCurve = Math.pow(hT, 0.86);
-      const y = baseY + (crestY - baseY) * hCurve + spurRaw * spurEnv * 1.6;
+      const hCurve = Math.pow(hT, 0.84) + Math.sin(hT * Math.PI * 3.0) * 0.026 * endTaper * (1 - layer * 0.45);
+      const y = baseY + (crestY - baseY) * hCurve + spurRaw * spurEnv * 1.85;
       const radialOffset = isOuter
         ? Math.pow(1 - hT, 1.18) * outerSkirt + spurProj * 0.6
         : -(Math.pow(1 - hT, 1.22) * innerSkirt + spurProj);
@@ -245,8 +258,8 @@ export function createMidgroundEnclosure(options = {}) {
   const {
     world = null,
     field = null,
-    segU = 112,
-    backSegU = 72
+    segU = 136,
+    backSegU = 102
   } = options;
 
   const group = new THREE.Group();
@@ -348,15 +361,17 @@ export function createMidgroundEnclosure(options = {}) {
         'float midHT = clamp( vMidInfo.x, 0.0, 1.0 );\n' +
         'float midLayer = vMidInfo.z;\n' +
         'float midFoot = 1.0 - smoothstep( -6.0, 24.0, vMidWorldPos.y );\n' +
-        // 竖向皴纹：沿方位角高频、沿高度低频的噪声，形成顺山势垂落的披麻/斧劈笔触，山腰以上最显
-        'float midCunA = midNoise( vec2( midTheta * 64.0, vMidWorldPos.y * 0.055 ) );\n' +
-        'float midCunB = midNoise( vec2( midTheta * 170.0 + 11.0, vMidWorldPos.y * 0.13 ) );\n' +
-        'float midCunMask = smoothstep( 0.22, 0.78, midHT ) * ( 1.0 - midLayer * 0.55 ) * ( 0.55 + 0.45 * midFogDay ) * ( 1.0 - clamp( max( uMidWinter * 0.85, uMidSnow ), 0.0, 1.0 ) * 0.7 );\n' +
+        // 竖向披麻/斧劈皴纹 + 宋元层岩横理：山腰以上呈石青石绿峭岩质感
+        'float midCunA = midNoise( vec2( midTheta * 68.0, vMidWorldPos.y * 0.055 ) );\n' +
+        'float midCunB = midNoise( vec2( midTheta * 176.0 + 11.0, vMidWorldPos.y * 0.14 ) );\n' +
+        'float midStrata = sin( vMidWorldPos.y * 0.34 + midCunA * 3.2 + midTheta * 5.0 ) * 0.5 + 0.5;\n' +
+        'float midLedge = smoothstep( 0.72, 0.94, midStrata ) * smoothstep( 0.30, 0.85, midHT ) * ( 1.0 - midLayer * 0.45 );\n' +
+        'float midCunMask = smoothstep( 0.20, 0.76, midHT ) * ( 1.0 - midLayer * 0.52 ) * ( 0.55 + 0.45 * midFogDay ) * ( 1.0 - clamp( max( uMidWinter * 0.85, uMidSnow ), 0.0, 1.0 ) * 0.7 );\n' +
         'float midCun = ( midCunA * 0.62 + midCunB * 0.38 - 0.5 ) * midCunMask;\n' +
-        'outgoingLight *= 1.0 + midCun * 0.34;\n' +
-        // 脊线压墨：近岭峰脊略沉、幽谷凹处暗，支脉凸处受光
-        'float midCrestInk = smoothstep( 0.80, 0.99, midHT ) * ( 1.0 - midLayer * 0.5 );\n' +
-        'outgoingLight *= 1.0 - midCrestInk * 0.14 + clamp( vMidInfo.y, -1.0, 1.0 ) * 0.05;\n' +
+        'outgoingLight *= 1.0 + midCun * 0.40 - midLedge * 0.11;\n' +
+        // 脊线压墨与石青眉黛：峰脊沉墨勾勒，支脉凸处受光提亮
+        'float midCrestInk = smoothstep( 0.78, 0.99, midHT ) * ( 1.0 - midLayer * 0.45 );\n' +
+        'outgoingLight *= 1.0 - midCrestInk * 0.17 + clamp( vMidInfo.y, -1.0, 1.0 ) * 0.07;\n' +
         'float midWin = clamp( max( uMidWinter * 0.85, uMidSnow ), 0.0, 1.0 );\n' +
         'if ( midWin > 0.01 ) {\n' +
         '  float snowBand = smoothstep( 0.42, 0.86, midHT ) * midWin * ( 1.0 - midFoot * 0.75 ) * ( 0.92 + 0.16 * midCunA );\n' +
@@ -413,7 +428,10 @@ export function createMidgroundEnclosure(options = {}) {
   mesh.updateMatrix();
   mesh.onBeforeRender = function (renderer, scene) {
     const f = scene && scene.fog;
-    if (f && f.isFog) hazeUniforms.uMidSceneFog.value.set(f.near, f.far);
+    if (f && f.isFog) {
+      hazeUniforms.uMidSceneFog.value.set(f.near, f.far);
+      hazeUniforms.uMidFogColor.value.copy(f.color);
+    }
   };
   group.add(mesh);
 
@@ -459,6 +477,11 @@ export function createMidgroundEnclosure(options = {}) {
         if (typeof fogHex === 'string' && /^#?[0-9a-f]{6}$/i.test(fogHex)) {
           hazeUniforms.uMidFogColor.value.set(fogHex.startsWith('#') ? fogHex : '#' + fogHex);
         }
+      }
+      if (liveState?.cloudColor && liveState.cloudColor.isColor) {
+        hazeUniforms.uMidCloudColor.value.copy(liveState.cloudColor).lerp(hazeUniforms.uMidFogColor.value, 0.28);
+      } else {
+        hazeUniforms.uMidCloudColor.value.set('#F4F1E8').lerp(hazeUniforms.uMidFogColor.value, 0.35);
       }
       const snowVal = Number.isFinite(sky.snowIntensity) ? Math.max(0, Math.min(1, sky.snowIntensity)) : 0;
       hazeUniforms.uMidSnow.value = snowVal;

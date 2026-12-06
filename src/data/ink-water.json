@@ -1,12 +1,19 @@
 {
   "surface": {
-    "shallow": "#B8D2C4",
-    "deep": "#42736D",
-    "mix": 0.64,
+    "shallow": "#8AC4B8",
+    "deep": "#1E585E",
+    "mix": 0.72,
     "depthScale": 2.0,
     "flowSpeed": 0.62,
-    "rippleAmplitude": 0.09,
-    "contrast": 0.105
+    "rippleAmplitude": 0.10,
+    "contrast": 0.12
+  },
+  "shore": {
+    "shallowDepth": 0.82,
+    "alphaFloor": 0.31,
+    "washDepth": 0.42,
+    "washGain": 0.56,
+    "strokeGain": 0.86
   },
   "noon": {
     "clarity": 0.55,
@@ -14,11 +21,11 @@
     "silhouetteBoost": 0.14,
     "stretchScale": 0.82,
     "paddyRowContrast": 0.06,
-    "paddySheetGain": 0.18
+    "paddySheetGain": 0.22
   },
   "reflection": {
-    "skyStrength": 0.30,
-    "cloudStrength": 0.22,
+    "skyStrength": 0.54,
+    "cloudStrength": 0.72,
     "silhouetteStrength": 0.48,
     "verticalStretch": 1.18,
     "slopeBias": 0.09,

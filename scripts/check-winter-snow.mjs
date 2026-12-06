@@ -1,9 +1,26 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createPhenologySystem, PHENOLOGY_MODES } from '../src/systems/phenology-mist.js';
+import { refreshGroundPatchColors } from '../src/world/scatter.js';
+import { sampleGridArray } from '../src/world/terrain.js';
 
 globalThis.document = { getElementById: () => null, createElement: () => ({ style: {}, classList: { add() {}, remove() {}, toggle() {} }, appendChild() {}, addEventListener() {} }), body: { classList: { contains: () => false } } };
 globalThis.window = new EventTarget();
+
+// Independent RGB oracle: four distinct corner values, sampled on both real grid triangles.
+{
+  const corners = new Float32Array([1, 2, 4, 8, 16, 32, 3, 7, 11, 13, 17, 19]);
+  const grid = { half: 1, step: 2, segments: 1 };
+  const rgb = new Float32Array(3);
+  for (const [x, z, expected] of [
+    [-0.5, 0, [3.75, 8, 14.5]],  // (00 + 10 + 2×01) / 4
+    [0.5, 0, [8, 14, 23.5]],     // (11 + 2×10 + 01) / 4
+    [-0.5, 0.5, [4.25, 9.25, 16.25]] // (10 + 3×01) / 4 on the diagonal
+  ]) {
+    assert.equal(sampleGridArray(corners, grid, x, z, rgb), true);
+    assert.deepEqual([...rgb], expected, `ground RGB at (${x}, ${z}) matches triangle interpolation`);
+  }
+}
 
 function coloredPlane(n, hex, up) {
   const geo = new THREE.PlaneGeometry(4, 4, n, n);
@@ -62,7 +79,38 @@ roofMesh.name = 'houses-roof';
 const villageGroup = new THREE.Group(); villageGroup.add(roofMesh);
 const springRoof = Float32Array.from(roofMesh.instanceColor.array);
 
-const patchGeo = coloredPlane(3, '#8FB055', false); // fan decals wind downward; wash must use |ny|
+// 桩地形与真实地形同一套 PlaneGeometry 布局（x = ix*step - half，z = iz*step - half），地贴才能按网格重心插值取色
+const stubField = { sample: () => 0, size: 4, half: 2, step: 4 / 6, segments: 6 };
+const _meshTmp = new Float32Array(3);
+const meshColorAt = (x, z, out) => {
+  if (!sampleGridArray(groundGeo.attributes.color.array, stubField, x, z, _meshTmp)) return out.setRGB(0.5, 0.5, 0.5);
+  return out.setRGB(_meshTmp[0], _meshTmp[1], _meshTmp[2]);
+};
+// 真实地贴的契约：扇形三角（中心 + 环），环上顶点权重 0（恒取地形当前色），中心按 PATCH_WASH 向色调晕染
+function decalFan(hexTone, hexEdge, radius = 0.8, n2 = 10) {
+  const tone = new THREE.Color(hexTone);
+  const edge = new THREE.Color(hexEdge);
+  const pos = [], w = [], tones = [], grass = [], lumA = [], phase = [], fallback = [];
+  for (let k = 0; k < n2; k++) {
+    const a0 = (k / n2) * Math.PI * 2;
+    const a1 = ((k + 1) / n2) * Math.PI * 2;
+    pos.push(0, 0, 0, Math.cos(a1) * radius, 0, Math.sin(a1) * radius, Math.cos(a0) * radius, 0, Math.sin(a0) * radius);
+    w.push(0.36, 0, 0);
+    for (let q = 0; q < 3; q++) { tones.push(tone.r, tone.g, tone.b); grass.push(1); lumA.push(0.34); phase.push(0.5); }
+    fallback.push(tone.r, tone.g, tone.b, edge.r, edge.g, edge.b, edge.r, edge.g, edge.b);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(pos.length), 3));
+  geo.computeVertexNormals();
+  geo.userData.groundPatch = {
+    weights: new Float32Array(w), tones: new Float32Array(tones), grass: new Float32Array(grass),
+    lum: new Float32Array(lumA), phase: new Float32Array(phase), fallback: new Float32Array(fallback)
+  };
+  return geo;
+}
+const patchGeo = decalFan('#8FB055', '#8FB055');
+refreshGroundPatchColors(patchGeo, { field: stubField, meshColorAt }, 'spring');
 const patchMesh = new THREE.Mesh(patchGeo, new THREE.MeshLambertMaterial({ vertexColors: true }));
 patchMesh.name = 'ground-patch';
 const stemMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.4), new THREE.MeshLambertMaterial());
@@ -75,7 +123,7 @@ const springPatch = Float32Array.from(patchGeo.attributes.color.array);
 const skyStub = { timeId: 'day', rainIntensity: 0, wind: 0.4, getAppearance: () => ({ fogColor: 'c9d8e2', timeId: 'day' }), getTwilightState: () => ({ amount: 0, dawn: 0, dusk: 0 }) };
 const phen = createPhenologySystem({
   world: { terrain: {} },
-  field: { sample: () => 0 },
+  field: stubField,
   flora,
   reeds: { group: reedGroup },
   qinHanCompletion: { group: cropGroup },
@@ -108,6 +156,20 @@ assert.ok(lum(cropGeo.attributes.color.array) > lum(springCropGeo) + 0.08, 'fall
 assert.ok(lum(groundGeo.attributes.color.array) > lum(springGround) + 0.1, 'thin snow wash lifts ground luminance');
 assert.ok(lum(roofMesh.instanceColor.array) > lum(springRoof) + 0.1, 'thatch roofs carry snow');
 assert.ok(lum(patchGeo.attributes.color.array) > lum(springPatch) + 0.15, 'meadow decals wash into the snow sheet');
+// 新契约：环上顶点（权重 0）在任何季节都与地面逐顶点同色 —— 多边形硬边不会回来
+{
+  const weights = patchGeo.userData.groundPatch.weights;
+  const col = patchGeo.attributes.color.array;
+  const posArr = patchGeo.attributes.position.array;
+  const c = new THREE.Color();
+  let maxDelta = 0;
+  for (let i = 0; i < weights.length; i++) {
+    if (weights[i] > 0) continue;
+    meshColorAt(posArr[i * 3], posArr[i * 3 + 2], c);
+    maxDelta = Math.max(maxDelta, Math.abs(col[i * 3] - c.r), Math.abs(col[i * 3 + 1] - c.g), Math.abs(col[i * 3 + 2] - c.b));
+  }
+  assert.ok(maxDelta < 1e-6, 'winter decal rim stays locked to the snow-washed ground, max delta ' + maxDelta);
+}
 assert.equal(stemMesh.visible, false, 'winter hides flower stems');
 assert.equal(headMesh.visible, false, 'winter hides flower heads');
 assert.equal(petalMesh.material.color.getHexString(), 'f2f1ea', 'drifting petals become snow flakes');

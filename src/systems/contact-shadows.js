@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import defaults from '../data/ink-grounding.json' with { type: 'json' };
+import { createSunShadows } from './sun-shadows.js';
 
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const finite = Number.isFinite;
@@ -136,9 +137,10 @@ void main() {
  *   homestead?:{group,getBuffaloState(),getInteractables?()},
  *   actors?:[{x,y,z,kind?,yaw?,scale?,visible?,owner?,flying?,submerged?}] | (()=>array),
  *   staticTargets?:[{x,z,y?,kind?,yaw?,owner?}], sampleGround?:(x,z)=>number|null,
- *   waterAt?:(x,z)=>number|null }) -> {group,update,getStats,dispose}.
+ *   waterAt?:(x,z)=>number|null, projected?:boolean }) -> {group,update,getStats,dispose}.
  * All metadata is WORLD space; attach group to an untransformed scene root.
- * update(dt, elapsed, camera=ctx.camera, sky=ctx.sky): after actors AND portal visibility.
+ * Projected decals require the world's regular terrain grid and its water levels.
+ * update(dt, elapsed, camera=ctx.camera, sky=ctx.sky, portalState?, distanceScale?): after actors AND portal visibility.
  * elapsed is intentionally unused. dt<=0 touches no source, matrix, uniform or statistic.
  * Generic actors supply FOOT Y (not camera eye/torso Y); optional owner handles ancestor visibility.
  * Current people's list has no foot Y: its renderer uses field.sample(x,z), so that adapter does too.
@@ -208,6 +210,10 @@ export function createContactShadows(ctx = {}) {
   }
   const staticBatch = batch('ink-contact-static', cfg.maxStaticInstances);
   const actorsBatch = batch('ink-contact-actors', cfg.maxActorInstances);
+  const projected = ctx.projected === true && useGrid && cfg.projected?.enabled !== false
+    ? createSunShadows(field, material.uniforms, floor, ctx.world, { ...defaults.projected, ...cfg.projected }) : null;
+  if (projected) group.add(projected.mesh);
+  const staticCandidateRange = Math.max(cfg.staticDistance + 10, projected?.searchDistance || 0);
   const matrix = new THREE.Matrix4();
   const staticTargets = [], candidates = [], seenActors = new Set();
   const corners = new Float64Array(4);
@@ -350,7 +356,7 @@ export function createContactShadows(ctx = {}) {
     mesh.instanceMatrix.needsUpdate = true;
     for (const key of ['inkWeight', 'inkSeed', 'inkCorners']) mesh.geometry.attributes[key].needsUpdate = true;
   }
-  function update(dt, elapsed, camera = ctx.camera, sky = ctx.sky) {
+  function update(dt, elapsed, camera = ctx.camera, sky = ctx.sky, portalState, distanceScale) {
     if (disposed || !finite(dt) || dt <= 0) return;
     const cameraPosition = camera?.position || camera || { x: 0, z: 0 };
     if (!finite(cameraPosition.x) || !finite(cameraPosition.z)) return;
@@ -385,7 +391,7 @@ export function createContactShadows(ctx = {}) {
         lastStaticEnabled = enabled;
         for (let i = 0; i < staticOwners.length; i++) lastOwnerVis[i] = visible(staticOwners[i]);
         if (enabled) {
-          const maxR = cfg.staticDistance + 10;
+          const maxR = staticCandidateRange;
           const gx0 = Math.floor((cameraPosition.x - maxR) / STATIC_CELL);
           const gx1 = Math.floor((cameraPosition.x + maxR) / STATIC_CELL);
           const gz0 = Math.floor((cameraPosition.z - maxR) / STATIC_CELL);
@@ -425,7 +431,7 @@ export function createContactShadows(ctx = {}) {
             data.x = target.source[0]; data.y = target.source[1]; data.z = target.source[2];
           }
           target.distance = Math.hypot(data.x - cameraPosition.x, data.z - cameraPosition.z);
-          if (target.distance >= cfg.staticDistance + 10 || eligible(data, target.owner) === null) continue;
+          if (target.distance >= staticCandidateRange || eligible(data, target.owner) === null) continue;
           candidates.push(target);
         }
         candidates.sort(sortCandidates);
@@ -439,6 +445,8 @@ export function createContactShadows(ctx = {}) {
     } else {
       staticBatch.visible = staticBatch.count > 0 && strength > 0 && enabled;
     }
+
+    projected?.update(camera, live, sky, candidates, portalState, distanceScale);
 
     actorsBatch.count = 0; actorTargets = 0; seenActors.clear();
     if (enabled) {
@@ -482,10 +490,12 @@ export function createContactShadows(ctx = {}) {
   }
   function getStats() {
     const staticInstances = disposed ? 0 : staticBatch.count, actorInstances = disposed ? 0 : actorsBatch.count;
+    const projectedStats = projected?.stats();
     return { disposed, enabled: cfg.enabled !== false, staticTargets: staticTargets.length, actorTargets, staticInstances, actorInstances,
       maxStaticInstances: cfg.maxStaticInstances, maxActorInstances: cfg.maxActorInstances,
-      drawCalls: disposed ? 0 : Number(staticBatch.visible) + Number(actorsBatch.visible),
-      triangles: (staticInstances + actorInstances) * patchSegments * patchSegments * 2,
+      drawCalls: disposed ? 0 : Number(staticBatch.visible) + Number(actorsBatch.visible) + (projectedStats?.drawCalls || 0),
+      triangles: (staticInstances + actorInstances) * patchSegments * patchSegments * 2 + (projectedStats?.triangles || 0),
+      ...(projectedStats ? { projected: projectedStats } : {}),
       patchTriangles: patchSegments * patchSegments * 2, terrainStencilRadiusCells: stencilRadius, alignedToTerrainGrid: !!useGrid,
       strength, updates, visualGround: useGrid ? 'terrain-triangles' : ctx.sampleGround ? 'callback' : 'sample',
       statistics: 'nominal batches and submitted triangles, not renderer measurements' };
@@ -494,6 +504,7 @@ export function createContactShadows(ctx = {}) {
     if (disposed) return;
     disposed = true;
     for (const mesh of [staticBatch, actorsBatch]) { mesh.count = 0; mesh.visible = false; mesh.dispose(); mesh.geometry.dispose(); }
+    projected?.dispose();
     material.dispose(); heights.dispose(); group.clear(); group.removeFromParent();
     candidates.length = 0; seenActors.clear();
     staticGrid.clear(); staticUnbound.length = 0; labelHashCache.clear();

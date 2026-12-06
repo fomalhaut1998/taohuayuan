@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import solarOrbit from '../data/solar-orbit.json' with { type: 'json' };
 
 function lcg(seed) {
   let s = seed >>> 0;
@@ -30,18 +31,13 @@ const PHASE_NAMES = {
   night: '夜'
 };
 
-const PHASE_ANCHOR_HOURS = {
-  dawn: 5.75,  // 卯正
-  day: 9.5,    // 巳初
-  dusk: 17.75, // 酉正
-  night: 21.5  // 亥初
-};
+const PHASE_ANCHOR_HOURS = solarOrbit.phaseHours;
 
 export function hourToPhase(hour) {
   const h = ((hour % 24) + 24) % 24;
-  if (h >= 5 && h < 7) return 'dawn';
+  if (h >= solarOrbit.sunriseHour && h < 7) return 'dawn';
   if (h >= 7 && h < 17) return 'day';
-  if (h >= 17 && h < 19) return 'dusk';
+  if (h >= 17 && h < solarOrbit.sunsetHour) return 'dusk';
   return 'night';
 }
 
@@ -154,14 +150,15 @@ export function formatNextSolarEvent(hour) {
   let kind;
   let targetName;
   let diffHours;
-  if (h >= 5 && h < 17) {
+  const { sunriseHour, sunsetHour } = solarOrbit;
+  if (h >= sunriseHour && h < sunsetHour) {
     kind = 'sunset';
     targetName = '日落';
-    diffHours = 17 - h;
+    diffHours = sunsetHour - h;
   } else {
     kind = 'sunrise';
     targetName = '破晓';
-    diffHours = h >= 17 ? (24 - h + 5) : (5 - h);
+    diffHours = sunriseHour - h + (h >= sunsetHour ? 24 : 0);
   }
   const minutesUntil = Math.max(1, Math.round(diffHours * 60));
   const hrs = Math.floor(minutesUntil / 60);
@@ -203,7 +200,9 @@ export function createWorldClock({ sky, smoke, getPhenology, doc, win, onDawn, o
 
   function syncPhaseFromJump(nextId, cycleDir = 0) {
     if (PHASE_ANCHOR_HOURS[nextId] !== undefined) {
-      hour = PHASE_ANCHOR_HOURS[nextId];
+      const nextHour = PHASE_ANCHOR_HOURS[nextId];
+      if (nextHour !== hour) sky?.setSolarHour?.(nextHour, true);
+      hour = nextHour;
     }
     if (nextId !== lastPhase) {
       const prev = lastPhase;
@@ -391,6 +390,7 @@ export function createWorldClock({ sky, smoke, getPhenology, doc, win, onDawn, o
 
   syncHud(true);
   sky?.setLunarDay?.(dayCount);
+  sky?.setSolarHour?.(hour, false);
 
   function setHour(nextHour) {
     if (!Number.isFinite(nextHour)) return;
@@ -404,8 +404,9 @@ export function createWorldClock({ sky, smoke, getPhenology, doc, win, onDawn, o
       if (targetPhase === 'dawn') onDawn?.(prevPhase, targetPhase);
       onPhaseChange?.(targetPhase, prevPhase);
     }
+    sky?.setSolarHour?.(hour, false);
     syncHud(true);
-  sky?.setLunarDay?.(dayCount);
+    sky?.setLunarDay?.(dayCount);
   }
 
   function update(dt) {
@@ -443,13 +444,14 @@ export function createWorldClock({ sky, smoke, getPhenology, doc, win, onDawn, o
           }
         }
       }
+      if (hour !== prevHour) sky?.setSolarHour?.(hour);
       const nextPhase = hourToPhase(hour);
       if (nextPhase !== lastPhase) {
         const prev = lastPhase;
         const naturalDur = speedScale <= 1.5 ? 4.5 : (speedScale <= 5 ? 2.4 : 1.4);
         origSetTime?.(nextPhase, { duration: naturalDur });
         lastPhase = sky?.timeId || nextPhase;
-        if (lastPhase === 'dawn' || (prevHour < 5 && hour >= 5)) {
+        if (lastPhase === 'dawn' || (prevHour < solarOrbit.sunriseHour && hour >= solarOrbit.sunriseHour)) {
           onDawn?.(prev, lastPhase);
         }
         onPhaseChange?.(lastPhase, prev);
@@ -481,6 +483,7 @@ export function createWorldClock({ sky, smoke, getPhenology, doc, win, onDawn, o
       day: mod.day,
       hour24: mod.hour24,
       minute: mod.minute,
+      minuteOfDay: mod.hour24 * 60 + mod.minute,
       phase: sky?.timeId || hourToPhase(hour),
       auto,
       speedScale,

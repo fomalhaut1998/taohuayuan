@@ -9,9 +9,13 @@ function lcg(seed) {
   };
 }
 
+// 晒谷场（x, z, 半径）：夯土面由 thresh() 铺成，边缘一圈羽化进地形。
+// 导出给 main.js 的撒布 reject 用，免得草花碎石与地贴压在晒谷场上。
+export const THRESH_YARDS = [[44, -128, 6.4]];
+
 // 合并几何的小工具：所有家什烘进一个 mesh，村子里的零碎只花一个 draw call
 function sink() {
-  return { pos: [], nor: [], col: [] };
+  return { pos: [], nor: [], col: [], fea: [] };
 }
 
 const _m = new THREE.Matrix4();
@@ -26,6 +30,8 @@ function push(sk, geo, mat, color) {
   const n = g.attributes.normal.array;
   // 花团几何自带逐面明度（红通道）；其余几何没有 color 属性，系数一律为 1。
   const vc = g.attributes.color ? g.attributes.color.array : null;
+  // 只有晕进地表的顶点需要元数据：记录 RGB 偏移与权重，不给全合批写空权重。
+  const fg = g.attributes.feather ? g.attributes.feather.array : null;
   _n.getNormalMatrix(mat);
   for (let i = 0; i < p.length; i += 3) {
     _v.set(p[i], p[i + 1], p[i + 2]).applyMatrix4(mat);
@@ -33,7 +39,26 @@ function push(sk, geo, mat, color) {
     _v.set(n[i], n[i + 1], n[i + 2]).applyMatrix3(_n).normalize();
     sk.nor.push(_v.x, _v.y, _v.z);
     const s = vc ? vc[i] : 1;
+    const weight = fg ? fg[i / 3] : 0;
+    if (weight > 0) sk.fea.push(sk.col.length, weight);
     sk.col.push(color.r * s, color.g * s, color.b * s);
+  }
+}
+
+// 从调用方已写好的本季土色晕入当前地形网格；换季和建模初始共用这一部。
+export function blendPropsGroundColor(geo, sampleGroundColor) {
+  const feather = geo.userData.groundFeather;
+  if (!feather || !sampleGroundColor) return;
+  const dst = geo.attributes.color.array;
+  const pos = geo.attributes.position.array;
+  const tmp = new THREE.Color();
+  for (let v = 0; v < feather.offsets.length; v++) {
+    const i = feather.offsets[v];
+    const w = feather.weights[v];
+    const c = sampleGroundColor(pos[i], pos[i + 2], tmp);
+    dst[i] += (c.r - dst[i]) * w;
+    dst[i + 1] += (c.g - dst[i + 1]) * w;
+    dst[i + 2] += (c.b - dst[i + 2]) * w;
   }
 }
 
@@ -113,6 +138,88 @@ function wellCanopyGeometry() {
   return g;
 }
 
+const TAU = Math.PI * 2;
+
+// 沿每个角区写入中心扇面和环带；同一个顶点只取一次地面高度。
+function groundDiscGeometry(rings, segs, pointAt, heightAt, normalAt) {
+  const pos = [], nor = [], col = [], fea = [];
+  const sampleNormal = new THREE.Vector3();
+  const point = (ring, j) => {
+    const [x, z] = pointAt(ring.f, j / segs * TAU);
+    const y = heightAt(x, z) + ring.lift;
+    const n = ring.fea > 0 && normalAt ? normalAt(x, z, sampleNormal).toArray() : null;
+    return { x, y, z, tone: ring.tone, fea: ring.fea, n };
+  };
+  const centre = point(rings[0], 0);
+  const rows = rings.slice(1).map(ring => Array.from({ length: segs }, (_, j) => point(ring, j)));
+  function tri(A, B, C) {
+    const ux = B.x - A.x, uy = B.y - A.y, uz = B.z - A.z;
+    const vx = C.x - A.x, vy = C.y - A.y, vz = C.z - A.z;
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const len = Math.hypot(nx, ny, nz) || 1;
+    nx /= len; ny /= len; nz /= len;
+    for (const v of [A, B, C]) {
+      pos.push(v.x, v.y, v.z);
+      if (v.n) {
+        const w = v.fea;
+        sampleNormal.set(nx + (v.n[0] - nx) * w, ny + (v.n[1] - ny) * w, nz + (v.n[2] - nz) * w).normalize();
+        nor.push(sampleNormal.x, sampleNormal.y, sampleNormal.z);
+      } else {
+        nor.push(nx, ny, nz);
+      }
+      col.push(v.tone, v.tone, v.tone);
+      fea.push(v.fea);
+    }
+  }
+  for (let j = 0; j < segs; j++) {
+    const next = (j + 1) % segs;
+    tri(centre, rows[0][next], rows[0][j]);
+    for (let i = 0; i < rows.length - 1; i++) {
+      const A = rows[i][j], B = rows[i + 1][j], C = rows[i + 1][next], D = rows[i][next];
+      tri(A, C, B);
+      tri(A, D, C);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('feather', new THREE.Float32BufferAttribute(fea, 1));
+  return g;
+}
+
+// 用实绘顶点查询场面。角区内只有 7 个三角，无需为一处场面逐面遍历或分配对象。
+function groundDiscTop(geo, x, z, segs, outerR) {
+  const pos = geo.attributes.position.array;
+  const sectorStride = pos.length / segs;
+  function sectorTop(sector, px, pz) {
+    const first = sector * sectorStride;
+    for (let i = first; i < first + sectorStride; i += 9) {
+      const dx = px - pos[i], dz = pz - pos[i + 2];
+      const ux = pos[i + 3] - pos[i], uz = pos[i + 5] - pos[i + 2];
+      const vx = pos[i + 6] - pos[i], vz = pos[i + 8] - pos[i + 2];
+      const det = ux * vz - uz * vx;
+      const u = (dx * vz - dz * vx) / det;
+      const v = (ux * dz - uz * dx) / det;
+      if (u >= -1e-7 && v >= -1e-7 && u + v <= 1 + 1e-7) {
+        return pos[i + 1] * (1 - u - v) + pos[i + 4] * u + pos[i + 7] * v;
+      }
+    }
+    return -Infinity;
+  }
+  return function (px, pz) {
+    const dx = px - x, dz = pz - z;
+    if (dx * dx + dz * dz > outerR * outerR) return -Infinity;
+    const a = Math.atan2(dz, dx);
+    const sector = Math.floor((a < 0 ? a + TAU : a) * segs / TAU) % segs;
+    const py = sectorTop(sector, px, pz);
+    if (py > -Infinity) return py;
+    // Float32 世界坐标会让共用的径向边略偏出理想角区。
+    const prev = sectorTop((sector + segs - 1) % segs, px, pz);
+    return prev > -Infinity ? prev : sectorTop((sector + 1) % segs, px, pz);
+  };
+}
+
 const RES = {
   box: new THREE.BoxGeometry(1, 1, 1),
   vat: openVesselGeometry('vat'),
@@ -139,6 +246,7 @@ export function createProps(cfg, field, houses, plots, road) {
   // 免得图和景各说各话（图上有井、场景里没有之类）。
   const marks = [];
   const blockers = [];
+  const yards = [];
   function addBlocker(x, z, hw, hd, rot, minY, maxY, source, part) {
     blockers.push({ x, z, hw, hd, rot: rot || 0, minY, maxY, source, part });
   }
@@ -166,6 +274,8 @@ export function createProps(cfg, field, houses, plots, road) {
   // 只生成少量共享模板后烘入静态批次；柔和明暗避免宝石/拼球感。
   const tp = cfg.tree || {};
   const faceShade = tp.faceShade || [0.82, 1.12];
+  const underside = Math.max(0.86, faceShade[0]);
+  const cap = Math.min(1.10, faceShade[1]);
   const puffSeed = tp.seed ?? 9137;
   // 变体仅改变局部叶簇的相位，绝不消费世界布置的 rand。
   const puffPool = [];
@@ -179,7 +289,9 @@ export function createProps(cfg, field, houses, plots, road) {
       const yy = y < 0 ? y * 0.56 : y * (0.86 + 0.14 * Math.cos(a * 2 + i));
       p.setXYZ(j, x * notch, yy, z * notch);
       if (vc) {
-        const s = vc.getX(j) * (y < 0 ? 0.89 : 1.03);
+        // Same neutral height ramp on all copies of a vertex, with no face seams.
+        const t = THREE.MathUtils.smoothstep(y, -0.24, 0.32);
+        const s = underside + (cap - underside) * t;
         vc.setXYZ(j, s, s, s);
       }
     }
@@ -643,46 +755,81 @@ export function createProps(cfg, field, houses, plots, road) {
 
   // ---------- 晒谷场 ----------
   function thresh(x, z, r) {
-    const gy = field.sample(x, z);
-    const b = { x: x, y: gy, z: z, rot: 0 };
+    const terrainTop = (px, pz) => typeof field.sampleMesh === 'function' ? field.sampleMesh(px, pz) : field.sample(px, pz);
+    const identity = new THREE.Matrix4();
     const tHay = [];
     const tGrain = [];
-    // 夯实的土面（加厚土台裙边，在微坡地上也严丝合缝不悬空）
-    put(RES.cyl10, b, 0, -0.16, 0, r * 2, 0.56, r * 2, cStraw.clone().offsetHSL(0, -0.06, -0.09), 0);
-    put(RES.cyl10, b, 0, 0.1, 0, r * 1.5, 0.06, r * 1.5, cStraw.clone().offsetHSL(0, -0.05, -0.03), 0);
+    // Three-point fades and a buried runout follow the actual terrain triangles. Keep the
+    // old 320-triangle allocation: 140 for the floor, 2×30 for straw, 4×30 for grain.
+    const yardRings = [
+      { f: 0, lift: 0.13, tone: 1.06, fea: 0 },
+      { f: 0.55, lift: 0.12, tone: 1.03, fea: 0 },
+      { f: 0.82, lift: 0.09, tone: 0.98, fea: 0.16 },
+      { f: 0.99, lift: 0.035, tone: 0.92, fea: 1 },
+      { f: 1.14, lift: -0.3, tone: 0.86, fea: 1 }
+    ];
+    const segs = 20;
+    const ripple = 0.04;
+    const outerR = r * yardRings.at(-1).f * (1 + ripple) + 0.0001;
+    const yardGeo = groundDiscGeometry(yardRings, segs, function (f, a) {
+      const amt = Math.min(1, Math.max(0, (f - 0.6) / 0.4)) * ripple;
+      const rr = r * f * (1 + amt * (0.6 * Math.sin(3 * a + 1.3) + 0.4 * Math.sin(7 * a + 0.4)));
+      return [x + Math.cos(a) * rr, z + Math.sin(a) * rr];
+    }, terrainTop, field.normalAt);
+    const yardTop = groundDiscTop(yardGeo, x, z, segs, outerR);
+    const supportingTop = (px, pz) => Math.max(terrainTop(px, pz), yardTop(px, pz));
+    const at = (lx, lz) => ({ x: x + lx, y: supportingTop(x + lx, z + lz), z: z + lz, rot: 0 });
+    yards.push({ x, z, r, outerR, top: yardTop, firstVertex: sk.pos.length / 3, vertexCount: yardGeo.attributes.position.count });
+    push(sk, yardGeo, identity, cStraw.clone().offsetHSL(0, -0.05, -0.06));
     // 两座草垛
     for (let i = 0; i < 2; i++) {
       const a = 1.1 + i * 2.3;
       const hx = Math.cos(a) * r * 0.62;
       const hz = Math.sin(a) * r * 0.62;
+      const hb = at(hx, hz);
       tHay.push([x + hx, z + hz]);
-      put(RES.hay, b, hx, 0, hz, 2.0, 2.0, 2.0, cStraw.clone().offsetHSL(0, 0, (rand() - 0.5) * 0.07), rand());
-      put(RES.cyl6, b, hx, 2.05, hz, 0.13, 0.4, 0.13, cWoodDark, 0);
-      // 草垛下压一圈散草
-      put(RES.cyl10, b, hx, 0.14, hz, 2.4, 0.06, 2.4, cStraw.clone().offsetHSL(0, 0, -0.06), 0);
-      const hgy = field.sample(x + hx, z + hz);
-      addBlocker(x + hx, z + hz, 0.92, 0.92, 0, hgy - 0.1, hgy + 2.15, 'props-thresh-hay', 'hay');
+      put(RES.hay, hb, 0, 0, 0, 2.0, 2.0, 2.0, cStraw.clone().offsetHSL(0, 0, (rand() - 0.5) * 0.07), rand());
+      put(RES.cyl6, hb, 0, 2.05, 0, 0.13, 0.4, 0.13, cWoodDark, 0);
+      // 草垛下压一圈散草（贴地圆片）
+      push(sk, groundDiscGeometry([
+        { f: 0, lift: 0.03, tone: 1, fea: 0 },
+        { f: 0.6, lift: 0.03, tone: 1, fea: 0 },
+        { f: 1, lift: -0.04, tone: 0.94, fea: 0 }
+      ], 10, function (f, b) {
+        return [hb.x + Math.cos(b) * 1.2 * f, hb.z + Math.sin(b) * 1.2 * f];
+      }, supportingTop), identity, cStraw.clone().offsetHSL(0, 0, -0.06));
+      addBlocker(x + hx, z + hz, 0.92, 0.92, 0, hb.y - 0.1, hb.y + 2.15, 'props-thresh-hay', 'hay');
     }
     // 石碾：碾盘 + 躺在盘上的石磙
     const px = -r * 0.15;
     const pz = r * 0.28;
-    put(RES.cyl10, b, px, 0.16, pz, 2.3, 0.2, 2.3, cStone, 0);
-    put(RES.cyl10, b, px, 0.46, pz, 0.95, 0.5, 0.95, cStone.clone().offsetHSL(0, 0, 0.05), 0);
-    put(RES.cyl8, b, px + 0.62, 0.42, pz, 0.7, 1.35, 0.7, cStone.clone().offsetHSL(0, 0, 0.09), 0, Math.PI * 0.5);
-    put(RES.box, b, px + 0.62, 0.42, pz, 0.1, 0.1, 1.5, cWood, 0);
-    const rgy = field.sample(x + px, z + pz);
-    addBlocker(x + px + 0.15, z + pz, 1.05, 0.98, 0, rgy - 0.1, rgy + 0.78, 'props-thresh-roller', 'roller');
-    // 摊开晒的谷子：几片浅黄
+    const rb = at(px, pz);
+    put(RES.cyl10, rb, 0, 0.06, 0, 2.3, 0.2, 2.3, cStone, 0);
+    put(RES.cyl10, rb, 0, 0.41, 0, 0.95, 0.5, 0.95, cStone.clone().offsetHSL(0, 0, 0.05), 0);
+    put(RES.cyl8, rb, 0.62, 0.51, 0, 0.7, 1.35, 0.7, cStone.clone().offsetHSL(0, 0, 0.09), 0, Math.PI * 0.5);
+    put(RES.box, rb, 0.62, 0.51, 0, 0.1, 0.1, 1.5, cWood, 0);
+    addBlocker(x + px + 0.15, z + pz, 1.05, 0.98, 0, rb.y - 0.1, rb.y + 0.78, 'props-thresh-roller', 'roller');
+    // 摊开晒的谷子：几片浅黄（贴地椭圆片）
     for (let i = 0; i < 4; i++) {
       const a = rand() * 6.28;
       const rr = r * (0.25 + rand() * 0.4);
       const gw = 1.6 + rand() * 0.9;
       const gd = 1.2 + rand() * 0.7;
       const grot = rand();
-      tGrain.push([x + Math.cos(a) * rr, z + Math.sin(a) * rr, gw, gd, grot]);
-      put(RES.cyl10, b, Math.cos(a) * rr, 0.13, Math.sin(a) * rr,
-        gw, 0.03, gd,
-        cStraw.clone().offsetHSL(0.01, 0.05, 0.06), grot);
+      const gx = Math.cos(a) * rr;
+      const gz = Math.sin(a) * rr;
+      const cg = Math.cos(grot);
+      const sg = Math.sin(grot);
+      tGrain.push([x + gx, z + gz, gw, gd, grot]);
+      push(sk, groundDiscGeometry([
+        { f: 0, lift: 0.014, tone: 1, fea: 0 },
+        { f: 0.72, lift: 0.014, tone: 1, fea: 0 },
+        { f: 1, lift: -0.02, tone: 0.95, fea: 0 }
+      ], 10, function (f, b) {
+        const lx = Math.cos(b) * gw * 0.5 * f;
+        const lz = Math.sin(b) * gd * 0.5 * f;
+        return [x + gx + lx * cg + lz * sg, z + gz - lx * sg + lz * cg];
+      }, supportingTop), identity, cStraw.clone().offsetHSL(0.01, 0.05, 0.06));
     }
     marks.push({ kind: 'thresh', x: x, z: z, rot: 0, r: r, hay: tHay, roller: [x + px, z + pz], grain: tGrain });
   }
@@ -784,7 +931,7 @@ export function createProps(cfg, field, houses, plots, road) {
   const wp = road.at(road.total * 0.47);
   well(wp.x + wp.nx * 3.4, wp.z + wp.nz * 3.4);
   // 晒谷场：村子中段靠田的一侧
-  thresh(44, -128, 6.4);
+  for (const [tx, tz, tr] of THRESH_YARDS) thresh(tx, tz, tr);
 
   // ---------- 村道两旁的散件 ----------
   // 11 栋房子铺在 176m 的村道上，屋与屋之间全是草坪，村子才显得空。
@@ -1003,10 +1150,21 @@ export function createProps(cfg, field, houses, plots, road) {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(sk.pos, 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(sk.nor, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(sk.col, 3));
+  const count = sk.fea.length / 2;
+  const offsets = new Uint32Array(count), weights = new Float32Array(count), authored = new Float32Array(count * 3);
+  const base = geo.attributes.color.array;
+  for (let v = 0; v < count; v++) {
+    const i = sk.fea[v * 2];
+    offsets[v] = i;
+    weights[v] = sk.fea[v * 2 + 1];
+    authored.set(base.subarray(i, i + 3), v * 3);
+  }
+  geo.userData.groundFeather = { offsets, weights, authored };
+  if (typeof field.meshColorAt === 'function') blendPropsGroundColor(geo, field.meshColorAt);
   const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
   mesh.name = 'village-props';
   const group = new THREE.Group();
   group.name = 'props';
   group.add(mesh);
-  return { group: group, tris: sk.pos.length / 9, marks: marks, blockers: blockers };
+  return { group: group, tris: sk.pos.length / 9, marks: marks, blockers: blockers, yards: yards };
 }

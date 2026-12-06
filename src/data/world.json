@@ -423,8 +423,8 @@
       "day": {
         "name": "昼",
         "hint": "日头正好，桃林里只剩风声",
-        "skyTop": "#7FA7C9",
-        "skyBottom": "#C5D8E2",
+        "skyTop": "#5890C6",
+        "skyBottom": "#B2D2E6",
         "fogColor": "#BAD8E7",
         "cloudColor": "#FFFFFF",
         "cloudCover": 0.29,

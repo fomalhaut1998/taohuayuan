@@ -187,6 +187,7 @@ export function attachGroundSurface(field, initial = {}) {
   const ribbons = [];
   const rotPads = [];
   const discs = [];
+  const yards = [];
   const aabbPads = [];
   const bridges = [];
   const addedKeys = new Set();
@@ -195,6 +196,7 @@ export function attachGroundSurface(field, initial = {}) {
   let idxBridges = 0;
   let idxRotPads = 0;
   let idxDiscs = 0;
+  let idxYards = 0;
   let idxAabbPads = 0;
   let ribCapacity = 0;
   let ribStamp = new Uint32Array(0);
@@ -211,7 +213,7 @@ export function attachGroundSurface(field, initial = {}) {
     const key = cellKey(gx, gz);
     let cell = grid.get(key);
     if (!cell) {
-      cell = { segs: null, bridges: null, rotPads: null, discs: null, aabbPads: null };
+      cell = { segs: null, bridges: null, rotPads: null, discs: null, yards: null, aabbPads: null };
       grid.set(key, cell);
     }
     return cell;
@@ -268,6 +270,11 @@ export function attachGroundSurface(field, initial = {}) {
       const d = discs[i];
       const rOut = d.r + d.bevel;
       addBoxToGrid(d.x - rOut, d.x + rOut, d.z - rOut, d.z + rOut, 'discs', i);
+    }
+    while (idxYards < yards.length) {
+      const i = idxYards++;
+      const { x, z, outerR } = yards[i];
+      addBoxToGrid(x - outerR, x + outerR, z - outerR, z + outerR, 'yards', i);
     }
     while (idxAabbPads < aabbPads.length) {
       const i = idxAabbPads++;
@@ -486,26 +493,8 @@ export function attachGroundSurface(field, initial = {}) {
       });
     }
 
-    if (props?.marks) {
-      addOnce('props-thresh', () => {
-        for (let i = 0; i < props.marks.length; i++) {
-          const m = props.marks[i];
-          if (m.kind !== 'thresh') continue;
-          const r = m.r || 6.4;
-          const gy = Number.isFinite(m.y) ? m.y : field.sample(m.x, m.z);
-          discs.push({
-            x: m.x,
-            z: m.z,
-            r,
-            rSq: r * r,
-            bevel: 0.35,
-            rOuterSq: (r + 0.35) * (r + 0.35),
-            y: gy + 0.125,
-            material: 'dirt',
-            rank: 1
-          });
-        }
-      });
+    if (props?.yards?.length) {
+      addOnce('props-thresh', () => { yards.push(...props.yards); });
     }
 
     if (world?.hinterland?.paths) {
@@ -836,11 +825,28 @@ export function attachGroundSurface(field, initial = {}) {
     syncGrid();
   }
 
+  function yardSurface(indices, x, z) {
+    let y = -Infinity;
+    if (indices) {
+      for (let i = 0; i < indices.length; i++) {
+        const py = yards[indices[i]].top(x, z);
+        if (py > y) y = py;
+      }
+    }
+    return y;
+  }
+
+  function yardTerrainY(x, z) {
+    return typeof field.sampleMesh === 'function' ? field.sampleMesh(x, z) : field.sample(x, z);
+  }
+
   function walkSurface(x, z) {
-    const baseY = baseTerrainY(field, x, z);
     const cell = grid.get(cellKey(Math.floor(x / CELL_SIZE), Math.floor(z / CELL_SIZE)));
-    if (!cell) return baseY;
-    let bestY = baseY;
+    if (!cell) return baseTerrainY(field, x, z);
+    const yardY = yardSurface(cell.yards, x, z);
+    // 晒谷场边缘和实绘三角地形相交，不该在压进草地的外圈又被双线性底面抬起。
+    const baseY = yardY > -Infinity ? yardTerrainY(x, z) : baseTerrainY(field, x, z);
+    let bestY = Math.max(baseY, yardY);
 
     const segs = cell.segs;
     if (segs) {
@@ -1060,6 +1066,7 @@ export function attachGroundSurface(field, initial = {}) {
     }
 
     if (bestRank < 1) {
+      if (cell.yards && yardSurface(cell.yards, x, z) > yardTerrainY(x, z)) return 'dirt';
       const cellAabbPads = cell.aabbPads;
       if (cellAabbPads) {
         for (let i = 0; i < cellAabbPads.length; i++) {

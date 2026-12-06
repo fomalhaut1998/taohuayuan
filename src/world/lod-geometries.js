@@ -118,15 +118,18 @@ export function syncLodVertexColors(source, lodGeo, splitY = 2.0) {
   const roles = lodGeo?.userData?.lodRoles;
   if (!sPos || !sCol || !dCol || !roles) return;
 
+  const peachBands = source.geometry.userData.peachColorBands;
   let stR = 0, stG = 0, stB = 0, stN = 0;
   let caR = 0, caG = 0, caB = 0, caN = 0;
   let tpR = 0, tpG = 0, tpB = 0, tpN = 0;
   const step = Math.max(1, Math.floor(sPos.count / 600));
   for (let i = 0; i < sPos.count; i += step) {
-    const y = sPos.getY(i);
+    // The peach proxy has no buds: average bark and flower colors separately,
+    // even where a low flower sits below a fork. Other LODs keep the Y split.
+    if (peachBands && i >= peachBands.budStart) break;
     const r = sCol.getX(i), g = sCol.getY(i), b = sCol.getZ(i);
     const ny = sNor ? sNor.getY(i) : 0;
-    if (y < splitY) {
+    if (peachBands ? i < peachBands.blossomStart : sPos.getY(i) < splitY) {
       stR += r; stG += g; stB += b; stN++;
     } else if (ny > 0.22) {
       tpR += r; tpG += g; tpB += b; tpN++;
@@ -365,10 +368,11 @@ export function createFarGrassGeometry(source, blades = 3) {
   const cx = (min.x + max.x) * 0.35;
   const cz = (min.z + max.z) * 0.35;
   for (let i = 0; i < count; i++) {
-    const yaw = (i / count) * Math.PI * 2 + 0.35;
+    // Two opposing blades would be edge-on together; use a transverse pair.
+    const yaw = 0.35 + i * (count === 2 ? Math.PI * 0.5 : Math.PI * 2 / count);
     const ox = cx + Math.cos(yaw) * rad * 0.22;
     const oz = cz + Math.sin(yaw) * rad * 0.22;
-    b.addBladeWedge(ox, min.y, oz, yaw, rad * 0.88, h * (0.86 + (i % 2) * 0.11), 0.098, cGrass);
+    b.addBladeWedge(ox, min.y, oz, yaw, rad * 0.88, h * (0.86 + (i % 2) * 0.11), count === 2 ? 0.112 : 0.098, cGrass);
   }
   const geo = b.build();
   if (source) syncLodVertexColors(source, geo, 0.18);
@@ -376,19 +380,20 @@ export function createFarGrassGeometry(source, blades = 3) {
 }
 
 /**
- * Far millet clump LOD (10 tris vs 31 tris source = -67.7% tris).
+ * Far millet clump LOD (2 tris per blade vs 31 tris source).
  * Fits local bounds [-0.23..0.22, 0..0.73, -0.26..0.20].
  */
-export function createFarMilletGeometry(source) {
+export function createFarMilletGeometry(source, blades = 5) {
+  const count = Math.max(3, Math.floor(blades));
   const b = makeBuilder();
   const cMillet = new THREE.Color('#A2AF5A');
   const { min, max } = sourceBounds(source, [-0.22, 0, -0.24], [0.21, 0.72, 0.19]);
   const h = Math.max(0.4, max.y - min.y);
   const cx = (min.x + max.x) * 0.5;
   const cz = (min.z + max.z) * 0.5;
-  for (let i = 0; i < 5; i++) {
-    const yaw = (i / 5) * Math.PI * 2 + 0.2;
-    b.addBladeWedge(cx + Math.cos(yaw) * 0.04, min.y, cz + Math.sin(yaw) * 0.04, yaw, 0.17, h * (0.86 + (i % 2) * 0.12), 0.056, cMillet);
+  for (let i = 0; i < count; i++) {
+    const yaw = (i / count) * Math.PI * 2 + 0.2 + (count === 4 && i >= 2 ? 0.30 : 0);
+    b.addBladeWedge(cx + Math.cos(yaw) * 0.04, min.y, cz + Math.sin(yaw) * 0.04, yaw, 0.17, h * (0.86 + (i % 2) * 0.12), count === 4 ? 0.066 : 0.056, cMillet);
   }
   const geo = b.build();
   if (source) syncLodVertexColors(source, geo, 0.30);

@@ -4,6 +4,7 @@ dist
 preview/
 tmp/
 nohup.out
+.dsh/
 .dsh-guard/
 .visual-baseline/
 .visual-round*-baseline/

@@ -52,8 +52,9 @@ assert(at('mountains.update(dt, sky, camera)') > at('sky.update(dt, camera)'), '
 const idxQhComp = main.search(/qinHanCompletion\.update\((?:dt|r6Dt),\s*elapsed,\s*sky,\s*player\.state\)/);
 const idxRainW = main.search(/rainWater\.update\((?:dt|r6Dt),\s*elapsed,\s*sky,\s*camera\)/);
 assert(idxQhComp >= 0 && idxRainW > idxQhComp, 'reuse existing eaves before rain-water update');
-assert(at('contactShadows.update(dt, elapsed, camera, sky)') > at('portalVisibility?.update('), 'contact shadows follow owner/portal visibility');
-assert(at('contactShadows.update(dt, elapsed, camera, sky)') < main.lastIndexOf('staticVisibility.render(renderer, camera)'), 'contacts update before real draw');
+const idxContact = at('contactShadows.update(dt, elapsed, camera, sky, portalState,');
+assert(idxContact > at('portalVisibility?.update('), 'contact and sun shadows follow owner/portal visibility');
+assert(idxContact < main.lastIndexOf('staticVisibility.render(renderer, camera)'), 'contacts update before real draw');
 assert(main.includes('legacyEaves: qinHanCompletion.group'), 'do not duplicate existing roof curtains');
 assert(main.includes('homestead: qinHanHomestead'), 'real buffalo metadata is connected');
 assert(main.includes('staticTargets: contactStaticTargets'), 'village/hinterland/grove/homestead static targets connected');

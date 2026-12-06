@@ -45,10 +45,11 @@ function converge(env, time, weather = 'clear') {
 function stableState() {
   assert.equal(actual.sky.getTwilightState(), state); assert.equal(state.direction, direction); assert.equal(state.color, color);
   near(direction.length(), 1, 'normalized sunlight');
-  colorNear(state.color, actual.lights.sun.color, 'linear actual sunlight color');
+  colorNear(state.color, actual.scene.getObjectByName('sky-sun').material.color, 'linear atmospheric sunlight for the sprite and water');
   assert(direction.distanceTo(actual.lights.sun.position.clone().normalize()) < 1e-10);
 }
-// Accepted day and original night, including weather-modified fog/hills and light.
+const luminance = c => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+// Keep the accepted sky/atmosphere at day and the original night, including weather. Daytime lamps may change hue.
 for (const time of ['day', 'night']) for (const weather of world.sky.weatherOrder) {
   converge(actual, time, weather); converge(legacy, time, weather); stableState();
   near(state.amount, 0, time + ' extra light off'); near(state.dawn, 0, time + ' dawn off'); near(state.dusk, 0, time + ' dusk off');
@@ -63,8 +64,26 @@ for (const time of ['day', 'night']) for (const weather of world.sky.weatherOrde
     near(a.material.opacity ?? 1, b.material.opacity ?? 1, name + ' opacity');
     if (a.material.uniforms?.uOpacity) near(a.material.uniforms.uOpacity.value, b.material.uniforms.uOpacity.value, 'star opacity');
   }
+  colorNear(state.color, legacy.lights.sun.color, time + '/' + weather + ' exact atmospheric sunlight');
   for (const key of ['sun', 'hemi', 'fill']) {
-    colorNear(actual.lights[key].color, legacy.lights[key].color, time + key); near(actual.lights[key].intensity, legacy.lights[key].intensity, key + ' intensity');
+    const a = actual.lights[key], b = legacy.lights[key];
+    if (time === 'night' || weather === 'rain' || key === 'fill') {
+      near(a.intensity, b.intensity, time + '/' + weather + ' ' + key + ' intensity');
+    } else if (key === 'sun') {
+      assert.ok(a.intensity >= b.intensity, time + '/' + weather + ' directional sun strengthens or holds');
+    } else {
+      assert.ok(a.intensity <= b.intensity, time + '/' + weather + ' ambient fill softens or holds');
+    }
+    if (time === 'night' || key === 'fill') colorNear(a.color, b.color, time + key);
+    else near(luminance(a.color), luminance(b.color), time + key + ' neutral luminance');
+  }
+  const aGround = actual.lights.hemi.groundColor, bGround = legacy.lights.hemi.groundColor;
+  if (time === 'night') colorNear(aGround, bGround, 'original night bounced color');
+  else near(luminance(aGround), luminance(bGround), 'day bounced luminance');
+  if (time === 'day' && weather === 'clear') {
+    const warm = c => c.r - c.b;
+    assert.ok(warm(actual.lights.sun.color) > warm(legacy.lights.sun.color), 'direct daylight warms');
+    assert.ok(warm(aGround) < warm(bGround), 'indirect ground fill cools');
   }
   if (time === 'night') near(actual.sky.getAppearance().night, 1, weather + ' independent legacyNight');
 }
@@ -133,5 +152,5 @@ for (const time of ['dawn', 'dusk']) {
   cameraViews[time] = views;
 }
 geometryScene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } });
-console.log(JSON.stringify({ softTwilight: true, exactPreRound4Night: world.sky.weatherOrder, exactAcceptedDay: true,
+console.log(JSON.stringify({ softTwilight: true, exactPreRound4Night: world.sky.weatherOrder, exactAcceptedDayAtmosphere: true,
   stableState: true, dtZero: true, noNewSkyDraws: true, observations, cameraViews, gpuPixels: false }));

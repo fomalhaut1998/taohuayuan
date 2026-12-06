@@ -14,9 +14,9 @@ const SUN_PRESETS = {
 };
 
 const TRANS_COLOR_PRESETS = {
-  dawn: new THREE.Color('#FFD2B8'),
-  day: new THREE.Color('#FFE6D0'),
-  dusk: new THREE.Color('#FFB27E'),
+  dawn: new THREE.Color('#FFD6BC'),
+  day: new THREE.Color('#FFECD6'),
+  dusk: new THREE.Color('#FFB074'),
   night: new THREE.Color('#4B5F78')
 };
 
@@ -42,6 +42,7 @@ uniform float uFloraProxyY;
 varying vec3 vFloraWorldPos;
 varying vec3 vFloraSoftNormal;
 varying float vFloraCanopyMask;
+varying float vFloraCrownGrad;
 `;
 
 const CANOPY_FRAG_HEADER_GLSL = /* glsl */`
@@ -53,6 +54,7 @@ uniform float uFloraBlossom;
 varying vec3 vFloraWorldPos;
 varying vec3 vFloraSoftNormal;
 varying float vFloraCanopyMask;
+varying float vFloraCrownGrad;
 `;
 
 const SWAY_BODY_GLSL = /* glsl */`
@@ -67,17 +69,21 @@ const SWAY_BODY_GLSL = /* glsl */`
       vec4 fwWorld = modelMatrix * vec4(position, 1.0);
       mat3 fwBasis = mat3(modelMatrix);
     #endif
+    vec2 fwWindDir = uFloraWindVec * inversesqrt(max(dot(uFloraWindVec, uFloraWindVec), 0.0001));
+    float fwAlong = dot(fwWorld.xz, fwWindDir);
+    float fwCamBoost = 1.0 + (1.0 - smoothstep(10.0, 38.0, length(fwWorld.xz - cameraPosition.xz))) * 0.42;
+    float fwGustEnv = 0.52 + 0.48 * sin(fwAlong * 0.28 - uFloraWindTime * 2.15 + sin(fwWorld.z * 0.11) * 1.4);
     float fwPhaseA = uFloraWindTime * 1.62 + fwWorld.x * 0.105 + fwWorld.z * 0.085;
     float fwPhaseB = uFloraWindTime * 2.75 - fwWorld.x * 0.19 + fwWorld.z * 0.16 + position.y * 0.65;
-    float fwWave = 0.68 * sin(fwPhaseA) + 0.32 * sin(fwPhaseB);
+    float fwWave = 0.64 * sin(fwPhaseA) + 0.26 * sin(fwPhaseB) + 0.36 * fwGustEnv;
     float fwCross = 0.24 * cos(uFloraWindTime * 2.08 + fwWorld.z * 0.13 - fwWorld.x * 0.11);
     vec2 fwPerp = vec2(-uFloraWindVec.y, uFloraWindVec.x);
-    vec2 fwDisp = (uFloraWindVec * fwWave + fwPerp * fwCross) * (uFloraWindAmp * fwBend);
+    vec2 fwDisp = (uFloraWindVec * fwWave + fwPerp * fwCross) * (uFloraWindAmp * fwBend * fwCamBoost);
     vec3 fwUnitX = fwBasis[0] * inversesqrt(max(dot(fwBasis[0], fwBasis[0]), 0.0001));
     vec3 fwUnitZ = fwBasis[2] * inversesqrt(max(dot(fwBasis[2], fwBasis[2]), 0.0001));
     transformed.x += fwDisp.x * fwUnitX.x + fwDisp.y * fwUnitX.z;
     transformed.z += fwDisp.x * fwUnitZ.x + fwDisp.y * fwUnitZ.z;
-    transformed.y -= min(0.035, dot(fwDisp, fwDisp) * 0.30);
+    transformed.y -= min(0.055, dot(fwDisp, fwDisp) * 0.34);
   }
 `;
 
@@ -102,10 +108,21 @@ ${SWAY_BODY_GLSL}
 
 const CANOPY_NORMAL_VERT_GLSL = /* glsl */`
 {
-  float fwCanopyMask = smoothstep(uFloraCanopyMinY, uFloraCanopyMinY + 0.70, position.y);
+  float fwCanopyMask = smoothstep(uFloraCanopyMinY, uFloraCanopyMinY + 0.65, position.y);
   vFloraCanopyMask = fwCanopyMask;
-  vec2 fwLocalXZ = dot(position.xz, position.xz) > 25.0 ? objectNormal.xz * 0.65 : position.xz;
-  vec3 fwRawDome = vec3(fwLocalXZ.x, max(0.38, position.y - uFloraProxyY), fwLocalXZ.y) + objectNormal * 0.45;
+  bool fwBakedWorld = dot(position.xz, position.xz) > 25.0;
+  vec3 fwRawDome;
+  if (fwBakedWorld) {
+    // World-space baked canopies (e.g., orchard & village leisure groves): compress harsh flat facet jumps into a soft sunlit dome
+    fwRawDome = vec3(objectNormal.x * 0.24, 0.88 + objectNormal.y * 0.24, objectNormal.z * 0.24);
+    vFloraCrownGrad = clamp(0.48 + objectNormal.y * 0.38, 0.15, 1.0);
+  } else {
+    // Local-space instanced tree crowns: compute C0-continuous spherical dome normals purely from vertex position (zero flat-face seams)
+    vec3 fwSphere = vec3(position.x, (position.y - uFloraProxyY) * 0.88 + 0.36, position.z);
+    vec3 fwSphereDir = fwSphere * inversesqrt(max(dot(fwSphere, fwSphere), 0.0001));
+    fwRawDome = fwSphereDir + objectNormal * 0.06;
+    vFloraCrownGrad = clamp((position.y - uFloraCanopyMinY) / max(1.6, (uFloraProxyY - uFloraCanopyMinY) * 2.1 + 0.8), 0.0, 1.0);
+  }
   vec3 fwDomeDir = fwRawDome * inversesqrt(max(dot(fwRawDome, fwRawDome), 0.0001));
   vec3 fwMixNorm = mix(objectNormal, fwDomeDir, fwCanopyMask * uFloraSoftNorm);
   objectNormal = fwMixNorm * inversesqrt(max(dot(fwMixNorm, fwMixNorm), 0.0001));
@@ -118,7 +135,11 @@ const CANOPY_NORMAL_FRAG_GLSL = /* glsl */`
 #include <normal_fragment_begin>
 #ifdef FLAT_SHADED
 {
-  vec3 fwSmoothN = vFloraSoftNormal * inversesqrt(max(dot(vFloraSoftNormal, vFloraSoftNormal), 0.0001));
+  // Continuous 3D painterly leaf-tuft micro-modulation (smooth across shared edges, breaks plastic sphere feel without polygon seams)
+  float fwTuftA = sin(vFloraWorldPos.x * 2.3 + vFloraWorldPos.z * 1.8 + vFloraWorldPos.y * 2.5);
+  float fwTuftB = cos(vFloraWorldPos.z * 2.6 - vFloraWorldPos.x * 2.0 + vFloraWorldPos.y * 1.7);
+  vec3 fwBrush = vec3(fwTuftA * 0.09, 0.04 * fwTuftA * fwTuftB, fwTuftB * 0.09);
+  vec3 fwSmoothN = (vFloraSoftNormal + fwBrush) * inversesqrt(max(dot(vFloraSoftNormal + fwBrush, vFloraSoftNormal + fwBrush), 0.0001));
   #ifdef DOUBLE_SIDED
     fwSmoothN *= faceDirection;
   #endif
@@ -133,15 +154,29 @@ const CANOPY_TRANSLUCENCY_FRAG_GLSL = /* glsl */`
 {
   vec3 fwViewDelta = cameraPosition - vFloraWorldPos;
   vec3 fwViewDir = fwViewDelta * inversesqrt(max(dot(fwViewDelta, fwViewDelta), 0.000001));
-  float fwBack = pow(clamp(dot(-fwViewDir, uFloraSunDir), 0.0, 1.0), 2.2);
+  vec3 fwViewV = mat3(viewMatrix) * fwViewDir;
+  fwViewV *= inversesqrt(max(dot(fwViewV, fwViewV), 0.000001));
+  float fwSunBackCos = clamp(dot(-fwViewDir, uFloraSunDir), 0.0, 1.0);
+  float fwBackBroad = pow(fwSunBackCos, 1.85);
+  float fwBackCore = pow(fwSunBackCos, 4.4);
   vec3 fwSunView = mat3(viewMatrix) * uFloraSunDir;
   fwSunView *= inversesqrt(max(dot(fwSunView, fwSunView), 0.000001));
   float fwNdotL = dot(normal, fwSunView);
   float fwHalf = fwNdotL * 0.5 + 0.5;
   float fwWrap = max(0.0, fwHalf * fwHalf - max(0.0, fwNdotL));
-  vec3 fwBaseTint = diffuseColor.rgb * mix(vec3(0.92, 0.98, 0.90), vec3(1.06, 0.92, 0.95), uFloraBlossom);
-  vec3 fwBackTint = mix(fwBaseTint, fwBaseTint * uFloraTransColor * 1.18, 0.62);
-  vec3 fwVelvet = (fwBaseTint * (0.11 + 0.24 * fwWrap) + fwBackTint * (0.48 * fwBack)) * uFloraTransAmt * vFloraCanopyMask;
+  float fwRim = pow(1.0 - clamp(abs(dot(normal, fwViewV)), 0.0, 1.0), 2.1) * (0.28 + 0.72 * fwHalf);
+  float fwCrownLift = 0.65 + 0.55 * vFloraCrownGrad;
+
+  // Blossom crowns glow rose-ivory when backlit; orchard/mulberry foliage glows sunlit jade-gold
+  vec3 fwBaseTint = diffuseColor.rgb * mix(vec3(0.95, 1.06, 0.86), vec3(1.10, 0.94, 0.98), uFloraBlossom);
+  vec3 fwBackTint = mix(fwBaseTint, fwBaseTint * uFloraTransColor * 1.32, 0.68);
+  vec3 fwRimTint = mix(uFloraTransColor * 0.82, vec3(1.06, 0.92, 0.95) * uFloraTransColor, uFloraBlossom);
+
+  vec3 fwVelvet = (
+    fwBaseTint * (0.14 + 0.30 * fwWrap) * fwCrownLift +
+    fwBackTint * (0.46 * fwBackBroad + 0.34 * fwBackCore) +
+    fwRimTint * diffuseColor.rgb * (0.34 * fwRim * fwCrownLift)
+  ) * (uFloraTransAmt * 1.48) * vFloraCanopyMask;
   outgoingLight += fwVelvet;
 }
 #include <opaque_fragment>
@@ -179,7 +214,7 @@ function classifyMesh(sourceKey, mesh) {
         amp: 0.058,
         minY: 0.22,
         span: 4.5,
-        softCanopy: 0.72,
+        softCanopy: 0.97,
         blossom: 1.0,
         canopyMinY: 1.35,
         proxyY: 2.55
@@ -191,7 +226,7 @@ function classifyMesh(sourceKey, mesh) {
         amp: 0.050,
         minY: 0.22,
         span: 4.5,
-        softCanopy: 0.72,
+        softCanopy: 0.97,
         blossom: 1.0,
         canopyMinY: 1.35,
         proxyY: 2.55
@@ -207,7 +242,7 @@ function classifyMesh(sourceKey, mesh) {
         amp: 0.108,
         minY: 0.20,
         span: 5.0,
-        softCanopy: 0.55,
+        softCanopy: 0.72,
         blossom: 0.18,
         canopyMinY: 1.1,
         proxyY: 2.6
@@ -236,7 +271,7 @@ function classifyMesh(sourceKey, mesh) {
         amp: 0.032,
         minY: 0.15,
         span: 0.85,
-        softCanopy: 0.58,
+        softCanopy: 0.86,
         blossom: 0.25,
         canopyMinY: -0.5,
         proxyY: 0.0
@@ -248,7 +283,7 @@ function classifyMesh(sourceKey, mesh) {
         amp: 0.028,
         minY: 0.10,
         span: 1.2,
-        softCanopy: 0.78,
+        softCanopy: 0.96,
         blossom: 0.22,
         canopyMinY: -1.5,
         proxyY: 0.0
@@ -288,8 +323,8 @@ function classifyMesh(sourceKey, mesh) {
         amp: 0.024,
         minY,
         span,
-        softCanopy: 0.68,
-        blossom: 0.40,
+        softCanopy: 0.94,
+        blossom: 0.52,
         canopyMinY: minY,
         proxyY: minY + span * 0.45
       };
@@ -304,8 +339,8 @@ function classifyMesh(sourceKey, mesh) {
         amp: 0.036,
         minY: 0.12,
         span: 1.8,
-        softCanopy: 0.72,
-        blossom: 0.32,
+        softCanopy: 0.96,
+        blossom: 0.42,
         canopyMinY: -1.2,
         proxyY: 0.0
       };
@@ -315,13 +350,13 @@ function classifyMesh(sourceKey, mesh) {
 
   if (sourceKey === 'valleyBorderlands') {
     if (/^valley-borderlands-pines$/i.test(name)) {
-      return { category: 'borderland-pine', amp: 0.042, minY: 0.35, span: 3.4, softCanopy: 0.52, blossom: 0.08, canopyMinY: 1.4, proxyY: 2.5 };
+      return { category: 'borderland-pine', amp: 0.042, minY: 0.35, span: 3.4, softCanopy: 0.82, blossom: 0.08, canopyMinY: 1.4, proxyY: 2.5 };
     }
     if (/^valley-borderlands-blossoms$/i.test(name)) {
-      return { category: 'borderland-blossom', amp: 0.052, minY: 0.30, span: 3.1, softCanopy: 0.72, blossom: 0.85, canopyMinY: 1.4, proxyY: 2.4 };
+      return { category: 'borderland-blossom', amp: 0.052, minY: 0.30, span: 3.1, softCanopy: 0.96, blossom: 0.90, canopyMinY: 1.4, proxyY: 2.4 };
     }
     if (/^valley-borderlands-bamboo$/i.test(name)) {
-      return { category: 'borderland-bamboo', amp: 0.092, minY: 0.22, span: 4.2, softCanopy: 0.48, blossom: 0.14, canopyMinY: 1.2, proxyY: 2.6 };
+      return { category: 'borderland-bamboo', amp: 0.092, minY: 0.22, span: 4.2, softCanopy: 0.72, blossom: 0.14, canopyMinY: 1.2, proxyY: 2.6 };
     }
     if (/^valley-borderlands-shrubs$/i.test(name)) {
       return { category: 'borderland-shrub', amp: 0.026, minY: 0.10, span: 0.85, softCanopy: 0 };

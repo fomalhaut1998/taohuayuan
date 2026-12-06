@@ -10,13 +10,84 @@ function mulberry32(a) {
   };
 }
 
+// 卷曲桃花瓣造型（8 顶点 6 三角形，微凹瓣腹 + 两侧舒卷弧 + 桃花双裂微缺瓣尖 + 柔和瓣基渐白顶点色）
+function buildCurvedPetalGeometry(length, width, flatOnGround) {
+  const hl = length * 0.5;
+  const hw = width * 0.5;
+  const cup = (flatOnGround ? 0.16 : 0.30) * hw;
+
+  // Local coordinates in XY (for drifting petals, +Y toward tip, +Z curl) or XZ (when flatOnGround)
+  const pts = [
+    [0.00 * hw,  0.02 * hl, -0.45 * cup], // 0: cupped center hollow
+    [0.00 * hw, -1.00 * hl,  0.42 * cup], // 1: tapered petal base (curled gently)
+    [0.78 * hw, -0.34 * hl,  0.22 * cup], // 2: right lower shoulder
+    [0.98 * hw,  0.34 * hl,  0.62 * cup], // 3: right upper lobe
+    [0.42 * hw,  0.98 * hl,  0.92 * cup], // 4: right rounded tip
+    [0.00 * hw,  0.76 * hl,  0.34 * cup], // 5: peach-petal delicate center notch
+    [-0.42 * hw, 0.98 * hl,  0.92 * cup], // 6: left rounded tip
+    [-0.98 * hw, 0.34 * hl,  0.62 * cup], // 7: left upper lobe
+    [-0.78 * hw, -0.34 * hl, 0.22 * cup]  // 8: left lower shoulder
+  ];
+
+  // Subtle base-to-tip tonal modulation (near-white so seasonal material/instance color tints stay 100% faithful)
+  const tones = [
+    [0.95, 0.92, 0.94], // 0: center hollow slightly deeper
+    [0.88, 0.80, 0.84], // 1: warm rose base
+    [0.95, 0.90, 0.92], // 2
+    [0.99, 0.96, 0.97], // 3
+    [1.00, 0.99, 1.00], // 4: pearlescent tip
+    [0.98, 0.96, 0.98], // 5: notch
+    [1.00, 0.99, 1.00], // 6: pearlescent tip
+    [0.99, 0.96, 0.97], // 7
+    [0.95, 0.90, 0.92]  // 8
+  ];
+
+  const pos = new Float32Array(pts.length * 3);
+  const col = new Float32Array(pts.length * 3);
+  for (let i = 0; i < pts.length; i++) {
+    const [x, y, z] = pts[i];
+    if (flatOnGround) {
+      // Rotate -90 deg around X so petal lies gently cupped on XZ ground plane
+      pos[i * 3] = x;
+      pos[i * 3 + 1] = z + 0.48 * cup;
+      pos[i * 3 + 2] = -y;
+    } else {
+      pos[i * 3] = x;
+      pos[i * 3 + 1] = y;
+      pos[i * 3 + 2] = z;
+    }
+    col[i * 3] = tones[i][0];
+    col[i * 3 + 1] = tones[i][1];
+    col[i * 3 + 2] = tones[i][2];
+  }
+
+  const idx = [
+    0, 1, 2,
+    0, 2, 3,
+    0, 3, 4,
+    0, 4, 5,
+    0, 5, 6,
+    0, 6, 7,
+    0, 7, 8,
+    0, 8, 1
+  ];
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 export function createPetals(cfg, field) {
   const rand = mulberry32(776611);
   const count = cfg.count;
 
-  const geo = new THREE.PlaneGeometry(cfg.size, cfg.size * 0.7);
+  const geo = buildCurvedPetalGeometry(cfg.size * 1.12, cfg.size * 0.86, false);
   const mat = new THREE.MeshBasicMaterial({
     color: cfg.color,
+    vertexColors: true,
     side: THREE.DoubleSide,
     transparent: true,
     opacity: 0.96
@@ -85,9 +156,8 @@ export function createFallenPetals(cfg, field, spots, curve, waterLevel) {
   const rand = mulberry32(918273);
   const count = cfg.count;
 
-  const geo = new THREE.PlaneGeometry(1, 0.72);
-  geo.rotateX(-Math.PI / 2);
-  const mat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  const geo = buildCurvedPetalGeometry(1.08, 0.84, true);
+  const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
 
   const mesh = new THREE.InstancedMesh(geo, mat, count);
   mesh.name = 'fallen-petals';

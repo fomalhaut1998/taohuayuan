@@ -195,7 +195,9 @@ const world = JSON.parse(readFileSync('src/data/world.json', 'utf8'));
   }
 
   const original = await readFile(new URL('../src/systems/sound.js', import.meta.url), 'utf8');
-  const moduleSource = original
+  // Keep both test mixers on the same initial gust phase without touching global RNG.
+  const fixtureMath = 'const Math = Object.create(globalThis.Math, { random: { value: () => 0.25 } });\n';
+  const moduleSource = fixtureMath + original
     .replace("import world from '../data/world.json';", 'const world={sound:{},terrain:{}};')
     .replace("import catalogue from '../data/audio-samples.json';", 'const catalogue={version:1,clips:[]};')
     .replace("'./sample-audio.js'", JSON.stringify(new URL('../src/systems/sample-audio.js', import.meta.url).href));
@@ -209,24 +211,26 @@ const world = JSON.parse(readFileSync('src/data/world.json', 'utf8'));
     assert.equal(sound.context.nodes.filter(n => n.kind === 'oscillator').length, 0, 'seasonal beds must not create oscillators');
     sound.setAmbience({ rain: 0, wind: 0.55, night: 0 });
 
-    const drive = (season, snow = 0) => {
-      for (let i = 0; i < 45; i++) {
-        sound.context.currentTime += 0.05;
-        sound.syncWorld(0.05, { phenology: season, rain: 0, snow, isNight: false, timeId: 'day' });
-        sound.update(0.05, i * 0.05, null, { x: 30, y: 2, z: -120 }, false);
+    // Compare procedural gain with and without the recorded loops at identical times.
+    const drive = (mixer, season, snow = 0) => {
+      for (let i = 0; i < 65; i++) {
+        mixer.context.currentTime += 0.05;
+        mixer.syncWorld(0.05, { phenology: season, rain: 0, snow, isNight: false, timeId: 'day' });
+        mixer.update(0.05, i * 0.05, null, { x: 30, y: 2, z: -120 }, false);
       }
-      return sound.getStats().beds;
+      return mixer.getStats().beds;
     };
 
-    const bSummer = drive('summer', 0);
+    drive(sound, 'spring');
+    const bSummer = drive(sound, 'summer');
     assert.ok(bSummer.summerCicadaGain > 0.002, 'summer cicada bed must breathe in clear summer day');
     assert.ok(bSummer.autumnGrainGain < 0.0005 && bSummer.winterSnowWindGain < 0.0005, 'non-summer seasonal beds stay hushed in summer');
 
-    const bAutumn = drive('autumn', 0);
+    const bAutumn = drive(sound, 'autumn');
     assert.ok(bAutumn.autumnGrainGain > 0.003, 'autumn grain breeze bed must breathe in autumn');
     assert.ok(bAutumn.summerCicadaGain < 0.0005, 'summer cicada bed fades out in autumn');
 
-    const bWinter = drive('winter', 0.8);
+    const bWinter = drive(sound, 'winter', 0.8);
     assert.ok(bWinter.winterSnowWindGain > 0.005, 'winter snow wind bed must breathe in winter');
     assert.ok(bWinter.autumnGrainGain < 0.0005, 'autumn bed fades out in winter');
 
@@ -252,15 +256,7 @@ const world = JSON.parse(readFileSync('src/data/world.json', 'utf8'));
     assert.equal(recSound.unlock(), true);
     for (let i = 0; i < 40; i++) await Promise.resolve();
     recSound.setAmbience({ rain: 0, wind: 0.55, night: 0 });
-    const driveRec = (season, snow = 0) => {
-      for (let i = 0; i < 65; i++) {
-        recSound.context.currentTime += 0.05;
-        recSound.syncWorld(0.05, { phenology: season, rain: 0, snow, isNight: false, timeId: 'day' });
-        recSound.update(0.05, i * 0.05, null, { x: 30, y: 2, z: -120 }, false);
-      }
-      return recSound.getStats().beds;
-    };
-    const rSpring = driveRec('spring', 0);
+    const rSpring = drive(recSound, 'spring');
     assert.deepEqual(rSpring.recordedSeasonalActive, { spring: true, summer: true, autumn: true, winter: true });
     assert.equal(recSound.context.nodes.filter(n => n.kind === 'oscillator').length, 0, 'recorded seasonal beds must create zero oscillators');
     const recLoops = recSound.context.nodes.filter(n => n.kind === 'source' && n.loop && n.loopEnd > 10);
@@ -272,16 +268,16 @@ const world = JSON.parse(readFileSync('src/data/world.json', 'utf8'));
     assert.ok(rSpring.recordedSpringGain > 0.05, 'spring recorded birdsong bed active in spring');
     assert.ok(rSpring.recordedSummerGain < 0.0005 && rSpring.recordedAutumnGain < 0.0005 && rSpring.recordedWinterGain < 0.0005);
 
-    const rSummer = driveRec('summer', 0);
+    const rSummer = drive(recSound, 'summer');
     assert.ok(rSummer.recordedSummerGain > 0.04, 'summer recorded cicada bed active in summer');
     assert.ok(rSummer.recordedSpringGain < 0.0005, 'spring recorded bed fades out in summer');
     assert.ok(rSummer.summerCicadaGain < bSummer.summerCicadaGain * 0.35, 'procedural summer cicada ducks when recorded loop is active');
 
-    const rAutumn = driveRec('autumn', 0);
+    const rAutumn = drive(recSound, 'autumn');
     assert.ok(rAutumn.recordedAutumnGain > 0.04, 'autumn recorded foliage-wind bed active in autumn');
     assert.ok(rAutumn.autumnGrainGain < bAutumn.autumnGrainGain * 0.35, 'procedural autumn grain ducks when recorded loop is active');
 
-    const rWinter = driveRec('winter', 0.8);
+    const rWinter = drive(recSound, 'winter', 0.8);
     assert.ok(rWinter.recordedWinterGain > 0.04, 'winter recorded cold-wind bed active in winter');
     assert.ok(rWinter.winterSnowWindGain < bWinter.winterSnowWindGain * 0.4, 'procedural winter bed ducks when recorded loop is active');
 

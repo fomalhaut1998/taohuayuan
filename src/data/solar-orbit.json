@@ -1,0 +1,7 @@
+{
+  "phaseHours": { "dawn": 5.75, "day": 9.5, "dusk": 17.75, "night": 21.5 },
+  "sunriseHour": 5,
+  "noonHour": 12,
+  "sunsetHour": 19,
+  "noonElevationDegrees": 72
+}

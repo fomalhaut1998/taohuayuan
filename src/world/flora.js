@@ -352,27 +352,22 @@ const _cBudB = new THREE.Color('#95BC6E');
 const _cRootMoss = new THREE.Color('#3F3D2D');
 const _cTmp = new THREE.Color();
 
-// 圆润多瓣桃花云团：二十面体底胚 + 三瓣云团轮廓 + 柔和逐面明暗 [0.88, 1.07] + 内深外浅花色层次
-function appendBlossomCloud(sink, cx, cy, cz, rx, ry, rz, baseTone, layerBias, rnd, jr, sr) {
+// 同一冠团的相邻面共享色阶：顶层浅粉、侧缘柔粉、内肩和下腹沉绯。
+function appendBlossomCloud(sink, cx, cy, cz, rx, ry, rz, baseTone, layerBias, crownX, crownZ, rnd, jr) {
   const p = _baseIcosa.attributes.position.array;
   const cache = new Map();
   const phase = rnd() * Math.PI * 2;
   const jMin = Math.max(0.89, jr ? jr[0] : 0.90);
   const jMax = Math.min(1.10, jr ? jr[1] : 1.08);
-  const sMin = Math.max(0.88, sr ? sr[0] : 0.88);
-  const sMax = Math.min(1.07, sr ? sr[1] : 1.07);
+  const inwardLen = Math.hypot(crownX - cx, crownZ - cz) || 1;
+  const inwardX = (crownX - cx) / inwardLen;
+  const inwardZ = (crownZ - cz) / inwardLen;
+  // 同株各团共享柔粉底，保留原色的微差和逐株色档。
+  const mainTone = baseTone.clone().lerp(_cPeachMain, 0.68);
 
   for (let i = 0; i < p.length; i += 9) {
-    const shade = sMin + rnd() * (sMax - sMin);
-    const faceY = (p[i + 1] + p[i + 4] + p[i + 7]) / 3;
-    const elev = Math.max(-1, Math.min(1, faceY * 0.72 + layerBias * 0.58));
-    _cTmp.copy(baseTone);
-    if (elev < -0.06) {
-      _cTmp.lerp(_cDeepCarmine, Math.min(0.62, (-elev) * 0.68));
-    } else {
-      _cTmp.lerp(_cPeachMain, 0.22);
-      if (elev > 0.16) _cTmp.lerp(_cBlushTip, Math.min(0.66, (elev - 0.16) * 0.78));
-    }
+    // 原逐面明暗抽样退役；保留抽样位置，确保后续抖点与冠团布局不变。
+    rnd();
 
     const vx = [0, 0, 0], vy = [0, 0, 0], vz = [0, 0, 0];
     for (let k = 0; k < 3; k++) {
@@ -401,16 +396,30 @@ function appendBlossomCloud(sink, cx, cy, cz, rx, ry, rz, baseTone, layerBias, r
     nx /= nl; ny /= nl; nz /= nl;
 
     for (let k = 0; k < 3; k++) {
-      const vLift = vy[k] > cy ? 1.02 : 0.97;
+      const o = i + k * 3;
+      const inner = Math.max(0, inwardX * p[o] + inwardZ * p[o + 2]);
+      const t = THREE.MathUtils.smoothstep(p[o + 1] + layerBias * 0.28 - inner * 0.32, -0.84, 0.86);
+      _cTmp.copy(mainTone)
+        .lerp(_cDeepCarmine, 0.38 * (1 - t) * (1 - t))
+        .lerp(_cBlushTip, 0.52 * t * t);
       sink.pos.push(vx[k], vy[k], vz[k]);
       sink.nor.push(nx, ny, nz);
-      sink.col.push(
-        Math.min(1, _cTmp.r * shade * vLift),
-        Math.min(1, _cTmp.g * shade * vLift),
-        Math.min(1, _cTmp.b * shade * vLift)
-      );
+      sink.col.push(_cTmp.r, _cTmp.g, _cTmp.b);
     }
   }
+}
+
+function finishPeachGeometry(sink, targetExtent, blossomStart, budStart) {
+  matchHorizontalExtent(sink.pos, targetExtent);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(sink.pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(sink.nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(sink.col, 3));
+  // Non-indexed, consecutive wood → blossom → bud vertices. CPU-only roles
+  // stay valid even when pale flower tips no longer match the old RGB heuristic.
+  g.userData.peachColorBands = { blossomStart, budStart };
+  g.computeVertexNormals();
+  return g;
 }
 
 // 一棵近景桃树：三段微弯收分主干、分枝树皮渐变、圆润多瓣桃花云冠与嫩绿春芽
@@ -486,13 +495,14 @@ function makeTreeGeometry(cfg, seed, palette) {
 
   const nCfg = cfg.nearTree || {};
   const njr = nCfg.jitter || [0.90, 1.08];
-  const nsr = [0.88, 1.07];
+  const blossomStart = sink.pos.length / 3;
   for (let i = 0; i < clusters.length; i++) {
     const c = clusters[i];
     const tone = pink[(rnd() * pink.length) | 0].clone().offsetHSL(0.004, 0.02, 0.03 + (rnd() - 0.5) * 0.03);
-    appendBlossomCloud(sink, c[0], c[1], c[2], c[3], c[3] * 0.74, c[3] * 0.96, tone, c[4], rnd, njr, nsr);
+    appendBlossomCloud(sink, c[0], c[1], c[2], c[3], c[3] * 0.74, c[3] * 0.96, tone, c[4], forkX, forkZ, rnd, njr);
   }
 
+  const budStart = sink.pos.length / 3;
   const budA = cfg.greenLeaves ? new THREE.Color(cfg.greenLeaves).lerp(_cBudA, 0.5) : _cBudA;
   for (let i = 0; i < 2; i++) {
     const tp = tips[i % tips.length];
@@ -508,13 +518,7 @@ function makeTreeGeometry(cfg, seed, palette) {
     );
   }
 
-  matchHorizontalExtent(sink.pos, targetExtent);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(sink.pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(sink.nor, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(sink.col, 3));
-  g.computeVertexNormals();
-  return g;
+  return finishPeachGeometry(sink, targetExtent, blossomStart, budStart);
 }
 
 // ---------- 远景树：整棵烘成一个几何、多种形态循环用 ----------
@@ -530,7 +534,6 @@ function makeFarTreeGeometry(cfg, farCfg, seed, palette) {
   const pinks = palette.map(function (c) { return new THREE.Color(c); });
 
   const jr = [0.90, 1.08];
-  const sr = [0.88, 1.07];
   const pickPink = function (mode) {
     const c = pinks[(rnd() * pinks.length) | 0].clone();
     const lShift = mode < 0 ? -0.04 + (rnd() - 0.5) * 0.03 : mode > 0 ? 0.05 + (rnd() - 0.5) * 0.03 : 0.01 + (rnd() - 0.5) * 0.04;
@@ -578,6 +581,7 @@ function makeFarTreeGeometry(cfg, farCfg, seed, palette) {
   }
 
   // 饱满主冠云团 + 3 团圆润多瓣副云团（彻底取代尖锐八面体钻石）
+  const blossomStart = sink.pos.length / 3;
   const coreR = Math.max(0.56, farCfg.coreRadius ?? 0.62);
   appendBlossomCloud(
     sink,
@@ -589,9 +593,10 @@ function makeFarTreeGeometry(cfg, farCfg, seed, palette) {
     crownW * coreR * 0.96,
     pickPink(0),
     0.10,
+    forkX,
+    forkZ,
     rnd,
-    jr,
-    sr
+    jr
   );
 
   const sat = 3;
@@ -613,13 +618,15 @@ function makeFarTreeGeometry(cfg, farCfg, seed, palette) {
       r * 0.95,
       pickPink(i === 0 ? 1 : i === 2 ? -1 : 0),
       layerBias,
+      forkX,
+      forkZ,
       rnd,
-      jr,
-      sr
+      jr
     );
   }
 
   // 1–2 簇细嫩春芽轻缀冠下侧，点出「桃花将谢未谢、新叶初生」
+  const budStart = sink.pos.length / 3;
   const budBase = farCfg.leafColor ? new THREE.Color(farCfg.leafColor).lerp(_cBudA, 0.45) : _cBudA;
   const budCount = 1 + ((seed & 1) ? 1 : 0);
   for (let i = 0; i < budCount; i++) {
@@ -636,13 +643,7 @@ function makeFarTreeGeometry(cfg, farCfg, seed, palette) {
     );
   }
 
-  matchHorizontalExtent(sink.pos, targetExtent);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(sink.pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(sink.nor, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(sink.col, 3));
-  g.computeVertexNormals();
-  return g;
+  return finishPeachGeometry(sink, targetExtent, blossomStart, budStart);
 }
 
 // 外溪桃林：按「成林—留白」重排既有远树，不增树、不改近景、不消耗原随机流。

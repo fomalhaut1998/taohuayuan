@@ -264,10 +264,11 @@ assert.equal(formatModernEraTime(17.75, 1, 'summer').text, '公元386年06月12�
 assert.equal(formatModernEraTime(21.5, 1, 'autumn').text, '公元386年09月18日 21时30分');
 assert.equal(formatModernEraTime(5.75, 13, 'winter').text, '公元387年01月01日 05时45分', 'year/month rollover across New Year works accurately');
 
-// Solar countdown helper (sunrise 05:00 / sunset 17:00)
-assert.equal(formatNextSolarEvent(9.5).label, '距日落约 7小时30分');
-assert.equal(formatNextSolarEvent(16.5).label, '距日落约 30分钟');
-assert.equal(formatNextSolarEvent(17.5).label, '距破晓约 11小时30分');
+// The visual sun sets at 19:00, two hours after the dusk palette starts.
+assert.equal(formatNextSolarEvent(9.5).label, '距日落约 9小时30分');
+assert.equal(formatNextSolarEvent(17.5).label, '距日落约 1小时30分');
+assert.equal(formatNextSolarEvent(18.5).label, '距日落约 30分钟');
+assert.equal(formatNextSolarEvent(19).label, '距破晓约 10小时');
 assert.equal(formatNextSolarEvent(4.3333).label, '距破晓约 40分钟');
 
 // 24 Solar Terms mapping & boundary transitions
@@ -332,7 +333,8 @@ assert.ok(hudToastEl.textContent.includes('节气更迭 · 谷雨'), 'entering a
 mockSeason = 'autumn';
 clock.setHour(18.25);
 assert.equal(hudModernEl.textContent, '公元386年10月02日 18时15分', 'switching season updates modern month/day while keeping elapsed dayCount');
-assert.ok(hudModernEl.title.includes('秋分') && hudModernEl.title.includes('距破晓约'), 'HUD modern time tooltip includes active solar term and sunrise/sunset countdown');
+assert.equal(clock.getState().minuteOfDay, 18 * 60 + 15, 'resume stores the actual sun time');
+assert.ok(hudModernEl.title.includes('秋分') && hudModernEl.title.includes('距日落约 45分钟'), 'HUD modern time tooltip uses the orbit event instead of the dusk boundary');
 assert.equal(hudModernEl.dataset.speed, '1x', 'default clock speed dataset is 1x');
 
 // Shift+click enters 12x 观日影 mode and toggles back cleanly

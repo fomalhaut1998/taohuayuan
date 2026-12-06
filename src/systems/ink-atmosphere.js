@@ -290,6 +290,7 @@ void main() {
   float crestMix = clamp(vRibbonUV.y * 0.65 + f2 * 0.35, 0.0, 1.0);
   vec3 col = mix(uCloudColor * 0.90, uCloudHighlight, crestMix);
   gl_FragColor = vec4(col, alpha);
+  #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `;

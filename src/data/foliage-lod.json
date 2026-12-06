@@ -1,0 +1,16 @@
+{
+  "mulberryLeaves": {"fadeStart": 60, "fadeEnd": 110},
+  "villageBamboo": {"distance": 64, "hysteresis": 10},
+  "hillPines": {"distance": 86, "hysteresis": 12},
+  "hillBamboo": {"distance": 78, "hysteresis": 10},
+  "outerBlossoms": {"distance": 96, "hysteresis": 12},
+  "valleyBlossoms": {"distance": 106, "hysteresis": 12},
+  "outerMaples": {"distance": 94, "hysteresis": 12},
+  "hillCrags": {"distance": 112, "hysteresis": 12},
+  "outerTea": {"distance": 92, "hysteresis": 10},
+  "valleyShrubs": {"distance": 82, "hysteresis": 8},
+  "farPeaches": {"distance": 128, "hysteresis": 14},
+  "grassNear": {"distance": 52, "hysteresis": 8, "blades": 3},
+  "grass": {"distance": 84, "hysteresis": 10, "blades": 2},
+  "millet": {"distance": 62, "hysteresis": 8, "blades": 4}
+}

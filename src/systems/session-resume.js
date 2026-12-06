@@ -41,9 +41,11 @@ export function sanitizeSession(raw) {
     ? raw.regionName.trim().slice(0, 24)
     : '武陵溪';
   const aboardSkiff = Boolean(raw.aboardSkiff);
-  const clockMinute = Number.isFinite(Number(raw.clockMinute))
-    ? ((Number(raw.clockMinute) % 1440) + 1440) % 1440
-    : null;
+  // Older saves normalized a missing minute to 0; don't send a daylight
+  // resume to midnight. A real midnight save still has timeId: 'night'.
+  const minute = raw.clockMinute == null || raw.clockMinute === '' ? NaN : Number(raw.clockMinute);
+  const wrappedMinute = ((minute % 1440) + 1440) % 1440;
+  const clockMinute = Number.isFinite(wrappedMinute) && (wrappedMinute !== 0 || timeId === 'night') ? wrappedMinute : null;
   const clockDay = Number.isFinite(Number(raw.clockDay))
     ? Math.max(0, Math.min(365, Math.floor(Number(raw.clockDay))))
     : null;

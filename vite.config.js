@@ -4,7 +4,7 @@ const FALLBACK_REPO = 'https://github.com/fomalhaut1998/taohuayuan';
 
 function readProjectMeta() {
   const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
-  const version = String(pkg?.version || '1.1.1').trim();
+  const version = String(pkg?.version || '1.2.0').trim();
   const rawRepo = typeof pkg?.repository === 'string' ? pkg.repository : pkg?.repository?.url;
   const repoUrl = String(rawRepo || FALLBACK_REPO)
     .trim()
@@ -65,6 +65,15 @@ export default ({ command }) => ({
             normalized.endsWith('/src/systems/shader-cache-key.js') ||
             normalized.endsWith('/src/systems/observation.js') ||
             normalized.endsWith('/src/systems/mysteries.js') ||
+            normalized.endsWith('/src/systems/modal-state.js') ||
+            normalized.endsWith('/src/systems/world-clock.js') ||
+            normalized.endsWith('/src/systems/field-guide.js') ||
+            normalized.endsWith('/src/systems/field-guide-icons.js') ||
+            normalized.endsWith('/src/systems/scroll-commissions.js') ||
+            normalized.endsWith('/src/systems/project-meta.js') ||
+            normalized.endsWith('/src/systems/spatial-grid.js') ||
+            normalized.endsWith('/src/systems/barrier.js') ||
+            normalized.endsWith('/src/player/pointer-look-filter.js') ||
             normalized.endsWith('/src/world/habitat-details.js') ||
             normalized.endsWith('/src/world/hinterland.js') ||
             normalized.endsWith('/src/world/exterior-exploration.js') ||
@@ -79,8 +88,7 @@ export default ({ command }) => ({
           if (normalized.endsWith('/src/systems/mapdraw.js')) return 'mapdraw';
           if (
             normalized.endsWith('/src/systems/scroll-studio.js') ||
-            normalized.endsWith('/src/systems/scroll-colophons.js') ||
-            normalized.endsWith('/src/systems/scroll-commissions.js')
+            normalized.endsWith('/src/systems/scroll-colophons.js')
           ) return 'scroll-studio';
           if (normalized.endsWith('/src/player/touch-controls.js')) return 'touch-controls';
           if (normalized.endsWith('/src/systems/sound.js') || normalized.endsWith('/src/systems/sample-audio.js')) return 'audio-engine';
@@ -137,7 +145,15 @@ export default ({ command }) => ({
             normalized.endsWith('/src/systems/rain-water.js') ||
             normalized.endsWith('/src/systems/weather.js') ||
             normalized.endsWith('/src/systems/ink-fog.js') ||
-            normalized.endsWith('/src/systems/ink-edge.js')
+            normalized.endsWith('/src/systems/ink-edge.js') ||
+            normalized.endsWith('/src/systems/ink-bloom.js') ||
+            normalized.endsWith('/src/systems/cloud-shadows.js') ||
+            normalized.endsWith('/src/systems/grass-wave-ring.js') ||
+            normalized.endsWith('/src/systems/forest-sunbeams.js') ||
+            normalized.endsWith('/src/systems/wet-surfaces.js') ||
+            normalized.endsWith('/src/systems/landscape-craft.js') ||
+            normalized.endsWith('/src/systems/hearth-window-glow.js') ||
+            normalized.endsWith('/src/systems/water-ripples.js')
           ) return 'atmosphere-fx';
           if (
             normalized.endsWith('/src/systems/river-skiff.js') ||
@@ -170,13 +186,9 @@ export default ({ command }) => ({
             normalized.endsWith('/src/player/controller.js') ||
             normalized.endsWith('/src/player/touch-controls-lazy.js') ||
             normalized.endsWith('/src/systems/opening-curtain.js') ||
-            normalized.endsWith('/src/systems/project-meta.js') ||
             normalized.endsWith('/src/systems/footstep-fx.js') ||
-            normalized.endsWith('/src/systems/world-clock.js') ||
             normalized.endsWith('/src/systems/tactile-props.js') ||
             normalized.endsWith('/src/systems/interaction.js') ||
-            normalized.endsWith('/src/systems/field-guide.js') ||
-            normalized.endsWith('/src/systems/modal-state.js') ||
             normalized.endsWith('/src/systems/scroll-studio-lazy.js') ||
             normalized.endsWith('/src/bootstrap/portal-visibility.js') ||
             normalized.endsWith('/src/bootstrap/world-registry.js')
