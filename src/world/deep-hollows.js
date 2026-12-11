@@ -1391,11 +1391,16 @@ export function createDeepHollows(options = {}) {
     dynBatch.commit();
 
     const deepNight = timeId === 'night';
+    const rainAmt = Number(sky?.rainIntensity ?? 0) || 0;
+    const snowAmt = Number(sky?.snowIntensity ?? 0) || 0;
+    const weatherId = sky?.weatherId || '';
+    const wetWeather = rainAmt > 0.22 || snowAmt > 0.22 || weatherId === 'rain' || weatherId === 'snow';
     const hasPlayer = Boolean(playerState && Number.isFinite(playerState.x) && Number.isFinite(playerState.z));
     rig.begin();
     for (let i = 0; i < villagers.length; i++) {
       const v = villagers[i];
-      v.active = !deepNight;
+      v.active = !deepNight && !(v.role === 'altar_keeper' && wetWeather);
+      v.rainRest = wetWeather ? 1 : 0;
       if (!v.active) continue;
       if (hasPlayer && Math.hypot(playerState.x - v.x, playerState.z - v.z) > 105) continue;
       const isGreet = v.greetUntil > t;
@@ -1409,13 +1414,14 @@ export function createDeepHollows(options = {}) {
         nod: isGreet ? Math.sin(t * 2.1) * 0.05 : 0.03,
         headTurn: isGreet ? 0 : Math.sin(t * 0.52 + i) * 0.16,
         left: [-0.20, 0.94, 0.22],
-        right: [0.20, 0.96 + Math.sin(t * 1.4 + i) * 0.04, 0.26],
+        right: [0.20, 0.96 + (wetWeather ? 0.01 : Math.sin(t * 1.4 + i) * 0.04), 0.26],
         walk: 0
       });
       if (v.role === 'spring_scholar') {
         rig.part('box', [0.02, 0.98, 0.28], [0.18, 0.04, 0.12], 0xd9cfb4);
       } else if (v.role === 'tea_roaster') {
-        rig.part('fan', [0.22, 0.94, 0.32], [0.13, 0.13, 0.13], 0xd5c396, [0.3, Math.sin(t * 2.8) * 0.16, 0.4]);
+        const fanRot = wetWeather ? 0.03 : Math.sin(t * 2.8) * 0.16;
+        rig.part('fan', [0.22, 0.94, 0.32], [0.13, 0.13, 0.13], 0xd5c396, [0.3, fanRot, 0.4]);
       }
     }
     rig.finish();
@@ -1501,7 +1507,7 @@ export function createDeepHollows(options = {}) {
         noteEl.setAttribute?.('aria-hidden', 'true');
       }
     }
-    const curSkyKey = `${sky?.timeId || ''}|${(sky?.rainIntensity || 0) > 0.25 ? 1 : 0}`;
+    const curSkyKey = `${sky?.timeId || ''}|${(sky?.rainIntensity || 0) > 0.22 ? 1 : 0}|${(sky?.snowIntensity || 0) > 0.22 ? 1 : 0}`;
     const skyChanged = curSkyKey !== lastDhSkyKey;
     if (hasDrawnInitial && group.visible === false) return;
     lastDhSkyKey = curSkyKey;

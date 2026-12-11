@@ -2078,7 +2078,7 @@ export function createPhenologySystem(options = {}) {
   function setPhenology(id, showToast = false, meta = null) {
     const idx = PHENOLOGY_MODES.findIndex(m => m.id === id || m.short === id || m.label === id);
     if (idx < 0) return false;
-    if (idx === modeIndex && idx === 0 && !snapshotted) {
+    if (idx === modeIndex && (snapshotted || idx === 0)) {
       syncHud(showToast);
       return true;
     }

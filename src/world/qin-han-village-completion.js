@@ -103,13 +103,15 @@ function boxDistance(x, z, b) {
 function readWeather(sky) {
   const app = sky?.getAppearance?.();
   const rain = Math.max(0, Math.min(1, Number(sky?.rainIntensity ?? app?.rainIntensity ?? 0) || 0));
+  const snow = Math.max(0, Math.min(1, Number(sky?.snowIntensity ?? app?.snowIntensity ?? 0) || 0));
+  const weatherId = sky?.weatherId ?? app?.weatherId ?? (rain > 0.2 ? 'rain' : (snow > 0.2 ? 'snow' : 'clear'));
   const wind = Math.max(0, Number(sky?.wind ?? app?.wind ?? 0.25) || 0);
   const windX = Number(sky?.windX ?? app?.windX ?? 0) || 0;
   const windZ = Number(sky?.windZ ?? app?.windZ ?? 0) || 0;
   const timeId = sky?.timeId ?? app?.timeId ?? 'day';
   const isNight = timeId === 'night' || timeId === 'dusk';
   const isTrueNight = timeId === 'night';
-  return { rain, wind, windX, windZ, timeId, isNight, isTrueNight };
+  return { rain, snow, weatherId, wind, windX, windZ, timeId, isNight, isTrueNight };
 }
 
 function buildCropClumpGeometry() {
@@ -1238,6 +1240,21 @@ export function createQinHanCompletion(options = {}) {
       roofY: shedSite.y + 2.95
     });
   }
+  const teaScenes = options.villageScenes?.layout?.scenes || options.villageScenes?.scenes || [];
+  const waysideTea = teaScenes.find(s => s && s.id === 'wayside-tea');
+  if (waysideTea) {
+    const teaY = Number.isFinite(waysideTea.y) ? waysideTea.y : surface(waysideTea.x, waysideTea.z);
+    sheltersRaw.push({
+      kind: 'shed',
+      x: waysideTea.x,
+      z: waysideTea.z,
+      rx: 3.10,
+      rz: 2.32,
+      rot: waysideTea.rot || 0,
+      eaveY: teaY + 2.65,
+      roofY: teaY + 2.95
+    });
+  }
   for (const s of sheltersRaw) shelters.push(s);
 
   const dripPoints = [];
@@ -1584,8 +1601,8 @@ export function createQinHanCompletion(options = {}) {
       emberMat.color.setRGB(1, 0.82 * f + 0.18, 0.68 * f + 0.18);
     }
 
-    // Clear-night bonfire gatherers
-    nightActive = w.isNight && w.rain < 0.25 && nightVillagers.length > 0;
+    // Clear-night bonfire gatherers (rain or snow suppresses outdoor hearth feast)
+    nightActive = w.isNight && w.rain < 0.25 && w.snow < 0.25 && w.weatherId !== 'rain' && w.weatherId !== 'snow' && nightVillagers.length > 0;
     nightFeastGroup.visible = nightActive;
     for (let i = 0; i < nightBlockers.length; i++) nightBlockers[i].disabled = !nightActive;
     if (nightActive) {

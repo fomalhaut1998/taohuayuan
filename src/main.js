@@ -151,14 +151,24 @@ function isMobileViewport() {
   );
 }
 let cachedMobileViewport = isMobileViewport();
+let qualityId = 'balanced';
 let qualityMaxDpr = null;
 let qualityDistScale = 1;
 let userFovBase = null;
+let bloomUserWanted = false;
+let bloomAutoPaused = false;
+let bloomLowStreak = 0;
+let bloomHighStreak = 0;
 function targetMaxDpr() {
   if (dprOverride !== null) return dprOverride;
   const nativeMax = Math.min(window.devicePixelRatio || 1, world.render.maxPixelRatio);
-  const cap = Number.isFinite(qualityMaxDpr) ? qualityMaxDpr : (cachedMobileViewport ? 1.5 : (nativeMax > 1.5 && window.innerWidth * window.innerHeight > 1800000 ? 1.5 : nativeMax));
-  return Math.min(nativeMax, cap);
+  const presetCap = Number.isFinite(qualityMaxDpr) ? qualityMaxDpr : (cachedMobileViewport ? 1.5 : nativeMax);
+  const cssArea = Math.max(1, (window.innerWidth || 1) * (window.innerHeight || 1));
+  const pixelBudget = cachedMobileViewport
+    ? 2200000
+    : (qualityId === 'high' ? 3500000 : qualityId === 'low' ? 1800000 : 2800000);
+  const budgetDpr = Math.max(1.0, Math.floor(Math.sqrt(pixelBudget / cssArea) * 20) / 20);
+  return Math.min(nativeMax, presetCap, budgetDpr);
 }
 let currentDpr = targetMaxDpr();
 let dprCooldownMs = 0;
@@ -417,7 +427,7 @@ const riverSkiff = createRiverSkiff({ world, field: terrain.field, stream, river
 scene.add(riverSkiff.group);
 leisureGrove.targets.push({ id: 'fishing-skiff', ...riverSkiff.getAnchor(), range: 6.5, resolve: () => riverSkiff.getAnchor() });
 const qinHanCompletion = createQinHanCompletion({
-  world, field: terrain.field, village, props, leisureGrove, qinHanHomestead,
+  world, field: terrain.field, village, villageScenes, props, leisureGrove, qinHanHomestead,
   actorRig: interiorCommunityRig,
   blockers: cliff.blockers.concat(village.blockers, qinHanHomestead.blockers, leisureGrove.blockers)
 });
@@ -548,7 +558,10 @@ const barrier = createBarrier(colliders);
 const people = createPeople(world.people, terrain.field, village.houseInfo, village.road, village.plots, colliders);
 let peopleRaining = false;
 const houseLight = createHouseLight(village.houseInfo);
-scene.add(houseLight.mesh);
+const houseLightGroup = new THREE.Group();
+houseLightGroup.name = 'house-light-group';
+houseLightGroup.add(houseLight.mesh);
+scene.add(houseLightGroup);
 
 // ---- 炊烟：屋脊上的一根烟囱，烟是村子「有人住」最直接的信号 ----
 const chimneys = village.chimneys.filter(function (c, i) { return i % 2 === 0; });
@@ -1323,7 +1336,7 @@ function ensureRound6Runtime() {
         typeof people !== 'undefined' ? people.group : null,
         typeof fauna !== 'undefined' ? fauna.group : null,
         typeof smoke !== 'undefined' ? smoke.points : null,
-        typeof houseLight !== 'undefined' ? houseLight.mesh : null,
+        typeof houseLight !== 'undefined' ? houseLightGroup : null,
         hospitalityFeast.group, qinHanHomestead.group, qinHanCompletion.group, houseInteriors.group,
         seasonalGathering.group, communityLife.group, waterworks.group, easterEggs.group,
         neighborTheaters.group, tactileProps.group, smoothHinterlandPaths, inkAtmosphere.interiorGroup,
@@ -1513,10 +1526,15 @@ function ensureRound6Runtime() {
       onResetHints: () => onboardingHints?.reset?.(),
       onChange: (cfg) => {
         const preset = QUALITY_PRESETS[cfg.quality] || QUALITY_PRESETS.balanced;
+        qualityId = preset.id;
         qualityMaxDpr = cachedMobileViewport ? Math.min(preset.maxDpr, 1.5) : preset.maxDpr;
         qualityDistScale = preset.distScale;
         document.body.dataset.quality = preset.id;
-        inkBloom.setEnabled(preset.id === 'high');
+        bloomUserWanted = preset.id === 'high';
+        bloomAutoPaused = false;
+        bloomLowStreak = 0;
+        bloomHighStreak = 0;
+        inkBloom.setEnabled(bloomUserWanted);
         grassWaveRing?.setEnabled(preset.id !== 'low');
         userFovBase = cfg.fov;
         cachedBaseFov = baseCameraFov();
@@ -1536,8 +1554,17 @@ function ensureRound6Runtime() {
     });
     const initSet = settings.get();
     const initPreset = QUALITY_PRESETS[initSet.quality] || QUALITY_PRESETS.balanced;
-    inkBloom.setEnabled(initPreset.id === 'high');
+    qualityId = initPreset.id;
+    qualityMaxDpr = cachedMobileViewport ? Math.min(initPreset.maxDpr, 1.5) : initPreset.maxDpr;
+    bloomUserWanted = initPreset.id === 'high';
+    bloomAutoPaused = false;
+    inkBloom.setEnabled(bloomUserWanted);
     grassWaveRing?.setEnabled(initPreset.id !== 'low');
+    const initDpr = targetMaxDpr();
+    if (Math.abs(initDpr - currentDpr) > 0.01) {
+      currentDpr = initDpr;
+      renderSurface.sync(window.innerWidth || 1, window.innerHeight || 1, currentDpr);
+    }
     if (!params.get('view') && !didResumeSession) {
       player.setView(initSet.defaultView, false);
       player.syncCamera(camera);
@@ -1674,19 +1701,44 @@ function ensureRound6Runtime() {
     });
     let warmTarget = null;
     const prevTarget = typeof renderer.getRenderTarget === 'function' ? renderer.getRenderTarget() : null;
+    const prevScissorTest = typeof renderer.getScissorTest === 'function' ? renderer.getScissorTest() : false;
+    const prevScissor = typeof renderer.getScissor === 'function' ? renderer.getScissor(new THREE.Vector4()) : null;
     try {
-      renderer.compile(scene, camera);
       try { seasonTransition?.prewarm?.(renderer); } catch (_) {}
       try { inkBloom.prewarm(renderer); } catch (_) {}
-      // 4x4 offscreen warmup pass pre-uploads VBOs, IBOs, VAOs and textures (including static-visibility proxies) behind the cover screen.
-      if (typeof renderer.setRenderTarget === 'function' && typeof renderer.render === 'function') {
-        warmTarget = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: true, stencilBuffer: false });
-        renderer.setRenderTarget(warmTarget);
-        renderer.render(scene, camera);
-        renderer.setRenderTarget(prevTarget);
+      // 4x4 预热直接匹配当前实际输出目标（默认帧缓冲走 4x4 scissor，清雅泛光档走 4x4 HalfFloat 线性目标），
+      // 避免 compile(screen) + render(Linear RT) 编译双倍重复着色器程序，并在入画遮罩后完成首次 getProgramInfoLog 与 VBO/VAO 上传。
+      if (typeof renderer.render === 'function') {
+        if (inkBloom.active && typeof renderer.setRenderTarget === 'function') {
+          warmTarget = new THREE.WebGLRenderTarget(4, 4, {
+            type: THREE.HalfFloatType,
+            format: THREE.RGBAFormat,
+            depthBuffer: true,
+            stencilBuffer: false
+          });
+          warmTarget.texture.colorSpace = THREE.LinearSRGBColorSpace;
+          renderer.setRenderTarget(warmTarget);
+          renderer.render(scene, camera);
+          renderer.setRenderTarget(prevTarget);
+        } else if (typeof renderer.setScissor === 'function' && typeof renderer.setScissorTest === 'function') {
+          renderer.setScissor(0, 0, 4, 4);
+          renderer.setScissorTest(true);
+          renderer.render(scene, camera);
+          renderer.setScissorTest(prevScissorTest);
+          if (prevScissor) renderer.setScissor(prevScissor);
+          if (typeof renderer.clear === 'function') renderer.clear();
+        } else {
+          renderer.compile(scene, camera);
+        }
+      } else {
+        renderer.compile(scene, camera);
       }
     } catch (_) {
       try { if (typeof renderer.setRenderTarget === 'function') renderer.setRenderTarget(prevTarget); } catch (_) {}
+      try {
+        if (typeof renderer.setScissorTest === 'function') renderer.setScissorTest(prevScissorTest);
+        if (prevScissor && typeof renderer.setScissor === 'function') renderer.setScissor(prevScissor);
+      } catch (_) {}
     } finally {
       warmTarget?.dispose?.();
       for (let i = 0; i < savedDrawRanges.length; i++) {
@@ -2408,9 +2460,9 @@ renderer.setAnimationLoop(function () {
   if (vsDt > 0) villageScenes.update(vsDt, elapsed, sky);
   const vlDt = scheduledDt('villageLife', villageLife.group, dt);
   if (vlDt > 0) villageLife.update(vlDt, elapsed, sky);
-  peopleRaining = rainStateForIntensity(sky.rainIntensity, peopleRaining);
+  peopleRaining = rainStateForIntensity(Math.max(sky.rainIntensity || 0, (sky.snowIntensity || 0) * 0.88), peopleRaining);
   people.setRain(peopleRaining);
-  const hlDt = scheduledDt('houseLight', houseLight.mesh, dt);
+  const hlDt = scheduledDt('houseLight', houseLightGroup, dt);
   if (hlDt > 0) houseLight.update(hlDt, sky.timeId);
   quiet.update(sky, phenology);
 
@@ -2676,53 +2728,82 @@ renderer.setAnimationLoop(function () {
   }
 
   // ---- 帧率计量：角标 250ms 一刷，详情面板另算 4 秒窗口的 p95 与 1% low ----
-  if (frameMs > 0 && frameMs < 400) {
+  if (frameMs > 0 && frameMs < 1500) {
+    const measuredMs = Math.min(frameMs, 250);
     if (statWarm < 20) {
       statWarm++;
     } else {
-      frameRing[ringIdx] = frameMs;
+      frameRing[ringIdx] = measuredMs;
       ringIdx = (ringIdx + 1) % FPS_RING;
       if (ringLen < FPS_RING) ringLen++;
     }
-    statAccum += frameMs;
+    statAccum += measuredMs;
     statFrames++;
-    if (dprCooldownMs > 0) dprCooldownMs = Math.max(0, dprCooldownMs - frameMs);
+    if (dprCooldownMs > 0) dprCooldownMs = Math.max(0, dprCooldownMs - measuredMs);
     if (statAccum >= 250) {
       const live = (statFrames * 1000) / statAccum;
       if (!benchMode && dprOverride === null && statWarm >= 20) {
         const mobileEnv = cachedMobileViewport;
         const capDpr = targetMaxDpr();
-        const minDpr = mobileEnv ? 0.85 : 1.0;
-        const lowFpsThresh = mobileEnv ? 38 : 45;
-        const highFpsThresh = mobileEnv ? 52 : 58;
-        const cooldownTarget = mobileEnv ? 3000 : 5000;
+        const severeLag = live < 28;
+        const minDpr = (mobileEnv || severeLag) ? 0.85 : 1.0;
+        const lowFpsThresh = mobileEnv ? 38 : 44;
+        const highFpsThresh = mobileEnv ? 54 : 58;
+        const downCooldown = severeLag ? 1500 : (mobileEnv ? 2800 : 4000);
+        const upCooldown = mobileEnv ? 6000 : 8000;
+        const downStreakNeed = severeLag ? 2 : 3;
+        const upStreakNeed = mobileEnv ? 12 : 16;
         if (live < lowFpsThresh && currentDpr > minDpr) {
           dprHighStreak = 0;
           dprLowStreak++;
-          if (dprCooldownMs <= 0 && dprLowStreak >= 3) {
-            const nextDpr = Math.max(minDpr, Math.round((currentDpr - 0.25) * 20) / 20);
+          if (dprCooldownMs <= 0 && dprLowStreak >= downStreakNeed) {
+            const stepAmt = severeLag && currentDpr - minDpr > 0.35 ? 0.35 : 0.25;
+            const nextDpr = Math.max(minDpr, Math.round((currentDpr - stepAmt) * 20) / 20);
             if (nextDpr !== currentDpr) {
               currentDpr = nextDpr;
               renderSurface.scheduleDpr(currentDpr);
-              dprCooldownMs = cooldownTarget;
+              dprCooldownMs = downCooldown;
               dprLowStreak = 0;
             }
           }
-        } else if (live > highFpsThresh && currentDpr < capDpr) {
+        } else if (live > highFpsThresh && currentDpr < capDpr && !bloomAutoPaused) {
           dprLowStreak = 0;
           dprHighStreak++;
-          if (dprCooldownMs <= 0 && dprHighStreak >= 8) {
+          if (dprCooldownMs <= 0 && dprHighStreak >= upStreakNeed) {
             const nextDpr = Math.min(capDpr, Math.round((currentDpr + 0.25) * 20) / 20);
             if (nextDpr !== currentDpr) {
               currentDpr = nextDpr;
               renderSurface.scheduleDpr(currentDpr);
-              dprCooldownMs = cooldownTarget;
+              dprCooldownMs = upCooldown;
               dprHighStreak = 0;
             }
           }
         } else {
           dprLowStreak = 0;
           dprHighStreak = 0;
+        }
+        // 清雅档在极限低压（即使已降分仍长期 < 22 fps）时自动暂挂泛光，待帧率充裕后再平滑恢复
+        if (bloomUserWanted) {
+          if (!bloomAutoPaused && live < 22 && currentDpr <= minDpr + 0.01) {
+            bloomHighStreak = 0;
+            bloomLowStreak++;
+            if (bloomLowStreak >= 8) {
+              bloomAutoPaused = true;
+              bloomLowStreak = 0;
+              inkBloom.setEnabled(false);
+            }
+          } else if (bloomAutoPaused && live > 48) {
+            bloomLowStreak = 0;
+            bloomHighStreak++;
+            if (bloomHighStreak >= 16) {
+              bloomAutoPaused = false;
+              bloomHighStreak = 0;
+              inkBloom.setEnabled(true);
+            }
+          } else {
+            bloomLowStreak = 0;
+            bloomHighStreak = 0;
+          }
         }
       }
       if (!fpsEl.hidden) {

@@ -465,90 +465,193 @@ export function createRoosterParts() {
 }
 
 /**
- * 池畔浸泥水牛（圆浑桶腹 + 高耸肩峰 + 湿泥浸染下腹 + 阔吻弯月双角 + 独立甩耳）
+ * 池畔水牛（与扶犁耕牛同脉的江南青苍水牛：圆浑肋桶 + 高耸鬐甲肩峰 + 浅苍下腹与月牙白颈纹 +
+ * 粗壮前颈 + 横棱弯月双大角 + 亮睑双眸 + 独立甩耳摆尾 + 双节屈膝四肢配浅灰白下袜与分趾偶蹄）
  */
 export function createWaterBuffaloParts() {
-  const HIDE = ['#4A4846', '#565451', '#5B5956', '#4E4C49'];
-  const MUD_BELLY = '#322C26';
-  const HORN = ['#292826', '#3A3732', '#242321'];
-  const MUZZLE = '#35373A';
+  // 避纯黑死灰（线性反射率 >= 0.12），阴雨昏暮下仍见清晰的平涂块面与青苍层次
+  const HIDE_BANDS = ['#5E574E', '#686056', '#72695E', '#675F55', '#766D61', '#6E665B'];
+  const HIDE_HUMP = ['#70675B', '#7C7265'];
+  const BELLY = '#887E70';
+  const DEWLAP = ['#7E7567', '#8F8576'];
+  const CHEVRON = '#DCD3C4';
+  const CHEVRON_LO = '#CEC4B3';
+  const HIDE_NECK = ['#6B6358', '#70685D'];
+  const HIDE_HEAD = ['#6F665B', '#665E54', '#5E574E', '#544E47', '#4B4547'];
+  const MUZZLE_BEL = '#5D5652';
+  const HORN = ['#887D6C', '#6A6257', '#504A42', '#38342F'];
+  const HORN_BOSS = '#857A69';
+  const EYE_INK = '#262320';
+  const EYE_RIM = '#C6BDB0';
+  const NOSTRIL = '#2B2627';
+  const EAR_OUT = '#60584E';
+  const EAR_IN = '#987F72';
+  const HIDE_UPPER_LEG = ['#686056', '#5F584F'];
+  const HIDE_STOCKING = ['#948B7D', '#837B6E'];
+  const HOOF = '#36312C';
+  const TAIL_COL = ['#635B51', '#514A42'];
+  const TAIL_SWITCH = '#342F2A';
 
-  // 1. Barrel torso + muscular shoulder hump + short wet tail
+  // 1. 雕塑级七段八棱躯干（坐骨圆臀 → 宽胯 → 肋桶 → 深胸）+ 鬐甲肩峰 + 胸垂浅苍纹
   const body = createPartBuilder([0, 0, 0]);
   body.add(loft([
-    [-0.68, -0.02, 0.22, 0.20],
-    [-0.36, 0.03, 0.39, 0.28],
-    [0.02, 0.05, 0.42, 0.30],
-    [0.34, 0.13, 0.34, 0.32],
-    [0.58, 0.11, 0.21, 0.22]
-  ], 5, HIDE, true, MUD_BELLY));
-  body.add(sweep([
-    [0, 0.06, -0.66, 0.036],
-    [0, -0.08, -0.79, 0.018]
-  ], 3, ['#3C3834'], false));
+    [-0.68, 0.05, 0.14, 0.15],
+    [-0.46, 0.05, 0.31, 0.27],
+    [-0.18, 0.03, 0.31, 0.28],
+    [0.08, 0.02, 0.36, 0.31],
+    [0.32, 0.04, 0.34, 0.32],
+    [0.50, 0.05, 0.25, 0.25],
+    [0.62, 0.04, 0.15, 0.16]
+  ], 8, HIDE_BANDS, true, BELLY));
+  // 高耸鬐甲肩峰（水牛标志性背廓，起落顺滑嵌入脊背）
+  body.add(loft([
+    [0.10, 0.25, 0.13, 0.08],
+    [0.32, 0.33, 0.16, 0.11],
+    [0.50, 0.24, 0.11, 0.08]
+  ], 6, HIDE_HUMP, false));
+  // 胸垂与前胸浅苍过渡
+  body.add(loft([
+    [0.18, -0.17, 0.050, 0.11],
+    [0.38, -0.20, 0.058, 0.11],
+    [0.58, -0.11, 0.044, 0.08]
+  ], 5, DEWLAP, false, CHEVRON_LO));
   const bodyGeo = body.finish('qh-buffalo-body');
 
-  // 2. Broad tapered head + damp muzzle + sweeping crescent horns (pivot at neck root)
+  // 2. 粗壮前颈（带水牛月牙白颈纹）+ 宽额阔吻牛首 + 横棱弯月双大角 + 有神双目
   const head = createPartBuilder([0, 0, 0]);
   head.add(loft([
-    [-0.04, 0.04, 0.17, 0.15],
-    [0.12, 0.03, 0.16, 0.14],
-    [0.27, -0.02, 0.13, 0.10],
-    [0.39, -0.05, 0.11, 0.085]
-  ], 4, ['#4D4B48', '#454341', MUZZLE], true, '#2E2B28'));
+    [-0.08, -0.01, 0.20, 0.21],
+    [0.08, 0.02, 0.18, 0.19],
+    [0.22, 0.05, 0.15, 0.16]
+  ], 6, HIDE_NECK, false, CHEVRON));
+  head.add(loft([
+    [0.17, 0.08, 0.145, 0.125],
+    [0.27, 0.10, 0.175, 0.145],
+    [0.38, 0.05, 0.145, 0.125],
+    [0.49, -0.01, 0.122, 0.095],
+    [0.57, -0.04, 0.135, 0.088],
+    [0.63, -0.045, 0.105, 0.068]
+  ], 6, HIDE_HEAD, true, MUZZLE_BEL));
   for (const s of [-1, 1]) {
-    // Sweeping crescent horn (弯角): flares wide, sweeps back, curves inward & upward
+    // 角座横棱与标志性广展弯月双大角
+    head.add(octa([s * 0.135, 0.132, 0.255], [0.064, 0.048, 0.056]), HORN_BOSS);
     head.add(sweep([
-      [s * 0.13, 0.09, 0.04, 0.052, 0.042],
-      [s * 0.36, 0.14, -0.08, 0.030, 0.026],
-      [s * 0.29, 0.25, -0.16, 0.008, 0.008]
-    ], 3, HORN, false));
+      [s * 0.135, 0.132, 0.255, 0.060, 0.044],
+      [s * 0.305, 0.142, 0.175, 0.048, 0.036],
+      [s * 0.445, 0.178, 0.030, 0.036, 0.028],
+      [s * 0.465, 0.245, -0.115, 0.024, 0.020],
+      [s * 0.345, 0.345, -0.185, 0.006, 0.006]
+    ], 5, HORN, false));
+    // 温润墨眸 + 浅色下睑点睛 + 阔鼻孔
+    head.add(octa([s * 0.150, 0.068, 0.352], [0.024, 0.025, 0.026]), EYE_INK);
     head.add(wedge([
-      [s * 0.14, 0.055, 0.14],
-      [s * 0.165, 0.055, 0.16],
-      [s * 0.145, 0.072, 0.165],
-      [s * 0.14, 0.038, 0.165]
-    ]), INK);
+      [s * 0.140, 0.046, 0.336],
+      [s * 0.168, 0.052, 0.352],
+      [s * 0.146, 0.058, 0.376],
+      [s * 0.138, 0.044, 0.362]
+    ]), EYE_RIM);
+    head.add(wedge([
+      [s * 0.058, -0.018, 0.592],
+      [s * 0.094, -0.022, 0.606],
+      [s * 0.072, -0.006, 0.618],
+      [s * 0.068, -0.036, 0.612]
+    ]), NOSTRIL);
   }
   const headGeo = head.finish('qh-buffalo-head');
 
-  // 3. Leaf-shaped flicking ears (left -X and right +X with outward winding)
-  const earL = createPartBuilder([0, 0, 0]);
-  earL.add(wedge([
-    [0, 0.02, 0.03],
-    [0, -0.02, -0.03],
-    [-0.17, -0.01, -0.02],
-    [-0.09, -0.035, 0.025]
-  ]), '#47433F');
-  const earLGeo = earL.finish('qh-buffalo-ear-l');
+  // 3. 竹叶形双耳（局部原点在耳根，附暖粉耳廓内面）
+  const buildEar = (s, name) => {
+    const ear = createPartBuilder([0, 0, 0]);
+    ear.add(sweep([
+      [0, 0, 0, 0.032, 0.024],
+      [s * 0.10, -0.010, -0.014, 0.044, 0.022],
+      [s * 0.20, -0.028, -0.018, 0.008, 0.006]
+    ], 3, [EAR_OUT, '#524B43'], false));
+    ear.add(wedge([
+      [s * 0.03, -0.004, 0.012],
+      [s * 0.15, -0.020, 0.004],
+      [s * 0.10, -0.032, -0.010],
+      [s * 0.05, -0.022, 0.014]
+    ]), EAR_IN);
+    return ear.finish(name);
+  };
+  const earLGeo = buildEar(-1, 'qh-buffalo-ear-l');
+  const earRGeo = buildEar(1, 'qh-buffalo-ear-r');
 
-  const earR = createPartBuilder([0, 0, 0]);
-  earR.add(wedge([
-    [0, 0.02, 0.03],
-    [0, -0.02, -0.03],
-    [0.17, -0.01, -0.02],
-    [0.09, -0.035, 0.025]
-  ]), '#47433F');
-  const earRGeo = earR.finish('qh-buffalo-ear-r');
+  // 4. 独立垂弧牛尾与深色尾帚（枢轴在臀端尾根）
+  const tail = createPartBuilder([0, 0, 0]);
+  tail.add(sweep([
+    [0, 0, 0, 0.032],
+    [0.010, -0.20, -0.10, 0.022],
+    [0.020, -0.44, -0.11, 0.014]
+  ], 3, TAIL_COL, false));
+  tail.add(octa([0.020, -0.50, -0.11], [0.038, 0.072, 0.036]), TAIL_SWITCH);
+  const tailGeo = tail.finish('qh-buffalo-tail');
 
-  // 4. Sturdy mud-coated articulated legs + broad cloven hooves (hip/shoulder at [0,0,0], sole at y = -0.345)
-  const leg = createPartBuilder([0, 0, 0]);
-  leg.add(sweep([
-    [0, 0.02, 0, 0.072, 0.082],
-    [0, -0.16, -0.012, 0.048, 0.052],
-    [0, -0.30, 0.006, 0.038, 0.040]
-  ], 5, ['#484542', MUD_BELLY], false));
-  for (const toe of [-1, 1]) {
-    leg.add(wedge([
-      [toe * 0.022 - 0.018, -0.295, -0.028],
-      [toe * 0.022 + 0.018, -0.295, -0.028],
-      [toe * 0.022, -0.345, 0.048],
-      [toe * 0.022, -0.345, -0.032]
-    ]), '#24211E');
-  }
-  const legGeo = leg.finish('qh-buffalo-leg');
+  // 5. 双节解剖四肢（前腕节 / 后飞节，下段浅灰白水牛袜管骨 + 分趾偶蹄，站立总高 0.70m，卧歇曲膝贴地不陷土）
+  const addClovenHoof = (builder, cy, cz) => {
+    for (const toe of [-1, 1]) {
+      builder.add(wedge([
+        [toe * 0.025, cy + 0.012, cz - 0.036],
+        [toe * 0.046, cy - 0.070, cz + 0.046],
+        [toe * 0.006, cy - 0.070, cz + 0.048],
+        [toe * 0.024, cy - 0.070, cz - 0.040]
+      ]), HOOF);
+    }
+  };
 
-  return { bodyGeo, headGeo, earLGeo, earRGeo, legGeo };
+  // 前肢上段：肩至腕节 [0, -0.32, +0.015]
+  const foreUpper = createPartBuilder([0, 0, 0]);
+  foreUpper.add(sweep([
+    [0, 0.04, 0, 0.105, 0.120],
+    [0, -0.15, 0.008, 0.076, 0.084],
+    [0, -0.32, 0.015, 0.054, 0.056]
+  ], 4, HIDE_UPPER_LEG, false));
+  foreUpper.add(octa([0, -0.32, 0.020], [0.056, 0.052, 0.058]), '#726A5F');
+  const foreUpperGeo = foreUpper.finish('qh-buffalo-fore-upper');
+
+  // 前肢下段：腕节至偶蹄底 y = -0.32（管骨下端顺滑衔入偶蹄冠，无隙缝）
+  const foreLower = createPartBuilder([0, 0, 0]);
+  foreLower.add(sweep([
+    [0, 0.015, 0, 0.050, 0.052],
+    [0, -0.135, 0.005, 0.043, 0.045],
+    [0, -0.275, 0.012, 0.047, 0.049]
+  ], 4, HIDE_STOCKING, false));
+  addClovenHoof(foreLower, -0.25, 0.012);
+  const foreLowerGeo = foreLower.finish('qh-buffalo-fore-lower');
+
+  // 后肢上段：髋至飞节 [0, -0.34, -0.075]
+  const hindUpper = createPartBuilder([0, 0, 0]);
+  hindUpper.add(sweep([
+    [0, 0.04, 0.01, 0.115, 0.142],
+    [0, -0.16, -0.034, 0.082, 0.100],
+    [0, -0.34, -0.075, 0.052, 0.060]
+  ], 4, HIDE_UPPER_LEG, false));
+  hindUpper.add(octa([0, -0.33, -0.095], [0.048, 0.052, 0.062]), '#726A5F');
+  const hindUpperGeo = hindUpper.finish('qh-buffalo-hind-upper');
+
+  // 后肢下段：飞节至偶蹄底 y = -0.32（管骨下端顺滑衔入偶蹄冠，无隙缝）
+  const hindLower = createPartBuilder([0, 0, 0]);
+  hindLower.add(sweep([
+    [0, 0.015, 0, 0.050, 0.054],
+    [0, -0.135, 0.030, 0.043, 0.046],
+    [0, -0.275, 0.060, 0.047, 0.049]
+  ], 4, HIDE_STOCKING, false));
+  addClovenHoof(hindLower, -0.25, 0.062);
+  const hindLowerGeo = hindLower.finish('qh-buffalo-hind-lower');
+
+  return {
+    bodyGeo,
+    headGeo,
+    earLGeo,
+    earRGeo,
+    tailGeo,
+    foreUpperGeo,
+    foreLowerGeo,
+    hindUpperGeo,
+    hindLowerGeo,
+    legGeo: foreLowerGeo
+  };
 }
 
 /**

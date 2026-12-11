@@ -2963,26 +2963,26 @@ export function createSound(deps) {
     if (recordedBeds) {
       const recTc = immediate ? 0.05 : 0.42;
       const openScale = (1 - 0.86 * portalOcc) * (1 - 0.42 * sh) * (0.32 + 0.68 * bloomOpen);
-      const recTargets = {
-        spring: phen === 'spring'
-          ? 0.125 * (0.06 + 0.94 * dayScale) * (0.28 + 0.72 * clearFactor) * natureBoost * outdoorSeason * (1 - 0.35 * sh)
-          : 0,
-        summer: phen === 'summer'
-          ? 0.118 * (0.08 + 0.92 * dayScale) * (0.20 + 0.80 * clearFactor) * (0.76 + 0.24 * summerBreath) * natureBoost * outdoorSeason * (1 - 0.32 * sh)
-          : 0,
-        autumn: phen === 'autumn'
-          ? 0.148 * (0.56 + 0.44 * w) * (0.82 + 0.18 * gust) * (0.35 + 0.65 * clearFactor) * natureBoost * outdoorSeason * (1 - 0.30 * sh)
-          : 0,
-        winter: phen === 'winter'
-          ? 0.145 * (0.56 + 0.44 * w) * (0.82 + 0.18 * gust) * winterSnowBoost * natureBoost * outdoorSeason * (1 - 0.35 * sh)
-          : 0
-      };
+      _recTargets.spring = phen === 'spring'
+        ? 0.125 * (0.06 + 0.94 * dayScale) * (0.28 + 0.72 * clearFactor) * natureBoost * outdoorSeason * (1 - 0.35 * sh)
+        : 0;
+      _recTargets.summer = phen === 'summer'
+        ? 0.118 * (0.08 + 0.92 * dayScale) * (0.20 + 0.80 * clearFactor) * (0.76 + 0.24 * summerBreath) * natureBoost * outdoorSeason * (1 - 0.32 * sh)
+        : 0;
+      _recTargets.autumn = phen === 'autumn'
+        ? 0.148 * (0.56 + 0.44 * w) * (0.82 + 0.18 * gust) * (0.35 + 0.65 * clearFactor) * natureBoost * outdoorSeason * (1 - 0.30 * sh)
+        : 0;
+      _recTargets.winter = phen === 'winter'
+        ? 0.145 * (0.56 + 0.44 * w) * (0.82 + 0.18 * gust) * winterSnowBoost * natureBoost * outdoorSeason * (1 - 0.35 * sh)
+        : 0;
       for (let i = 0; i < SEASON_REC_KEYS.length; i++) {
         const key = SEASON_REC_KEYS[i];
         const rec = recordedBeds[key];
         if (!rec) continue;
+        const target = _recTargets[key];
+        smoothBed('rec_' + key, rec.gain, target, step, recTc, immediate);
+        if (target <= 0.0005 && rec.gain.value <= 0.0005) continue;
         const spec = SEASON_REC_SPECS[key];
-        smoothBed('rec_' + key, rec.gain, recTargets[key], step, recTc, immediate);
         if (rec.filter) {
           rec.filter.frequency.value = 340 + (rec.baseLp - 340) * openScale;
         }
@@ -3009,8 +3009,12 @@ export function createSound(deps) {
     if (beds.pineWind.pan) beds.pineWind.pan.value = panFor(activePineAnchor.x, activePineAnchor.z) * 0.78;
   }
 
+  const _recTargets = { spring: 0, summer: 0, autumn: 0, winter: 0 };
+
   function setQuietFocus(active) {
-    syncState.quietExplicit = Boolean(active);
+    const next = Boolean(active);
+    if (next === syncState.quietExplicit) return syncState.quietExplicit;
+    syncState.quietExplicit = next;
     if (syncState.quietExplicit && syncState.quietBlend < 0.35) syncState.quietBlend = 0.35;
     if (ready && beds) applyBeds(false, 0.05, lfoClock);
     return syncState.quietExplicit;
@@ -3023,7 +3027,7 @@ export function createSound(deps) {
   }
 
   function updateEvents(dt) {
-    if (!canRunProcedural()) {
+    if (!canPlayProcedural()) {
       for (const k in timers) {
         timers[k] -= dt;
         if (timers[k] <= 0) timers[k] = 1.2;
@@ -3226,17 +3230,22 @@ export function createSound(deps) {
 
   let bedAccum = 0;
   let hasAppliedBeds = false;
+  let wasMutedState = null;
 
   function update(dt, elapsed, camera, playerState, frozen) {
     if (!ctx) return;
     lastFrozen = Boolean(frozen);
     dt = clamp(Number.isFinite(dt) ? dt : 0.016, 0, 0.05);
-    if (master) master.gain.value = effectiveMasterGain();
+    const nextMaster = effectiveMasterGain();
+    if (master && Math.abs(master.gain.value - nextMaster) > 1e-5) master.gain.value = nextMaster;
     const mutedNow = Boolean(frozen || userMuted || userVolume <= 0.001 || (master && master.gain.value <= 0));
-    samples.setMuted(mutedNow);
-    if (mutedNow) {
-      stopActiveCrows();
-      silenceRecordedBeds();
+    if (mutedNow !== wasMutedState) {
+      wasMutedState = mutedNow;
+      samples.setMuted(mutedNow);
+      if (mutedNow) {
+        stopActiveCrows();
+        silenceRecordedBeds();
+      }
     }
     if (frozen || dt === 0) {
       // Main calls this branch before its pause/hidden/map early return.

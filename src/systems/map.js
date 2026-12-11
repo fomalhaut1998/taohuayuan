@@ -469,6 +469,7 @@ export function createMap(cfg, world, src) {
 
   function isCaveSealed() {
     if (!runtime.act3Finale) return false;
+    if (typeof runtime.act3Finale.caveSealed === 'boolean') return runtime.act3Finale.caveSealed;
     const st = runtime.act3Finale.getState?.() || runtime.act3Finale.getStats?.();
     return Boolean(st && st.caveSealed);
   }
@@ -533,7 +534,10 @@ export function createMap(cfg, world, src) {
     g.restore();
   }
 
-  function applyAppearanceCss() {
+  let cssSyncTimer = 0;
+  function applyAppearanceCss(force = false) {
+    if (!force && cssSyncTimer > 0) return;
+    cssSyncTimer = 0.16;
     const vars = {
       paper: pal.paper, ink: pal.ink, seal: mixMapColor(pal.seal, pal.ink, 0.12),
       muted: mixMapColor(pal.ink, pal.paper, 0.2),
@@ -553,7 +557,7 @@ export function createMap(cfg, world, src) {
     }
     for (const key of Object.keys(vars)) lastCssVars[key] = vars[key];
   }
-  applyAppearanceCss();
+  applyAppearanceCss(true);
 
   function measure() {
     const fallbackW = typeof window !== 'undefined' && window.innerWidth
@@ -3237,6 +3241,17 @@ export function createMap(cfg, world, src) {
       if (state.open) syncHintUi();
       state.miniDirty = true;
     },
+    setRuntimeSources: function (refs) {
+      if (!refs || typeof refs !== 'object') return;
+      if (refs.questSystem) runtime.questSystem = refs.questSystem;
+      if (refs.mapTeleport) runtime.mapTeleport = refs.mapTeleport;
+      if (refs.worldClock) runtime.worldClock = refs.worldClock;
+      if (refs.phenology) runtime.phenology = refs.phenology;
+      if (refs.act3Finale) runtime.act3Finale = refs.act3Finale;
+      if (refs.godFlight) runtime.godFlight = refs.godFlight;
+      if (refs.riverSkiff) runtime.riverSkiff = refs.riverSkiff;
+      if (refs.scrollStudio) runtime.scrollStudio = refs.scrollStudio;
+    },
     regionAt: regionAt,
     setTeleportMode: setTeleportMode,
     teleportTo: function (x, z, meta = null) {
@@ -3257,7 +3272,7 @@ export function createMap(cfg, world, src) {
       if (!changed) return false;
       releaseBase();
       pal = appearance.palette;
-      applyAppearanceCss();
+      applyAppearanceCss(true);
       state.miniDirty = true;
       state.miniTimer = 0;
       if (state.open) {
@@ -3275,12 +3290,13 @@ export function createMap(cfg, world, src) {
       appearance.setTarget(timeId, dt, weatherId);
     },
     update: function (dt) {
+      if (cssSyncTimer > 0) cssSyncTimer = Math.max(0, cssSyncTimer - (Number.isFinite(dt) && dt > 0 ? dt : 0));
       if (appearance.update(dt)) {
         pal = appearance.palette;
-        applyAppearanceCss();
-        state.miniDirty = true;
         const st = appearance.getStats();
         const settled = st.weights.every((v, i) => Math.abs(v - st.target[i]) < 1e-6);
+        applyAppearanceCss(immediateAppearanceDraw || settled);
+        state.miniDirty = true;
         if (immediateAppearanceDraw || settled) {
           immediateAppearanceDraw = false;
           state.miniTimer = 0;

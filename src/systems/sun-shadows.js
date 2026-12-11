@@ -171,28 +171,76 @@ export function createSunShadows(field, terrainUniforms, sampleGround, world, co
   const size = field.segments + 1;
   const trianglesPerMark = geometry.index.count / 3;
   let disposed = false, houses = 0, trees = 0;
+  let hasCache = false;
+  let cacheEyeX = 0, cacheEyeY = 0, cacheEyeZ = 0;
+  let cacheFx = 0, cacheFy = 0, cacheFz = -1;
+  let cacheRayX = 0, cacheRayZ = 0, cacheSlope = 0, cacheStop = 0;
+  let cacheCandLen = -1, cacheCandFirst = null, cacheCandLast = null;
 
   function update(camera, live, sky, candidates, portalState, distanceScale = 1) {
     if (disposed) return;
-    geometry.instanceCount = 0;
-    mesh.visible = false;
-    houses = trees = 0;
-    if (!camera?.isCamera || portalState?.tunnelWedge?.active || !candidates.length) return;
+    if (!camera?.isCamera || portalState?.tunnelWedge?.active || !candidates.length) {
+      geometry.instanceCount = 0;
+      mesh.visible = false;
+      houses = trees = 0;
+      hasCache = false;
+      return;
+    }
     const sunlit = finite(live?.day) ? live.day + (live.dawn || 0) * 0.92 + (live.dusk || 0) * 0.97 : (sky?.timeId === 'night' ? 0 : 1);
     const mist = finite(live?.mist) ? live.mist : sky?.weatherId === 'mist' ? 1 : 0;
     const overcast = Math.max(sky?.rainIntensity || 0, sky?.snowIntensity || 0, mist);
     setSunShadowState(ray, live?.sunDir || sky?.getTwilightState?.()?.direction, sunlit, overcast);
-    if (ray.strength <= 0.002) return;
+    if (ray.strength <= 0.002) {
+      geometry.instanceCount = 0;
+      mesh.visible = false;
+      houses = trees = 0;
+      hasCache = false;
+      return;
+    }
     camera.updateWorldMatrix(true, false);
     eye.setFromMatrixPosition(camera.matrixWorld);
     const underEye = sampleGround(eye.x, eye.z);
     const heightGain = 1 - smooth(groundFade, groundCutoff, finite(underEye) ? eye.y - underEye : eye.y);
     const strength = heightGain * ray.strength;
-    if (strength <= 0.002) return;
+    if (strength <= 0.002) {
+      geometry.instanceCount = 0;
+      mesh.visible = false;
+      houses = trees = 0;
+      hasCache = false;
+      return;
+    }
     const stop = distance * number(distanceScale, 1, 0.5, 1);
     material.uniforms.uSunCast.value.set(ray.x, ray.z, strength, 0);
     material.uniforms.uEyeXZ.value.set(eye.x, eye.z);
     material.uniforms.uFade.value.set(stop * 0.67, stop);
+    const ce = camera.matrixWorld.elements;
+    const fx = -ce[8], fy = -ce[9], fz = -ce[10];
+    const candLen = candidates.length;
+    const candFirst = candidates[0];
+    const candLast = candidates[candLen - 1];
+    if (
+      hasCache &&
+      candLen === cacheCandLen &&
+      candFirst === cacheCandFirst &&
+      candLast === cacheCandLast &&
+      Math.abs(stop - cacheStop) < 0.05 &&
+      (eye.x - cacheEyeX) * (eye.x - cacheEyeX) + (eye.y - cacheEyeY) * (eye.y - cacheEyeY) + (eye.z - cacheEyeZ) * (eye.z - cacheEyeZ) < 0.0225 &&
+      fx * cacheFx + fy * cacheFy + fz * cacheFz > 0.9998 &&
+      Math.abs(ray.x - cacheRayX) < 0.003 &&
+      Math.abs(ray.z - cacheRayZ) < 0.003 &&
+      Math.abs(ray.slope - cacheSlope) < 0.015
+    ) {
+      return;
+    }
+    hasCache = true;
+    cacheEyeX = eye.x; cacheEyeY = eye.y; cacheEyeZ = eye.z;
+    cacheFx = fx; cacheFy = fy; cacheFz = fz;
+    cacheRayX = ray.x; cacheRayZ = ray.z; cacheSlope = ray.slope; cacheStop = stop;
+    cacheCandLen = candLen; cacheCandFirst = candFirst; cacheCandLast = candLast;
+
+    geometry.instanceCount = 0;
+    mesh.visible = false;
+    houses = trees = 0;
     frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem);
 
     for (let i = 0; i < candidates.length && geometry.instanceCount < capacity; i++) {

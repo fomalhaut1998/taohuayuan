@@ -122,7 +122,14 @@ export function createBlockerGrid(list, cellSize = 8, maxPad = 2.5) {
   }
 
   function testSegment(ax, az, bx, bz, margin, hitFn) {
-    if (list.length !== builtLength || margin > maxPad) return null;
+    if (
+      list.length !== builtLength ||
+      margin > maxPad ||
+      !Number.isFinite(ax) ||
+      !Number.isFinite(az) ||
+      !Number.isFinite(bx) ||
+      !Number.isFinite(bz)
+    ) return null;
     const st = nextStamp();
     for (let i = 0; i < dynamicIndices.length; i++) {
       const idx = dynamicIndices[i];
@@ -169,7 +176,7 @@ export function createBlockerGrid(list, cellSize = 8, maxPad = 2.5) {
     if (tMaxX < 0) tMaxX = 0;
     if (tMaxZ < 0) tMaxZ = 0;
 
-    const maxSteps = Math.abs(gx1 - gx0) + Math.abs(gz1 - gz0) + 4;
+    const maxSteps = Math.min(256, Math.abs(gx1 - gx0) + Math.abs(gz1 - gz0) + 4);
     for (let s = 0; s < maxSteps; s++) {
       if (testCell(gx, gz, st, ax, az, bx, bz, margin, hitFn)) return true;
       if (gx === gx1 && gz === gz1) break;

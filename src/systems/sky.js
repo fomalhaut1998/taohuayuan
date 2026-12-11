@@ -696,24 +696,33 @@ export function createSky(cfg, scene, renderer, camera, opts) {
       h.mat.color.copy(h.base).multiplyScalar(cur.unlit).lerp(cur.fog, cur.hillBlend);
     }
   }
+  const _baseColorTmp = new THREE.Color();
   function setMaterialBaseColor(mat, color) {
     if (!mat || color === undefined || color === null) return false;
+    const nextCol = color.isColor ? color : _baseColorTmp.set(color);
     let hit = false;
+    let changed = false;
     for (let i = 0; i < unlit.length; i++) {
       if (unlit[i].mat === mat) {
-        if (color.isColor) unlit[i].base.copy(color);
-        else unlit[i].base.set(color);
         hit = true;
+        const b = unlit[i].base;
+        if (Math.abs(b.r - nextCol.r) > 1e-4 || Math.abs(b.g - nextCol.g) > 1e-4 || Math.abs(b.b - nextCol.b) > 1e-4) {
+          b.copy(nextCol);
+          changed = true;
+        }
       }
     }
     for (let i = 0; i < hills.length; i++) {
       if (hills[i].mat === mat) {
-        if (color.isColor) hills[i].base.copy(color);
-        else hills[i].base.set(color);
         hit = true;
+        const b = hills[i].base;
+        if (Math.abs(b.r - nextCol.r) > 1e-4 || Math.abs(b.g - nextCol.g) > 1e-4 || Math.abs(b.b - nextCol.b) > 1e-4) {
+          b.copy(nextCol);
+          changed = true;
+        }
       }
     }
-    if (hit) { skyStateDirty = true; applyMaterials(); }
+    if (changed) { skyStateDirty = true; applyMaterials(); }
     return hit;
   }
   function registerMaterials(root) {

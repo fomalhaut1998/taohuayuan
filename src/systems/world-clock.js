@@ -376,8 +376,8 @@ export function createWorldClock({ sky, smoke, getPhenology, doc, win, onDawn, o
     const lunarName = phase === 'night' ? (sky?.getLunarState?.()?.name || '') : '';
     const lunarSuffix = lunarName ? ` · 月相：${lunarName}` : '';
     const tip = `天时：${sc.full}${lastModernText ? `（${lastModernText}）` : ''}${lunarSuffix}（按 T 或点击切换：晨 / 昼 / 暮 / 夜）`;
-    tEl.title = tip;
-    if (tRow) tRow.title = tip;
+    if (tEl.title !== tip) tEl.title = tip;
+    if (tRow && tRow.title !== tip) tRow.title = tip;
   }
 
   if (modernEl && doc && typeof modernEl.addEventListener === 'function') {
@@ -508,10 +508,24 @@ export function createWorldClock({ sky, smoke, getPhenology, doc, win, onDawn, o
     return dayCount;
   }
 
+  let cachedTermDay = -1;
+  let cachedTermPhen = '';
+  let cachedSolarTerm = '';
+  function getSolarTermFast() {
+    const phenId = readPhenologyId();
+    if (dayCount !== cachedTermDay || phenId !== cachedTermPhen) {
+      cachedTermDay = dayCount;
+      cachedTermPhen = phenId;
+      cachedSolarTerm = formatModernEraTime(0, dayCount, phenId).solarTerm;
+    }
+    return cachedSolarTerm;
+  }
+
   return {
     update,
     setHour,
     setDayCount,
+    getSolarTerm: getSolarTermFast,
     isNaturalSolarTerm: (term) => naturalSolarTerms.has(term),
     setAuto(on) { sky?.setAuto ? sky.setAuto(on) : (auto = !!on); },
     setSpeed(s) { if (Number.isFinite(s) && s >= 0) { speedScale = s; syncHud(true); } },

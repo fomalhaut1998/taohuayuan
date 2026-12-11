@@ -77,7 +77,9 @@ export function storyBusy(doc = document) {
 export function createMysterySystem(world, { player, sky, sound, field, blockers, doc = document }) {
   const note = doc.getElementById('mystery-note');
   const cooldowns = new Map();
-  const filteredBlockers = [];
+  let _curMysterySiteId = null;
+  const ignoreMysteryBlocker = b => _curMysterySiteId !== null && b.mysteryId === _curMysterySiteId;
+  const _siteTarget = { x: 0, y: 0, z: 0 };
   const providers = [];
   let disposed = false, timer = 0, last = null, noteId = null, noteShown = Boolean(note?.classList?.contains?.('show'));
   const available = site => site.id !== 'fireflies' || (fireflyWeather(sky) && (world.states.get(site.id)?.glow || 0) > 0.15);
@@ -113,11 +115,11 @@ export function createMysterySystem(world, { player, sky, sound, field, blockers
       const y = site.y + site.height, dx = site.x - eye.x, dy = y - eye.y, dz = site.z - eye.z;
       const dist = Math.hypot(dx, dy, dz), dot = (dx * forward.x + dy * forward.y + dz * forward.z) / (dist || 1);
       if (Math.hypot(site.x - st.x, site.z - st.z) > 3.5 || dist > 4 || dot < 0.78) continue;
-      filteredBlockers.length = 0;
-      for (let i = 0; i < blockers.length; i++) {
-        if (blockers[i].mysteryId !== site.id) filteredBlockers.push(blockers[i]);
-      }
-      if (sightBlocked(eye, { x: site.x, y, z: site.z }, filteredBlockers, field)) continue;
+      _curMysterySiteId = site.id;
+      _siteTarget.x = site.x;
+      _siteTarget.y = y;
+      _siteTarget.z = site.z;
+      if (sightBlocked(eye, _siteTarget, blockers, field, ignoreMysteryBlocker)) continue;
       const score = dist + (1 - dot) * cfg.alignBias;
       if (!best || score < best.score) best = { kind: 'mystery', key: 'm:' + site.id, ref: site, name: site.name, label: site.name,
         prompt: site.action + ' · ' + site.name, x: site.x, y, z: site.z, dist, dot, score };

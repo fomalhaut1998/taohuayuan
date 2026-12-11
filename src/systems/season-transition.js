@@ -349,6 +349,16 @@ export function createSeasonTransition(options = {}) {
     return true;
   }
 
+  function releaseSnapshotTexture() {
+    if (snapshotTex) {
+      snapshotTex.dispose();
+      snapshotTex = null;
+      texW = 0;
+      texH = 0;
+      if (overlayMat) overlayMat.uniforms.uPrevTex.value = null;
+    }
+  }
+
   function update(dt, camera) {
     if (!active || disposed || !Number.isFinite(dt) || dt <= 0) return active;
     const step = Math.min(0.1, dt);
@@ -366,6 +376,7 @@ export function createSeasonTransition(options = {}) {
     if (rawT >= 1) {
       active = false;
       progress = 1;
+      releaseSnapshotTexture();
     }
     return active;
   }
@@ -379,6 +390,7 @@ export function createSeasonTransition(options = {}) {
     active = false;
     progress = 1;
     if (overlayMat) overlayMat.uniforms.uProgress.value = 1;
+    releaseSnapshotTexture();
   }
 
   function getStats() {

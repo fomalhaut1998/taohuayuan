@@ -113,9 +113,10 @@ export function createSessionResume(options = {}) {
     const clean = sanitizeSession(snap);
     if (!clean) return false;
     cached = clean;
+    const dedupKey = `${clean.x}|${clean.z}|${clean.yaw}|${clean.pitch}|${clean.view}|${clean.aboardSkiff}|${clean.timeId}|${clean.weatherId}|${clean.phenologyId}|${clean.clockMinute}|${clean.clockDay}|${clean.regionName}|${clean.act3Stage}|${clean.act3Placed.join(',')}`;
+    if (dedupKey === lastSerialized) return true;
+    lastSerialized = dedupKey;
     const json = JSON.stringify(clean);
-    if (json === lastSerialized) return true;
-    lastSerialized = json;
     try {
       storage?.setItem?.(SESSION_STORAGE_KEY, json);
       storageOK = true;

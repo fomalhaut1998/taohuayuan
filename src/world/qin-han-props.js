@@ -86,6 +86,7 @@ export function buildQinHanStatic(options) {
   };
   // Open-ended tapered rod (2*segs tris vs 4*segs for capped CylinderGeometry — saves 50% on buried joints).
   const rod = (p0, p1, r0, c, r1 = r0, segs = 4) => {
+    const effSegs = Math.max(r0, r1) <= 0.038 ? Math.min(segs, 3) : segs;
     const dx = p1[0] - p0[0], dy = p1[1] - p0[1], dz = p1[2] - p0[2];
     const len = Math.hypot(dx, dy, dz);
     if (len < 1e-5) return;
@@ -96,14 +97,14 @@ export function buildQinHanStatic(options) {
     ux /= ul; uy /= ul; uz /= ul;
     const vx = ay * uz - az * uy, vy = az * ux - ax * uz, vz = ax * uy - ay * ux;
     const ring0 = [], ring1 = [];
-    for (let i = 0; i < segs; i++) {
-      const a = (i / segs) * TAU, ca = Math.cos(a), sa = Math.sin(a);
+    for (let i = 0; i < effSegs; i++) {
+      const a = (i / effSegs) * TAU, ca = Math.cos(a), sa = Math.sin(a);
       const nx = ux * ca + vx * sa, ny = uy * ca + vy * sa, nz = uz * ca + vz * sa;
       ring0.push([p0[0] + nx * r0, p0[1] + ny * r0, p0[2] + nz * r0]);
       ring1.push([p1[0] + nx * r1, p1[1] + ny * r1, p1[2] + nz * r1]);
     }
-    for (let i = 0; i < segs; i++) {
-      const j = (i + 1) % segs;
+    for (let i = 0; i < effSegs; i++) {
+      const j = (i + 1) % effSegs;
       baker.quad(ring0[i], ring0[j], ring1[j], ring1[i], c, 'solid');
     }
   };
@@ -143,8 +144,8 @@ export function buildQinHanStatic(options) {
   const basinRing = (p, outer, thick, height, c, segs = 7) => {
     baker.ring(p, outer, Math.max(0.01, outer - thick), height, c, segs, 'solid');
   };
-  const basinBowl = (p, r, c, segs = 6) => {
-    revolved(p, [[r * 0.56, 0], [r * 0.88, r * 0.24], [r, r * 0.52], [r * 0.94, r * 0.54]], c, segs, 0.2, true, false);
+  const basinBowl = (p, r, c, segs = 5) => {
+    revolved(p, [[r * 0.56, 0], [r * 0.88, r * 0.24], [r, r * 0.52]], c, segs, 0.2, true, false);
   };
 
   const rand = makeRand(20261114);
@@ -292,7 +293,7 @@ export function buildQinHanStatic(options) {
       // 蒜辫：三枚圆润蒜球串联于草绳
       rod(localHousePt(hi, -0.78, 2.22, ez), localHousePt(hi, -0.78, 1.88, ez), 0.008, P.straw, 0.008, 3);
       for (let k = 0; k < 3; k++) {
-        revolved(localHousePt(hi, -0.78 + (k % 2 ? 0.018 : -0.018), 1.92 + k * 0.085, ez), [[0.012, 0], [0.044, 0.025], [0.022, 0.068]], P.garlic, 4, k);
+        revolved(localHousePt(hi, -0.78 + (k % 2 ? 0.018 : -0.018), 1.92 + k * 0.085, ez), [[0.012, 0], [0.044, 0.025], [0.022, 0.068]], P.garlic, 3, k);
       }
       // 茱萸串：细枝垂挂朱红果簇
       rod(localHousePt(hi, -0.34, 2.22, ez), localHousePt(hi, -0.34, 1.90, ez), 0.009, P.bark, 0.007, 3);
@@ -555,14 +556,14 @@ export function buildQinHanStatic(options) {
     const px = potSite.x, pz = potSite.z, py = surface(px, pz), pyaw = -2.1;
     const pp = (lx, ly, lz) => ptAbs(px, py, pz, pyaw, lx, ly, lz);
 
-    // 穹顶石基夯土馒头窑（石基座 + 八面鼓腹穹窿 + 红砖箍带 + 拱券砖砌窑门 + 带雨帽窑囱 + 窑旁松柴）
+    // 穹顶石基夯土馒头窑（石基座 + 七面鼓腹穹窿 + 红砖箍带 + 拱券砖砌窑门 + 带雨帽窑囱 + 窑旁松柴）
     const kilnBase = pp(0, 0, -0.58);
-    revolved(kilnBase, [[1.15, -0.02], [1.10, 0.18]], P.stoneDark, 8, pyaw, false, false);
+    revolved(kilnBase, [[1.15, -0.02], [1.10, 0.18]], P.stoneDark, 7, pyaw, false, false);
     revolved([kilnBase[0], kilnBase[1] + 0.16, kilnBase[2]], [
-      [1.06, 0.0], [1.01, 0.22], [0.90, 0.64], [0.66, 0.98], [0.34, 1.14]
-    ], P.mudWall, 8, pyaw, false, true);
+      [1.06, 0.0], [0.96, 0.44], [0.70, 0.94], [0.34, 1.14]
+    ], P.mudWall, 7, pyaw, false, true);
     // 窑腰红砖防裂箍带
-    revolved([kilnBase[0], kilnBase[1] + 0.50, kilnBase[2]], [[0.985, 0], [0.975, 0.085]], P.redClay, 8, pyaw, false, false);
+    revolved([kilnBase[0], kilnBase[1] + 0.50, kilnBase[2]], [[0.985, 0], [0.975, 0.085]], P.redClay, 7, pyaw, false, false);
     // 拱券砖砌窑门与炭灰膛口 + 门前铺砖火道
     blk(pp(-0.24, 0.30, 0.34), [0.15, 0.56, 0.42], P.redClay, pyaw);
     blk(pp(0.24, 0.30, 0.34), [0.15, 0.56, 0.42], P.redClay, pyaw);
@@ -788,7 +789,7 @@ export function buildQinHanStatic(options) {
         const a = (k / 8) * TAU + 0.15;
         const rOff = 0.44 + (k % 2) * 0.03;
         const sx = fx + Math.cos(a) * rOff, sz = fz + Math.sin(a) * rOff;
-        revolved([sx, surface(sx, sz) - 0.03, sz], [[0.16, 0], [0.165, 0.09], [0.10, 0.17]], k % 2 ? P.stone : P.stoneDark, 4, a, false, true);
+        revolved([sx, surface(sx, sz) - 0.03, sz], [[0.165, 0], [0.105, 0.165]], k % 2 ? P.stone : P.stoneDark, 4, a, false, true);
       }
       disc([fx, fy + 0.04, fz], 0.39, P.ash, 6, 0.2);
       for (let k = 0; k < 4; k++) {

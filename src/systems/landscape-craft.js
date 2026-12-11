@@ -603,6 +603,17 @@ export function createLandscapeCraft({ flora, cliff, props, village, qianmoPaths
   function installRoadCraft(mesh, mode, attrRec) {
     if (!mesh?.material || !attrRec) return;
     attrRecords.push(attrRec);
+    // 若 staticVisibility 已先为该路面网格生成了分页代理，同步把 aRoadCross 属性挂到代理几何上，避免代理读取全 0 产生生硬三角切边
+    const attr = attrRec.geo?.attributes?.[attrRec.name];
+    if (attr && Array.isArray(mesh.children)) {
+      for (let c = 0; c < mesh.children.length; c++) {
+        const child = mesh.children[c];
+        if (child?.isMesh && typeof child.name === 'string' && child.name.startsWith('static-visibility:') && child.geometry && child.geometry !== attrRec.geo) {
+          child.geometry.setAttribute(attrRec.name, attr);
+          attrRecords.push({ geo: child.geometry, name: attrRec.name });
+        }
+      }
+    }
     const prevOrder = mesh.renderOrder;
     mesh.renderOrder = -3;
     meshRecords.push({ mesh, prevOrder });

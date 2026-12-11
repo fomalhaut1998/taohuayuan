@@ -3053,10 +3053,24 @@ export function createWulingOutskirts(options = {}) {
           }
         }
       } else {
-        a.x = a.homeX;
-        a.z = a.homeZ;
-        a.y = sampleY(a.x, a.z);
-        a.yaw += wrapAngle(a.baseYaw - a.yaw) * Math.min(1, (step || 0.016) * 3.5);
+        const dxH = a.homeX - a.x;
+        const dzH = a.homeZ - a.z;
+        const dH = Math.hypot(dxH, dzH);
+        const playerNear = Boolean(playerState && Number.isFinite(playerState.x) && Number.isFinite(playerState.z) && Math.hypot(playerState.x - a.x, playerState.z - a.z) <= 65);
+        if (playerNear && step > 0 && dH > 0.05) {
+          const mv = Math.min(dH, 1.85 * step);
+          a.x += (dxH / dH) * mv;
+          a.z += (dzH / dH) * mv;
+          a.y = sampleY(a.x, a.z);
+          const dirYaw = Math.atan2(dxH, dzH);
+          a.yaw += wrapAngle(dirYaw - a.yaw) * Math.min(1, step * 5.5);
+          walkAmp = Math.sin(t * 5.2 + a.phase) * 0.78;
+        } else {
+          a.x = a.homeX;
+          a.z = a.homeZ;
+          a.y = sampleY(a.x, a.z);
+          a.yaw += wrapAngle(a.baseYaw - a.yaw) * Math.min(1, (step || 0.016) * 3.5);
+        }
       }
 
       // 若玩家走近（< 5.8m），自然侧首温和致意；远于 92m 的遮挡外围人物不提交渲染批次
@@ -3085,6 +3099,11 @@ export function createWulingOutskirts(options = {}) {
         // 雨雪天执油纸伞遮护
         _pose.left[0] = -0.18; _pose.left[1] = 0.96; _pose.left[2] = 0.14;
         _pose.right[0] = 0.14; _pose.right[1] = 1.18; _pose.right[2] = 0.22;
+      } else if (isNight) {
+        // 晴夜守灯静立歇息（不再暗中俯身采药或伸手采桑）
+        _pose.lean = 0.02;
+        _pose.left[0] = -0.17; _pose.left[1] = 0.93; _pose.left[2] = 0.18;
+        _pose.right[0] = 0.17; _pose.right[1] = 0.93 + sw * 0.02; _pose.right[2] = 0.20;
       } else if (a.activity === 'net') {
         _pose.lean = 0.08;
         _pose.left[0] = -0.18; _pose.left[1] = 0.98 + sw * 0.05; _pose.left[2] = 0.28;
@@ -3481,7 +3500,7 @@ export function createWulingOutskirts(options = {}) {
     const rainAmt = Number(sky?.rainIntensity) || 0;
     const snowAmt = Number(sky?.snowIntensity) || 0;
     const windAmt = clamp(Number(sky?.wind ?? 0.55), 0.15, 2.2);
-    const wetWeather = rainAmt > 0.25 || snowAmt > 0.25;
+    const wetWeather = rainAmt > 0.25 || snowAmt > 0.25 || sky?.weatherId === 'rain' || sky?.weatherId === 'snow';
 
     // 降雪渐进覆雪积累：冬日下雪时约 22 秒渐厚至满层；雪歇后缓融至薄霜，离冬即清零
     if (currentPhenology === 'winter') {

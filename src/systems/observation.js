@@ -2,9 +2,10 @@ import { getBlockerGrid } from './spatial-grid.js';
 
 let _obsEyeY = 0;
 let _obsTargetY = 0;
+let _obsExclude = null;
 
 function hitBlocker3D(b, ax, az, bx, bz) {
-  if (!b || b.disabled || !(b.hw > 0 && b.hd > 0)) return false;
+  if (!b || b.disabled || (_obsExclude && _obsExclude(b)) || !(b.hw > 0 && b.hd > 0)) return false;
   const rBound = (b.hw || 0) + (b.hd || 0);
   if ((ax < b.x - rBound && bx < b.x - rBound) || (ax > b.x + rBound && bx > b.x + rBound) ||
       (az < b.z - rBound && bz < b.z - rBound) || (az > b.z + rBound && bz > b.z + rBound)) {
@@ -42,24 +43,30 @@ function hitBlocker3D(b, ax, az, bx, bz) {
 }
 
 // 可见性使用角色视线和碰撞墙盒，地形以短间隔采样；这是近似判定而非逐像素遮挡。
-export function sightBlocked(eye, target, blockers = [], field) {
+export function sightBlocked(eye, target, blockers = [], field, excludeBlocker = null) {
   _obsEyeY = eye.y;
   _obsTargetY = target.y;
-  let handled = false;
-  if (blockers.length >= 24 && Number.isFinite(eye.x) && Number.isFinite(eye.z) && Number.isFinite(target.x) && Number.isFinite(target.z)) {
-    const grid = getBlockerGrid(blockers, 8, 2.5);
-    if (grid) {
-      const hit = grid.testSegment(eye.x, eye.z, target.x, target.z, 0, hitBlocker3D);
-      if (hit !== null) {
-        if (hit) return true;
-        handled = true;
+  const prevExclude = _obsExclude;
+  _obsExclude = typeof excludeBlocker === 'function' ? excludeBlocker : null;
+  try {
+    let handled = false;
+    if (blockers.length >= 24 && Number.isFinite(eye.x) && Number.isFinite(eye.z) && Number.isFinite(target.x) && Number.isFinite(target.z)) {
+      const grid = getBlockerGrid(blockers, 8, 2.5);
+      if (grid) {
+        const hit = grid.testSegment(eye.x, eye.z, target.x, target.z, 0, hitBlocker3D);
+        if (hit !== null) {
+          if (hit) return true;
+          handled = true;
+        }
       }
     }
-  }
-  if (!handled) {
-    for (let i = 0; i < blockers.length; i++) {
-      if (hitBlocker3D(blockers[i], eye.x, eye.z, target.x, target.z)) return true;
+    if (!handled) {
+      for (let i = 0; i < blockers.length; i++) {
+        if (hitBlocker3D(blockers[i], eye.x, eye.z, target.x, target.z)) return true;
+      }
     }
+  } finally {
+    _obsExclude = prevExclude;
   }
   if (!field || typeof field.sample !== 'function') return true; // Missing terrain is not evidence of clear sight.
   const steps = Math.ceil(Math.hypot(target.x - eye.x, target.z - eye.z) / 1.5);

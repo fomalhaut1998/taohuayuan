@@ -2808,8 +2808,11 @@ export function createValleyBorderlands(options = {}) {
 
   const herbalistX = tsCfg.x - 1.05;
   const herbalistZ = tsCfg.z + 0.92;
+  const [herbShelterX, herbShelterZ] = localToWorld(0.92, hdC + 0.58);
   const farmerX = wtCfg.x + 2.85;
   const farmerZ = wtCfg.z + 1.35;
+  const wtShelterX = wtCfg.x + 1.80;
+  const wtShelterZ = wtCfg.z + 1.10;
 
   const villagers = [
     {
@@ -2823,6 +2826,11 @@ export function createValleyBorderlands(options = {}) {
       x: herbalistX,
       y: surface(herbalistX, herbalistZ),
       z: herbalistZ,
+      homeX: herbalistX,
+      homeZ: herbalistZ,
+      shelterX: herbShelterX,
+      shelterZ: herbShelterZ,
+      shelterProg: 0,
       facing: 0.55,
       kind: 'elder',
       female: false,
@@ -2849,6 +2857,11 @@ export function createValleyBorderlands(options = {}) {
       x: farmerX,
       y: surface(farmerX, farmerZ),
       z: farmerZ,
+      homeX: farmerX,
+      homeZ: farmerZ,
+      shelterX: wtShelterX,
+      shelterZ: wtShelterZ,
+      shelterProg: 0,
       facing: 1.25,
       kind: 'elder',
       female: false,
@@ -3752,51 +3765,91 @@ export function createValleyBorderlands(options = {}) {
     }
     faunaBatch.commit();
 
-    // 4. Two Living Borderland Villagers
+    // 4. Two Living Borderland Villagers (雨雪时分别避入药庐前檐与望稼楼檐下，入夜归歇)
     const nightRest = timeId === 'night';
+    const snowAmt = Number(sky?.snowIntensity ?? app?.snowIntensity ?? 0) || 0;
+    const weatherId = sky?.weatherId ?? app?.weatherId ?? '';
+    const wetWeather = rain > 0.22 || snowAmt > 0.22 || weatherId === 'rain' || weatherId === 'snow';
     const hasPlayer = Boolean(playerState && Number.isFinite(playerState.x) && Number.isFinite(playerState.z));
     villagers[0].active = !nightRest;
     villagers[1].active = !nightRest;
+    villagers[0].rainRest = wetWeather ? 1 : 0;
+    villagers[1].rainRest = wetWeather ? 1 : 0;
+
+    const stepShelterWalk = (v) => {
+      const target = wetWeather ? 1 : 0;
+      let walking = false;
+      let travelYaw = v.facing;
+      if (step > 0 && v.greetUntil <= simTime) {
+        const totalD = Math.max(0.2, Math.hypot(v.shelterX - v.homeX, v.shelterZ - v.homeZ));
+        const spd = target > v.shelterProg ? 2.1 : 1.3;
+        const dProg = (spd * step) / totalD;
+        const diff = target - v.shelterProg;
+        if (Math.abs(diff) <= dProg) {
+          v.shelterProg = target;
+        } else {
+          v.shelterProg += Math.sign(diff) * dProg;
+          walking = true;
+          travelYaw = Math.atan2((v.shelterX - v.homeX) * Math.sign(diff), (v.shelterZ - v.homeZ) * Math.sign(diff));
+        }
+      }
+      v.x = lerp(v.homeX, v.shelterX, v.shelterProg);
+      v.z = lerp(v.homeZ, v.shelterZ, v.shelterProg);
+      v.y = surface(v.x, v.z);
+      return { walking, travelYaw, sheltered: v.shelterProg >= 0.98 };
+    };
 
     actorRig.begin();
     if (!nightRest) {
       const v0 = villagers[0];
+      const m0 = stepShelterWalk(v0);
       if (!hasPlayer || Math.hypot(playerState.x - v0.x, playerState.z - v0.z) <= 105) {
         const v0Greet = v0.greetUntil > simTime;
         const yaw0 = v0Greet
           ? Math.atan2(v0.greetX - v0.x, v0.greetZ - v0.z)
-          : v0.facing + Math.sin(t * 0.45) * 0.14;
+          : (m0.walking ? m0.travelYaw : (m0.sheltered ? hcRot + Math.sin(t * 0.35) * 0.16 : v0.facing + Math.sin(t * 0.45) * 0.14));
+        const w0 = m0.walking ? Math.sin(t * 5.8) : 0;
         actorRig.actor(v0.x, v0.y, v0.z, yaw0, v0.s);
         actorRig.human(v0, {
-          lean: v0Greet ? 0.05 : 0.10,
-          crouch: v0Greet ? 0 : 0.04 + Math.max(0, Math.sin(t * 0.9)) * 0.12,
-          nod: v0Greet ? Math.sin(t * 2.1) * 0.06 : 0.10,
+          lean: v0Greet ? 0.05 : (m0.sheltered ? 0.04 : 0.10),
+          crouch: (v0Greet || m0.walking || m0.sheltered) ? 0 : 0.04 + Math.max(0, Math.sin(t * 0.9)) * 0.12,
+          nod: v0Greet ? Math.sin(t * 2.1) * 0.06 : (m0.sheltered ? 0.02 : 0.10),
           headTurn: v0Greet ? 0 : Math.sin(t * 0.8) * 0.14,
-          left: [-0.24, v0Greet ? 0.92 : 0.80, 0.22],
-          right: [0.18, v0Greet ? 0.96 : 0.78 + Math.sin(t * 3.0) * 0.045, 0.32],
-          walk: 0
+          left: [-0.24, (v0Greet || m0.walking || m0.sheltered) ? 0.92 : 0.80, 0.22],
+          right: m0.walking
+            ? [0.20, 0.92 + w0 * 0.05, 0.22 + w0 * 0.12]
+            : (m0.sheltered
+              ? [0.18, 0.94 + Math.sin(t * 1.1) * 0.02, 0.26]
+              : [0.18, v0Greet ? 0.96 : 0.78 + Math.sin(t * 3.0) * 0.045, 0.32]),
+          walk: w0
         });
         // Woven bamboo herb basket on left arm (reuses taper + round batches: 0 extra draw calls)
-        const basketY = v0Greet ? 0.80 : 0.68;
+        const basketY = (v0Greet || m0.walking || m0.sheltered) ? 0.80 : 0.68;
         actorRig.part('taper', [-0.26, basketY, 0.22], [0.13, 0.16, 0.13], 0xb29363);
         actorRig.part('round', [-0.26, basketY + 0.08, 0.22], [0.105, 0.045, 0.105], 0x5c8252);
       }
 
       const v1 = villagers[1];
+      const m1 = stepShelterWalk(v1);
       if (!hasPlayer || Math.hypot(playerState.x - v1.x, playerState.z - v1.z) <= 105) {
         const v1Greet = v1.greetUntil > simTime;
         const yaw1 = v1Greet
           ? Math.atan2(v1.greetX - v1.x, v1.greetZ - v1.z)
-          : v1.facing + Math.sin(t * 0.35 + 1.2) * 0.18;
+          : (m1.walking ? m1.travelYaw : v1.facing + Math.sin(t * 0.35 + 1.2) * 0.18);
+        const w1 = m1.walking ? Math.sin(t * 5.8 + 1.1) : 0;
         actorRig.actor(v1.x, v1.y, v1.z, yaw1, v1.s);
         actorRig.human(v1, {
-          lean: 0.05,
+          lean: m1.walking ? 0.08 : 0.05,
           crouch: 0,
           nod: v1Greet ? Math.sin(t * 1.9) * 0.05 : -0.04,
           headTurn: v1Greet ? 0 : Math.sin(t * 0.55 + 0.9) * 0.22,
           left: [-0.24, 0.96, 0.24],
-          right: v1Greet ? [0.18, 0.98, 0.28] : [0.15, 1.26 + Math.sin(t * 0.65) * 0.03, 0.26],
-          walk: 0
+          right: m1.walking
+            ? [0.20, 0.94 + w1 * 0.05, 0.24 + w1 * 0.10]
+            : (v1Greet || m1.sheltered
+              ? [0.18, 0.98, 0.28]
+              : [0.15, 1.26 + Math.sin(t * 0.65) * 0.03, 0.26]),
+          walk: w1
         });
         // Wooden field hoe/staff in left hand (reuses taper + box batches: 0 extra draw calls)
         actorRig.segment('taper', [-0.25, 0.02, 0.25], [-0.23, 1.26, 0.23], 0.026, 0.026, 0x796143);
@@ -3833,7 +3886,7 @@ export function createValleyBorderlands(options = {}) {
     }
 
     if (hasRenderedOnce && group.visible === false) return;
-    const curSkyKey = `${sky?.timeId || ''}|${(sky?.rainIntensity || 0) > 0.25 ? 1 : 0}`;
+    const curSkyKey = `${sky?.timeId || ''}|${(sky?.rainIntensity || 0) > 0.22 ? 1 : 0}|${(sky?.snowIntensity || 0) > 0.22 ? 1 : 0}`;
     const skyChanged = curSkyKey !== lastVbSkyKey;
     lastVbSkyKey = curSkyKey;
     vbDynFrame++;
@@ -3847,8 +3900,13 @@ export function createValleyBorderlands(options = {}) {
   // Write initial deterministic frame at t = 0
   writeDynamicTransforms(0, null, null, 0);
 
+  const activeVillagers = [];
   function getInteractables() {
-    return villagers;
+    activeVillagers.length = 0;
+    for (let i = 0; i < villagers.length; i++) {
+      if (villagers[i].active !== false) activeVillagers.push(villagers[i]);
+    }
+    return activeVillagers;
   }
 
   function getAnimalObstacles() {

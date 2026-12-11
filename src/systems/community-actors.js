@@ -348,8 +348,11 @@ export function createCommunityActorPool(group, initialCapacity = 64) {
     };
     channels.push(ch);
 
+    let prevTotalEmitted = -1;
+    let curTotalEmitted = 0;
     const writer = {
       begin() {
+        curTotalEmitted = 0;
         for (const k of res.keys) {
           count[k] = 0;
           bMinX[k] = Infinity; bMinY[k] = Infinity; bMinZ[k] = Infinity;
@@ -357,6 +360,7 @@ export function createCommunityActorPool(group, initialCapacity = 64) {
         }
       },
       emit(key, ox, oy, oz, size, matrix, col) {
+        curTotalEmitted++;
         const i = count[key]++;
         if (i >= caps[key]) throw new Error('community rig capacity exceeded');
         if (ox < bMinX[key]) bMinX[key] = ox; if (ox > bMaxX[key]) bMaxX[key] = ox;
@@ -378,6 +382,9 @@ export function createCommunityActorPool(group, initialCapacity = 64) {
 
     function finish() {
       if (ch.disposed) return;
+      // 连续两帧均未发射任何实例时（例如远处被距离剔除的区域）不置脏合批池，避免触发全池重传
+      if (curTotalEmitted === 0 && prevTotalEmitted === 0) return;
+      prevTotalEmitted = curTotalEmitted;
       ch.version++;
       poolDirty = true;
     }

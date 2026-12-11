@@ -17,7 +17,20 @@ export function createDiscovery(options = {}) {
   label.append(name, key); document.body.append(label);
   const projected = new Vector3(), cameraEye = new Vector3(), cameraDirection = new Vector3(), toTarget = new Vector3();
   let current = null, enabled = false, disposed = false, elapsed = .18, selections = 0, projections = 0;
-  let lastLeft = '', lastTop = '', lastName = '';
+  let lastLeft = '', lastTop = '', lastName = '', lastHintClass = false, lastLabelHidden = true;
+  function setLabelHidden(next) {
+    const val = Boolean(next);
+    if (val === lastLabelHidden) return;
+    lastLabelHidden = val;
+    label.hidden = val;
+  }
+  function setHintClass(next) {
+    const val = Boolean(next);
+    if (val === lastHintClass) return;
+    lastHintClass = val;
+    if (val) label.classList?.add?.('discovery-label--hint');
+    else label.classList?.remove?.('discovery-label--hint');
+  }
   let cachedRect = null;
   function invalidateRect() { cachedRect = null; }
   function getCanvasRect() {
@@ -61,12 +74,12 @@ export function createDiscovery(options = {}) {
     return Number.isFinite(discoveryScore(view.eye, view.forward, resolved, blockers, field)) ? resolved : null;
   }
   function project(target) {
-    if (!camera || !target) { label.hidden = true; return false; }
+    if (!camera || !target) { setLabelHidden(true); return false; }
     camera.updateMatrixWorld(); camera.getWorldPosition(cameraEye); camera.getWorldDirection(cameraDirection);
     projected.set(target.x, target.y, target.z);
-    if (toTarget.copy(projected).sub(cameraEye).dot(cameraDirection) <= 0 || sightBlocked(cameraEye, discoverySightPoint(cameraEye, target), blockers, field)) { label.hidden = true; return false; }
+    if (toTarget.copy(projected).sub(cameraEye).dot(cameraDirection) <= 0 || sightBlocked(cameraEye, discoverySightPoint(cameraEye, target), blockers, field)) { setLabelHidden(true); return false; }
     projected.project(camera); projections++;
-    if (!Number.isFinite(projected.x) || !Number.isFinite(projected.y) || projected.z < -1 || projected.z > 1 || Math.abs(projected.x) > .94 || Math.abs(projected.y) > .92) { label.hidden = true; return false; }
+    if (!Number.isFinite(projected.x) || !Number.isFinite(projected.y) || projected.z < -1 || projected.z > 1 || Math.abs(projected.x) > .94 || Math.abs(projected.y) > .92) { setLabelHidden(true); return false; }
     const rect = getCanvasRect();
     let x = rect.left + (projected.x * .5 + .5) * rect.width;
     let y = rect.top + (-projected.y * .5 + .5) * rect.height;
@@ -85,7 +98,7 @@ export function createDiscovery(options = {}) {
     }
     if (nextName !== lastName) { lastName = nextName; name.textContent = nextName; }
     if (key.hidden) key.hidden = false;
-    if (label.hidden) label.hidden = false;
+    setLabelHidden(false);
     return true;
   }
   let emptyHintUntil = 0;
@@ -95,8 +108,8 @@ export function createDiscovery(options = {}) {
     lastLeft = '';
     lastTop = '';
     lastName = '';
-    label.classList?.remove?.('discovery-label--hint');
-    label.hidden = true;
+    setHintClass(false);
+    setLabelHidden(true);
     elapsed = .18;
   }
   function select(view) {
@@ -145,20 +158,20 @@ export function createDiscovery(options = {}) {
           const hintName = '近处无可识之物';
           if (hintName !== lastName) { lastName = hintName; name.textContent = hintName; }
           if (!key.hidden) key.hidden = true;
-          label.classList?.add?.('discovery-label--hint');
+          setHintClass(true);
           if (label.style) {
             if (lastLeft !== '50%') { lastLeft = '50%'; label.style.left = '50%'; }
             if (lastTop !== '58%') { lastTop = '58%'; label.style.top = '58%'; }
           }
-          if (label.hidden) label.hidden = false;
+          setLabelHidden(false);
         } else {
-          label.classList?.remove?.('discovery-label--hint');
-          if (!label.hidden) label.hidden = true;
+          setHintClass(false);
+          setLabelHidden(true);
         }
         return;
       }
       emptyHintUntil = 0;
-      label.classList?.remove?.('discovery-label--hint');
+      setHintClass(false);
       project(target); // Projection and current-target rejection are never throttled.
     },
     nudgeEmpty() {

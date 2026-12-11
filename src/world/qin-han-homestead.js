@@ -35,17 +35,20 @@ const SLOT_COLORS = {
 function readWeather(sky) {
   const app = sky?.getAppearance?.();
   const rain = Math.max(0, Math.min(1, Number(sky?.rainIntensity ?? app?.rainIntensity ?? 0) || 0));
+  const snow = Math.max(0, Math.min(1, Number(sky?.snowIntensity ?? app?.snowIntensity ?? 0) || 0));
+  const weatherId = sky?.weatherId ?? app?.weatherId ?? (rain > 0.18 ? 'rain' : (snow > 0.18 ? 'snow' : 'clear'));
   const wind = Math.max(0, Number(sky?.wind ?? app?.wind ?? 0) || 0);
   const windX = Number(sky?.windX ?? app?.windX ?? 0) || 0;
   const windZ = Number(sky?.windZ ?? app?.windZ ?? 0) || 0;
-  const cloudCover = Number(sky?.cloudCover ?? app?.cloudCover ?? (rain > 0.1 ? 0.8 : 0.25)) || 0;
+  const cloudCover = Number(sky?.cloudCover ?? app?.cloudCover ?? (rain > 0.1 || snow > 0.1 ? 0.8 : 0.25)) || 0;
   const timeId = sky?.timeId ?? app?.timeId ?? 'day';
   const sunEl = sky?.sunElevation ?? app?.sunElevation;
   const isNight = timeId === 'night' || timeId === 'dusk' || (Number.isFinite(sunEl) && sunEl < 0.08);
   const isDeepNight = timeId === 'night' || (Number.isFinite(sunEl) && sunEl < -0.02);
   const isDusk = timeId === 'dusk';
-  const storm = rain > 0.18 || (wind > 0.78 && cloudCover > 0.45);
-  return { rain, wind, windX, windZ, cloudCover, timeId, isNight, isDeepNight, isDusk, storm };
+  const isWet = rain > 0.22 || snow > 0.22 || weatherId === 'rain' || weatherId === 'snow';
+  const storm = rain > 0.18 || snow > 0.18 || weatherId === 'rain' || weatherId === 'snow' || (wind > 0.78 && cloudCover > 0.45);
+  return { rain, snow, weatherId, wind, windX, windZ, cloudCover, timeId, isNight, isDeepNight, isDusk, isWet, storm };
 }
 
 function yawTo(ax, az, bx, bz) {
@@ -88,6 +91,7 @@ export function createQinHanHomestead(options = {}) {
   const villagers = [];
   const registerVillager = (id, role, voiceRole, pos, facing, kind, activeFlag = true) => {
     if (!pos || ![pos[0], pos[2]].every(Number.isFinite)) return;
+    const gy = surface(pos[0], pos[2]);
     villagers.push({
       index: villagers.length,
       id,
@@ -95,8 +99,11 @@ export function createQinHanHomestead(options = {}) {
       role,
       voiceRole,
       x: pos[0],
-      y: surface(pos[0], pos[2]),
+      y: gy,
       z: pos[2],
+      homeX: pos[0],
+      homeY: gy,
+      homeZ: pos[2],
       facing,
       kind,
       female: id === 'qh-weaver',
@@ -105,7 +112,9 @@ export function createQinHanHomestead(options = {}) {
       greetUntil: 0,
       greetX: 0,
       greetZ: 0,
-      active: activeFlag
+      active: activeFlag,
+      shelterProg: 0,
+      shelterPath: null
     });
   };
 
@@ -119,6 +128,65 @@ export function createQinHanHomestead(options = {}) {
   if (anchors.fieldHut) {
     registerVillager('qh-hutfarmer', 'hut_farmer', 'elder', anchors.fieldHut.farmerPos, anchors.fieldHut.farmerFacing, 'elder');
   }
+
+  const carpenterActor = villagers.find(v => v.role === 'carpenter') || null;
+  const bambooActor = villagers.find(v => v.role === 'bamboo_artisan') || null;
+  const teaSceneList = options.villageScenes?.layout?.scenes || options.villageScenes?.scenes || [];
+  let teaShelter = teaSceneList.find(s => s && s.id === 'wayside-tea') || null;
+  if (!teaShelter && anchors.carpentry && Math.hypot(anchors.carpentry.x - (-19), anchors.carpentry.z - (-143)) < 22) {
+    teaShelter = { x: -19, z: -143, rot: 0 };
+  }
+  const makePolyline = (pts) => {
+    const cum = [0];
+    let total = 0;
+    for (let i = 1; i < pts.length; i++) {
+      total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      cum.push(total);
+    }
+    return { pts, cum, total: Math.max(1e-4, total) };
+  };
+  const evalPolyline = (poly, u, out) => {
+    const d = Math.max(0, Math.min(1, u)) * poly.total;
+    for (let i = 1; i < poly.pts.length; i++) {
+      if (d <= poly.cum[i] || i === poly.pts.length - 1) {
+        const segLen = Math.max(1e-5, poly.cum[i] - poly.cum[i - 1]);
+        const f = Math.max(0, Math.min(1, (d - poly.cum[i - 1]) / segLen));
+        const a = poly.pts[i - 1];
+        const b = poly.pts[i];
+        out.x = a[0] + (b[0] - a[0]) * f;
+        out.z = a[1] + (b[1] - a[1]) * f;
+        out.yaw = Math.atan2(b[0] - a[0], b[1] - a[1]);
+        return out;
+      }
+    }
+    return out;
+  };
+  if (teaShelter && anchors.carpentry) {
+    const ct = Math.cos(teaShelter.rot || 0);
+    const st = Math.sin(teaShelter.rot || 0);
+    const teaPt = (lx, lz) => [teaShelter.x + lx * ct + lz * st, teaShelter.z - lx * st + lz * ct];
+    const cc = Math.cos(anchors.carpentry.yaw || 0);
+    const cs = Math.sin(anchors.carpentry.yaw || 0);
+    const carpPt = (lx, lz) => [anchors.carpentry.x + lx * cc + lz * cs, anchors.carpentry.z - lx * cs + lz * cc];
+    if (carpenterActor) {
+      carpenterActor.shelterPath = makePolyline([
+        [carpenterActor.homeX, carpenterActor.homeZ],
+        carpPt(-1.55, -0.55),
+        teaPt(3.75, 2.75),
+        teaPt(-0.22, 2.55),
+        teaPt(-0.78, 0.55)
+      ]);
+    }
+    if (bambooActor) {
+      bambooActor.shelterPath = makePolyline([
+        [bambooActor.homeX, bambooActor.homeZ],
+        teaPt(3.85, 2.85),
+        teaPt(0.28, 2.55),
+        teaPt(0.78, 0.55)
+      ]);
+    }
+  }
+  const _polyOut = { x: 0, z: 0, yaw: 0 };
 
   // ============================================================================
   // 2. 动态晴雨道具合批（柴门荆扉 / 晴雨竹匾与靛青麻布滴水）
@@ -159,29 +227,112 @@ export function createQinHanHomestead(options = {}) {
     dynMesh.setColorAt(idx, tmpColor);
   };
 
-  // 水牛角与背鹭停栖池浅水选址
+  // 水牛选址辅助：避开晒谷场、农舍、以及六博亭林原木小桥与溪涧驳岸
   const pond = world?.terrain?.pond;
+  const marks = props?.marks || [];
+  const threshes = marks.filter(m => m.kind === 'thresh');
+  const thresh = threshes[0];
+  const houseBlockers = village?.blockers || [];
+  const lgLayout = unwrap(leisureGrove);
+  const lgBridge = lgLayout.bridge || null;
+  const lgBrookPts = lgLayout.brook?.points || [];
+  const distToSeg2D = (px, pz, ax, az, bx, bz) => {
+    const dx = bx - ax, dz = bz - az;
+    const lenSq = dx * dx + dz * dz;
+    const t = lenSq > 1e-8 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / lenSq)) : 0;
+    return Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
+  };
+  const clearOfBridgeAndBrook = (cx, cz, pad = 1.6) => {
+    if (lgBridge && Number.isFinite(lgBridge.x) && Number.isFinite(lgBridge.z)) {
+      const brHalf = (lgBridge.length || 3.6) * 0.5;
+      if (Math.hypot(cx - lgBridge.x, cz - lgBridge.z) < brHalf + pad + 0.9) return false;
+      for (const end of lgBridge.ends || []) {
+        if (Math.hypot(cx - end.x, cz - end.z) < pad + 1.0) return false;
+      }
+    }
+    for (let i = 1; i < lgBrookPts.length; i++) {
+      const a = lgBrookPts[i - 1], b = lgBrookPts[i];
+      const halfW = ((a.width || 1.1) + (b.width || 1.1)) * 0.25;
+      // 溪涧两侧含 0.76m 苔石湿土驳岸裙边
+      if (distToSeg2D(cx, cz, a.x, a.z, b.x, b.z) < halfW + 0.85 + pad) return false;
+    }
+    return true;
+  };
+  const clearPathOfBridgeAndBrook = (ax, az, bx, bz, pad = 1.35) => {
+    const steps = Math.max(2, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.85));
+    for (let s = 1; s <= steps; s++) {
+      const f = s / steps;
+      if (!clearOfBridgeAndBrook(ax + (bx - ax) * f, az + (bz - az) * f, pad)) return false;
+    }
+    return true;
+  };
+  const clearOfThreshes = (cx, cz, pad = 2.55) =>
+    threshes.every(t => Math.hypot(cx - t.x, cz - t.z) > (t.r || 6.4) + pad);
+  const clearOfHouses = (cx, cz) => {
+    for (const b of houseBlockers) {
+      const rot = b.rot || 0;
+      const c = Math.cos(rot), s = Math.sin(rot);
+      const dx = cx - b.x, dz = cz - b.z;
+      const lx = dx * c - dz * s, lz = dx * s + dz * c;
+      if (Math.abs(lx) < (b.hw || 1) + 0.75 && Math.abs(lz) < (b.hd || 1) + 0.75) return false;
+    }
+    return !pond || Math.hypot(cx - pond.x, cz - pond.z) > pond.radius + 1.5;
+  };
+  const clampAwayFromThresh = (px, pz, pad = 2.15) => {
+    let x = px, z = pz;
+    for (const t of threshes) {
+      const minR = (t.r || 6.4) + pad;
+      const dx = x - t.x, dz = z - t.z;
+      const d = Math.hypot(dx, dz);
+      if (d < minR) {
+        const ang = d > 1e-4 ? Math.atan2(dz, dx) : 0.8;
+        x = t.x + Math.cos(ang) * (minR + 0.12);
+        z = t.z + Math.sin(ang) * (minR + 0.12);
+      }
+    }
+    return [x, z];
+  };
+
+  // 水牛角与背鹭停栖池浅水选址（避开小桥溪口与荷叶木盆，且紧邻平坦干草岸）
   let buffaloSite = null;
   if (pond && village?.pond?.rim?.length) {
     const minRim = Math.min(...village.pond.rim);
+    const pondR = pond.radius || 9.2;
     const placements = unwrap(pondLife).placements || [];
-    for (const rFrac of [0.68, 0.58, 0.76]) {
-      if (buffaloSite) break;
-      for (const ang of [2.7, 3.3, 1.9, 4.1, 0.9, 5.2]) {
-        const bx = pond.x + Math.cos(ang) * minRim * rFrac;
-        const bz = pond.z + Math.sin(ang) * minRim * rFrac;
-        const fy = surface(bx, bz);
-        if (!Number.isFinite(fy)) continue;
-        const depth = pond.waterY - fy;
-        if (depth < 0.16 || depth > 0.78) continue;
-        const clear = placements.every(p => Math.hypot(bx - p.x, bz - p.z) > (p.radius || 0.7) + 1.05);
-        if (clear) {
-          buffaloSite = { x: bx, y: pond.waterY, z: bz, yaw: ang + 1.6 };
-          break;
+    const candAngles = [1.85, 1.65, 2.00, 1.25, 0.95, 2.95, 3.35, 3.85, 4.40, 5.20];
+    const bankClearAt = (ang) => {
+      const cx = pond.x + Math.cos(ang) * (pondR + 2.6);
+      const cz = pond.z + Math.sin(ang) * (pondR + 2.6);
+      const gy = surface(cx, cz);
+      if (!Number.isFinite(gy) || gy < pond.waterY + 0.12) return false;
+      if (!clearOfThreshes(cx, cz, 2.4) || !clearOfHouses(cx, cz) || !clearOfBridgeAndBrook(cx, cz, 1.8)) return false;
+      if (field?.slope && field.slope(cx, cz) > 0.16) return false;
+      return !builtStatic.context || habitatSiteSafe(cx, cz, 1.35, builtStatic.context);
+    };
+    for (let pass = 0; pass < 2 && !buffaloSite; pass++) {
+      for (const ang of candAngles) {
+        if (buffaloSite) break;
+        if (pass === 0 && !bankClearAt(ang)) continue;
+        for (const rFrac of [0.88, 0.92, 0.84, 0.80]) {
+          const bx = pond.x + Math.cos(ang) * minRim * rFrac;
+          const bz = pond.z + Math.sin(ang) * minRim * rFrac;
+          const fy = surface(bx, bz);
+          if (!Number.isFinite(fy)) continue;
+          const depth = pond.waterY - fy;
+          if (depth < 0.28 || depth > 0.98) continue;
+          if (!clearOfBridgeAndBrook(bx, bz, 1.3)) continue;
+          const clear = placements.every(p => Math.hypot(bx - p.x, bz - p.z) > (p.radius || 0.7) + 1.15);
+          if (clear) {
+            // 令水牛侧身斜朝西南村径/小桥方向，便于行客一望即见弯月牛角与背上白鹭
+            buffaloSite = { x: bx, y: pond.waterY, z: bz, yaw: ang - 2.95 };
+            break;
+          }
         }
       }
     }
-    if (!buffaloSite) buffaloSite = { x: pond.x - minRim * 0.42, y: pond.waterY, z: pond.z + minRim * 0.36, yaw: 0.8 };
+    if (!buffaloSite) {
+      buffaloSite = { x: pond.x + Math.cos(1.65) * minRim * 0.88, y: pond.waterY, z: pond.z + Math.sin(1.65) * minRim * 0.88, yaw: -1.30 };
+    }
   }
   const buffaloLive = buffaloSite
     ? {
@@ -195,6 +346,7 @@ export function createQinHanHomestead(options = {}) {
         restZ: buffaloSite.z,
         x: buffaloSite.x,
         y: buffaloSite.y,
+        bodyY: buffaloSite.y + 0.04,
         z: buffaloSite.z,
         yaw: buffaloSite.yaw,
         mode: 'pond',
@@ -205,12 +357,12 @@ export function createQinHanHomestead(options = {}) {
     targets.push({
       id: 'wallowing-buffalo',
       x: buffaloSite.x,
-      y: pond.waterY + 0.32,
+      y: pond.waterY + 0.46,
       z: buffaloSite.z,
       range: 6.5,
       resolve: () => ({
         x: buffaloLive.x,
-        y: buffaloLive.y + 0.32,
+        y: (Number.isFinite(buffaloLive.bodyY) ? buffaloLive.bodyY : buffaloLive.y) + 0.44,
         z: buffaloLive.z
       })
     });
@@ -280,10 +432,19 @@ export function createQinHanHomestead(options = {}) {
   for (let i = 0; i < 6; i++) {
     faunaSlotGeos.push(striderGeo);
   }
+  const buffaloTailSlot = faunaSlotGeos.length;
+  faunaSlotGeos.push(buffaloParts.tailGeo);
   const buffaloLegBaseSlot = faunaSlotGeos.length;
-  for (let i = 0; i < 4; i++) {
-    faunaSlotGeos.push(buffaloParts.legGeo);
-  }
+  faunaSlotGeos.push(
+    buffaloParts.foreUpperGeo,
+    buffaloParts.foreUpperGeo,
+    buffaloParts.foreLowerGeo,
+    buffaloParts.foreLowerGeo,
+    buffaloParts.hindUpperGeo,
+    buffaloParts.hindUpperGeo,
+    buffaloParts.hindLowerGeo,
+    buffaloParts.hindLowerGeo
+  );
   const faunaBatch = createRigidBatchMesh(faunaSlotGeos, poultryMat, 'qin-han-sculpted-fauna');
   for (let s = 0; s < faunaSlotGeos.length; s++) faunaBatch.hidePart(s);
   faunaBatch.commit();
@@ -293,44 +454,13 @@ export function createQinHanHomestead(options = {}) {
     henParts.bodyGeo, henParts.headGeo,
     chickGeo,
     roosterParts.bodyGeo, roosterParts.headGeo, roosterParts.wingLGeo, roosterParts.wingRGeo,
-    buffaloParts.bodyGeo, buffaloParts.headGeo, buffaloParts.earLGeo, buffaloParts.earRGeo, buffaloParts.legGeo,
+    buffaloParts.bodyGeo, buffaloParts.headGeo, buffaloParts.earLGeo, buffaloParts.earRGeo, buffaloParts.tailGeo,
+    buffaloParts.foreUpperGeo, buffaloParts.foreLowerGeo, buffaloParts.hindUpperGeo, buffaloParts.hindLowerGeo,
     egretParts.bodyGeo, egretParts.headGeo,
     dogParts.bodyGeo, dogParts.headGeo, dogParts.earGeo, dogParts.tailGeo, dogParts.legGeo,
     swallowParts.bodyGeo, swallowParts.wingLGeo, swallowParts.wingRGeo,
     striderGeo
   ];
-
-  // 母鸡与四只雏鸡 + 柴垛大公鸡（确保远离晒谷场凸起盘缘，在草地/鸡舍空地清晰觅食）
-  const marks = props?.marks || [];
-  const threshes = marks.filter(m => m.kind === 'thresh');
-  const thresh = threshes[0];
-  const houseBlockers = village?.blockers || [];
-  const clearOfThreshes = (cx, cz, pad = 2.55) =>
-    threshes.every(t => Math.hypot(cx - t.x, cz - t.z) > (t.r || 6.4) + pad);
-  const clearOfHouses = (cx, cz) => {
-    for (const b of houseBlockers) {
-      const rot = b.rot || 0;
-      const c = Math.cos(rot), s = Math.sin(rot);
-      const dx = cx - b.x, dz = cz - b.z;
-      const lx = dx * c - dz * s, lz = dx * s + dz * c;
-      if (Math.abs(lx) < (b.hw || 1) + 0.75 && Math.abs(lz) < (b.hd || 1) + 0.75) return false;
-    }
-    return !pond || Math.hypot(cx - pond.x, cz - pond.z) > pond.radius + 1.5;
-  };
-  const clampAwayFromThresh = (px, pz, pad = 2.15) => {
-    let x = px, z = pz;
-    for (const t of threshes) {
-      const minR = (t.r || 6.4) + pad;
-      const dx = x - t.x, dz = z - t.z;
-      const d = Math.hypot(dx, dz);
-      if (d < minR) {
-        const ang = d > 1e-4 ? Math.atan2(dz, dx) : 0.8;
-        x = t.x + Math.cos(ang) * (minR + 0.12);
-        z = t.z + Math.sin(ang) * (minR + 0.12);
-      }
-    }
-    return [x, z];
-  };
 
   if (buffaloLive && pond) {
     const baseAng = Math.atan2(buffaloLive.pondZ - pond.z, buffaloLive.pondX - pond.x);
@@ -344,9 +474,11 @@ export function createQinHanHomestead(options = {}) {
         const cx = pond.x + Math.cos(ang) * (pondR + rAdd);
         const cz = pond.z + Math.sin(ang) * (pondR + rAdd);
         const gy = surface(cx, cz);
-        if (!Number.isFinite(gy) || gy < pond.waterY + 0.08) continue;
-        if (!clearOfThreshes(cx, cz, 2.4) || !clearOfHouses(cx, cz)) continue;
-        if (!builtStatic.context || habitatSiteSafe(builtStatic.context, cx, cz, 1.25)) {
+        if (!Number.isFinite(gy) || gy < pond.waterY + 0.12) continue;
+        if (!clearOfThreshes(cx, cz, 2.4) || !clearOfHouses(cx, cz) || !clearOfBridgeAndBrook(cx, cz, 1.8)) continue;
+        if (!clearPathOfBridgeAndBrook(buffaloLive.pondX, buffaloLive.pondZ, cx, cz, 1.3)) continue;
+        if (field?.slope && field.slope(cx, cz) > 0.16) continue;
+        if (!builtStatic.context || habitatSiteSafe(cx, cz, 1.35, builtStatic.context)) {
           pickedBank = [cx, cz, ang];
           break;
         }
@@ -371,16 +503,18 @@ export function createQinHanHomestead(options = {}) {
           z: pickedBank[1] + Math.sin(pickedBank[2]) * 4.5
         });
     const toGoalAng = Math.atan2(goalRef.z - pickedBank[1], goalRef.x - pickedBank[0]);
-    for (const stepDist of [3.8, 4.8, 2.8, 5.8]) {
+    for (const stepDist of [3.6, 4.6, 2.6, 5.6]) {
       if (pickedRest) break;
-      for (const aOff of [0, 0.35, -0.35, 0.72, -0.72, 1.1, -1.1]) {
+      for (const aOff of [0, 0.35, -0.35, 0.72, -0.72, 1.1, -1.1, 1.5, -1.5]) {
         const ang = toGoalAng + aOff;
         const rx = pickedBank[0] + Math.cos(ang) * stepDist;
         const rz = pickedBank[1] + Math.sin(ang) * stepDist;
         const gy = surface(rx, rz);
-        if (!Number.isFinite(gy) || gy < pond.waterY + 0.12) continue;
-        if (!clearOfThreshes(rx, rz, 2.4) || !clearOfHouses(rx, rz)) continue;
-        if (!builtStatic.context || habitatSiteSafe(builtStatic.context, rx, rz, 1.25)) {
+        if (!Number.isFinite(gy) || gy < pond.waterY + 0.14) continue;
+        if (!clearOfThreshes(rx, rz, 2.4) || !clearOfHouses(rx, rz) || !clearOfBridgeAndBrook(rx, rz, 1.8)) continue;
+        if (!clearPathOfBridgeAndBrook(pickedBank[0], pickedBank[1], rx, rz, 1.4)) continue;
+        if (field?.slope && field.slope(rx, rz) > 0.14) continue;
+        if (!builtStatic.context || habitatSiteSafe(rx, rz, 1.35, builtStatic.context)) {
           pickedRest = [rx, rz];
           break;
         }
@@ -429,7 +563,7 @@ export function createQinHanHomestead(options = {}) {
         const cx = coop.x + Math.cos(ang) * r;
         const cz = coop.z + Math.sin(ang) * r;
         if (!clearOfThreshes(cx, cz, 2.55) || !clearOfHouses(cx, cz)) continue;
-        if (!builtStatic.context || habitatSiteSafe(builtStatic.context, cx, cz, 1.35)) {
+        if (!builtStatic.context || habitatSiteSafe(cx, cz, 1.35, builtStatic.context)) {
           pickedHenPos = [cx, cz];
           pickedHenCoop = coop;
           break;
@@ -690,7 +824,7 @@ export function createQinHanHomestead(options = {}) {
   const eaveCount = Math.min(14, rainDrops.length);
   const rippleCount = pond ? 6 : 0;
   const RAIN_COUNT = Math.max(1, eaveCount + rippleCount);
-  const rainGeo = new THREE.BoxGeometry(1, 1, 1);
+  const rainGeo = new THREE.OctahedronGeometry(0.5, 0);
   const rainMat = new THREE.MeshLambertMaterial({
     color: '#CBD5D7',
     transparent: true,
@@ -712,7 +846,7 @@ export function createQinHanHomestead(options = {}) {
   // 4. 晴夜晒谷场篝火坛火焰与火星（qin-han-night-bonfire，雨夜自动熄灭）
   // ============================================================================
   const FIRE_COUNT = 8;
-  const fireGeo = new THREE.BoxGeometry(1, 1, 1);
+  const fireGeo = new THREE.OctahedronGeometry(0.62, 0);
   const fireMat = new THREE.MeshBasicMaterial({ color: '#FFFFFF' });
   fireMat.userData.skyIgnore = true;
   const fireMesh = new THREE.InstancedMesh(fireGeo, fireMat, FIRE_COUNT);
@@ -801,6 +935,7 @@ export function createQinHanHomestead(options = {}) {
   // ============================================================================
   let simTime = 0;
   let shelterBlend = 0;
+  let stormBlend = 0;
   let nightFireGlow = 0;
   let rainCurtainGlow = 0;
   let swallowPerchCount = 0;
@@ -920,11 +1055,48 @@ export function createQinHanHomestead(options = {}) {
     const stepAlpha = step > 0 ? Math.min(1, step * (targetShelter > shelterBlend ? 0.95 : 0.65)) : 0;
     shelterBlend = shelterBlend + (targetShelter - shelterBlend) * stepAlpha;
     const sb = smoothstep01(shelterBlend);
+    const targetStorm = w.storm ? 1 : 0;
+    const stormAlpha = step > 0 ? Math.min(1, step * (targetStorm > stormBlend ? 0.95 : 0.65)) : 0;
+    stormBlend = stormBlend + (targetStorm - stormBlend) * stormAlpha;
+    const hutLookout = smoothstep01(stormBlend);
 
-    // 1. Villagers animation
+    // 1. Villagers animation (入夜归宅歇息，雨雪时露天木匠/篾匠快步入歇脚茶棚避雨)
     actorRig.begin();
     for (let i = 0; i < villagers.length; i++) {
       const v = villagers[i];
+      v.active = !w.isDeepNight;
+      v.nightRest = w.isDeepNight;
+      v.rainRest = w.isWet ? 1 : 0;
+
+      // Update carpentry/bamboo shelter walk along obstacle-free wayside-tea route
+      let walkingShelter = false;
+      let travelYaw = v.facing;
+      let hurrying = false;
+      if (v.shelterPath && v.active) {
+        const goalProg = w.isWet ? 1 : 0;
+        if (step > 0 && v.greetUntil <= simTime) {
+          const diff = goalProg - v.shelterProg;
+          if (Math.abs(diff) > 1e-4) {
+            hurrying = diff > 0;
+            const moveSpd = hurrying ? 2.65 : 1.45;
+            const dProg = (moveSpd * step) / v.shelterPath.total;
+            if (Math.abs(diff) <= dProg) {
+              v.shelterProg = goalProg;
+            } else {
+              v.shelterProg += Math.sign(diff) * dProg;
+              walkingShelter = true;
+            }
+          }
+        }
+        evalPolyline(v.shelterPath, v.shelterProg, _polyOut);
+        v.x = _polyOut.x;
+        v.z = _polyOut.z;
+        v.y = v.shelterProg <= 0.001 ? v.homeY : surface(v.x, v.z);
+        travelYaw = hurrying ? _polyOut.yaw : (_polyOut.yaw + Math.PI);
+      }
+
+      if (!v.active) continue;
+
       let yaw = v.facing;
       let lean = 0, crouch = 0, nod = 0, headTurn = 0, walk = 0;
       let left = [-0.22, 0.92, 0.26];
@@ -933,19 +1105,38 @@ export function createQinHanHomestead(options = {}) {
         yaw = yawTo(v.x, v.z, v.greetX, v.greetZ);
         const rem = v.greetUntil - simTime;
         const bowW = Math.min(1, rem * 1.8) * Math.min(1, (3.5 - Math.min(3.5, rem) + 0.25) * 3.0);
-        crouch = (v.role === 'weaver' || v.role === 'bamboo_artisan') ? 0.45 : 0;
+        crouch = (v.role === 'weaver' || (v.role === 'bamboo_artisan' && v.shelterProg < 0.05)) ? 0.45 : 0;
         lean = 0.20 * bowW;
         nod = 0.14 * bowW + Math.sin(simTime * 3.2) * 0.04;
         const hy = 1.02 - crouch * 0.28 - bowW * 0.03;
         left = [-0.045, hy, 0.33];
         right = [0.045, hy - 0.015, 0.31];
+      } else if (walkingShelter) {
+        yaw = travelYaw;
+        const gaitFreq = hurrying ? 6.8 : 4.6;
+        walk = Math.sin(simTime * gaitFreq + i * 1.3);
+        lean = hurrying ? 0.16 : 0.06;
+        nod = hurrying ? 0.08 : 0.02;
+        headTurn = Math.sin(simTime * 1.4 + i) * 0.10;
+        left = [-0.22, 0.90 - walk * 0.06, 0.20 - walk * 0.14];
+        right = hurrying
+          ? [0.16, 1.30, 0.24]
+          : [0.22, 0.90 + walk * 0.06, 0.20 + walk * 0.14];
       } else if (v.role === 'weaver') {
-        if (sb > 0.35 && anchors.weaving) {
+        if (sb > 0.22 && sb < 0.88 && anchors.weaving) {
           yaw = yawTo(v.x, v.z, anchors.weaving.rackCenter[0], anchors.weaving.rackCenter[2]);
           lean = 0.14;
           left = [-0.18, 1.18, 0.34];
           right = [0.20, 1.32 + Math.sin(simTime * 4.2) * 0.08, 0.36];
           headTurn = Math.sin(simTime * 1.8) * 0.22;
+        } else if (sb >= 0.88) {
+          // 布匹已收回织棚檐下，安立棚内避雨/观暮
+          lean = 0.04;
+          crouch = 0.04;
+          nod = Math.sin(simTime * 0.9) * 0.03;
+          headTurn = Math.sin(simTime * 0.65) * 0.20;
+          left = [-0.16, 0.90, 0.24];
+          right = [0.16, 0.92 + Math.sin(simTime * 1.1) * 0.02, 0.25];
         } else {
           const shuttle = Math.sin(simTime * 3.4);
           if (step > 0 && ((prevWeaverShuttle <= 0 && shuttle > 0) || (prevWeaverShuttle >= 0 && shuttle < 0))) {
@@ -961,20 +1152,12 @@ export function createQinHanHomestead(options = {}) {
           right = [0.20, 0.68 - shuttle * 0.05, 0.34];
         }
       } else if (v.role === 'carpenter') {
-        const bamPeer = villagers.find(o => o.role === 'bamboo_artisan');
-        v.rainRest = w.rain > 0.28 ? 1 : 0;
-        v.nightRest = w.timeId === 'night';
-        if (w.timeId === 'night') {
+        if (w.isWet || v.shelterProg > 0.5) {
+          if (bambooActor) yaw = yawTo(v.x, v.z, bambooActor.x, bambooActor.z);
           lean = 0.06;
-          nod = 0.12 + Math.sin(simTime * 0.8) * 0.03;
-          left = [-0.18, 0.86, 0.22];
-          right = [0.18, 0.86, 0.22];
-        } else if (w.rain > 0.28) {
-          if (bamPeer) yaw = yawTo(v.x, v.z, bamPeer.x, bamPeer.z);
-          lean = 0.08;
           const talkWave = Math.sin(simTime * 2.1);
           left = [-0.20, 0.90, 0.24];
-          right = [0.16, 1.12 + Math.max(0, talkWave) * 0.12, 0.30];
+          right = [0.16, 1.10 + Math.max(0, talkWave) * 0.12, 0.30];
           headTurn = Math.sin(simTime * 1.25) * 0.18;
           nod = Math.sin(simTime * 1.9) * 0.05;
         } else {
@@ -984,23 +1167,14 @@ export function createQinHanHomestead(options = {}) {
           right = [0.16, 0.86, 0.32 + thrust * 0.14];
         }
       } else if (v.role === 'bamboo_artisan') {
-        const carpPeer = villagers.find(o => o.role === 'carpenter');
-        v.rainRest = w.rain > 0.28 ? 1 : 0;
-        v.nightRest = w.timeId === 'night';
-        if (w.timeId === 'night') {
-          crouch = 0.68;
-          lean = 0.10;
-          nod = 0.16 + Math.sin(simTime * 0.75 + 1.1) * 0.03;
-          left = [-0.16, 0.56, 0.24];
-          right = [0.16, 0.56, 0.24];
-        } else if (w.rain > 0.28) {
-          if (carpPeer) yaw = yawTo(v.x, v.z, carpPeer.x, carpPeer.z);
-          crouch = 0.66;
-          lean = 0.12;
-          nod = -0.08 + Math.sin(simTime * 1.7 + 0.8) * 0.06;
-          headTurn = Math.sin(simTime * 1.1 + 0.6) * 0.16;
-          left = [-0.16, 0.60, 0.28];
-          right = [0.18, 0.72 + Math.max(0, -Math.sin(simTime * 2.1)) * 0.10, 0.32];
+        if (w.isWet || v.shelterProg > 0.5) {
+          if (carpenterActor) yaw = yawTo(v.x, v.z, carpenterActor.x, carpenterActor.z);
+          crouch = 0;
+          lean = 0.06;
+          nod = -0.04 + Math.sin(simTime * 1.7 + 0.8) * 0.05;
+          headTurn = Math.sin(simTime * 1.1 + 0.6) * 0.18;
+          left = [-0.18, 0.90, 0.24];
+          right = [0.18, 1.06 + Math.max(0, -Math.sin(simTime * 2.1)) * 0.10, 0.30];
         } else {
           crouch = 0.72;
           lean = 0.22;
@@ -1009,13 +1183,13 @@ export function createQinHanHomestead(options = {}) {
           right = [0.16, 0.58 + Math.cos(simTime * 4.5) * 0.04, 0.32];
         }
       } else if (v.role === 'hut_farmer') {
-        // 平日瓜庐坐歇纳凉，风起变天时起身眺望田亩与牲畜
-        crouch = lerp(0.68, 0.04, sb);
-        lean = lerp(0.05, 0.12, sb);
-        headTurn = lerp(Math.sin(simTime * 0.7) * 0.15, Math.sin(simTime * 1.4) * 0.42, sb);
-        const handY = lerp(0.55, 0.96, sb);
+        // 平日与晴暮瓜庐坐歇纳凉，风雨雪骤起时起身眺望田亩与牲畜
+        crouch = lerp(0.68, 0.04, hutLookout);
+        lean = lerp(0.05, 0.12, hutLookout);
+        headTurn = lerp(Math.sin(simTime * 0.7) * 0.15, Math.sin(simTime * 1.4) * 0.42, hutLookout);
+        const handY = lerp(0.55, 0.96, hutLookout);
         left = [-0.22, handY, 0.24];
-        right = sb > 0.4 ? [0.18, 1.26, 0.28] : [0.22, handY, 0.26];
+        right = hutLookout > 0.4 ? [0.18, 1.26, 0.28] : [0.22, handY, 0.26];
       }
       actorRig.actor(v.x, v.y, v.z, yaw, v.s);
       actorRig.human(v, { lean, crouch, nod, headTurn, left, right, walk });
@@ -1054,15 +1228,33 @@ export function createQinHanHomestead(options = {}) {
       const bx = _bufCur.x;
       const bz = _bufCur.z;
       const byaw = _bufCur.yaw;
+      const bc = Math.cos(byaw), bs = Math.sin(byaw);
       const landT = smoothstep01(Math.min(1, u / 0.42));
       const restFold = wantMode === 'night-rest' ? smoothstep01((u - 0.78) / 0.22) : 0;
       const isWalking = (Math.abs(targetU - u) > 0.02 || wantMode === 'dusk-return') && restFold < 0.5;
-      const strideBob = isWalking ? Math.abs(Math.sin(simTime * 3.8)) * 0.028 : (1 + Math.sin(simTime * 1.15)) * 0.006;
+      const gaitPhase = simTime * 3.6;
+      const walkAmt = isWalking ? (1 - restFold) : 0;
+      const strideBob = walkAmt > 0.01 ? Math.abs(Math.sin(gaitPhase)) * 0.026 * walkAmt : (1 + Math.sin(simTime * 1.15)) * 0.005;
       const groundY = surface(bx, bz);
-      const wy = lerp(buffaloLive.pondY, groundY + lerp(0.35, 0.21, restFold), landT);
+      // 采样牛体四向足迹高程，缓坡盘卧时贴合高侧草面，杜绝牛腹与曲膝陷入土中
+      const gF = surface(bx + bs * 0.52, bz + bc * 0.52);
+      const gB = surface(bx - bs * 0.52, bz - bc * 0.52);
+      const gL = surface(bx - bc * 0.30, bz + bs * 0.30);
+      const gR = surface(bx + bc * 0.30, bz - bs * 0.30);
+      const maxFootprintG = Math.max(
+        groundY,
+        Number.isFinite(gF) ? gF : groundY,
+        Number.isFinite(gB) ? gB : groundY,
+        Number.isFinite(gL) ? gL : groundY,
+        Number.isFinite(gR) ? gR : groundY
+      );
+      const supportGroundY = lerp(groundY, maxFootprintG, restFold * 0.85);
+      const bodyY = lerp(buffaloLive.pondY + 0.04, supportGroundY + lerp(0.70, 0.315, restFold), landT) + strideBob;
+      const groundContactY = lerp(buffaloLive.pondY, groundY, landT);
 
       buffaloLive.x = bx;
-      buffaloLive.y = wy;
+      buffaloLive.y = groundContactY;
+      buffaloLive.bodyY = bodyY;
       buffaloLive.z = bz;
       buffaloLive.yaw = byaw;
       if (buffaloObs) {
@@ -1073,48 +1265,99 @@ export function createQinHanHomestead(options = {}) {
         buffaloObs.mode = candMode;
       }
 
-      const bc = Math.cos(byaw), bs = Math.sin(byaw);
-      const bob = strideBob;
-      const earFlick = Math.sin(simTime * (restFold > 0.5 ? 2.2 : 5.2)) > 0.88 ? 0.34 : 0.04;
-      const headTurn = restFold > 0.5
-        ? Math.sin(simTime * 0.35) * 0.08
-        : Math.sin(simTime * 0.55) * 0.08;
-      const hyaw = byaw + headTurn;
-      const bodyPitch = isWalking ? Math.sin(simTime * 3.8) * 0.022 : 0;
-      faunaBatch.writePart(0, bx, wy + 0.02 + bob, bz, bodyPitch, byaw, 0);
-      const hx = bx + bs * 0.56, hz = bz + bc * 0.56, hy = wy + lerp(0.16, 0.10, restFold) + bob * 0.8;
-      const cudNod = restFold > 0.5
-        ? 0.08 + Math.sin(simTime * 2.4) * 0.032
-        : -0.10 + Math.sin(simTime * 0.8) * 0.05;
-      faunaBatch.writePart(1, hx, hy, hz, cudNod, hyaw, 0);
-      const hc = Math.cos(hyaw), hs = Math.sin(hyaw);
-      faunaBatch.writePart(2, hx - hc * 0.15 + hs * 0.02, hy + 0.05, hz + hs * 0.15 + hc * 0.02, 0.06, hyaw, earFlick);
-      faunaBatch.writePart(3, hx + hc * 0.15 + hs * 0.02, hy + 0.05, hz - hs * 0.15 + hc * 0.02, 0.06, hyaw, -earFlick);
+      const slopePitch = (Number.isFinite(gF) && Number.isFinite(gB))
+        ? Math.max(-0.08, Math.min(0.08, -Math.atan2(gF - gB, 1.04) * 0.65 * landT))
+        : 0;
+      const bodyPitch = slopePitch + walkAmt * Math.sin(gaitPhase * 2) * 0.016;
+      const bodyRoll = walkAmt * Math.sin(gaitPhase) * 0.020;
+      faunaBatch.writePart(0, bx, bodyY, bz, bodyPitch, byaw, bodyRoll);
 
-      // 水牛四足与偶蹄：塘中浸水半隐、暮归草岸稳健迈步（绝不陷地）、入夜屈膝盘卧腹下
-      const bufLegSpecs = [
-        [-0.20, 0.28, 1],
-        [0.20, 0.28, -1],
-        [-0.21, -0.34, -1],
-        [0.21, -0.34, 1]
-      ];
-      for (let li = 0; li < 4; li++) {
-        const [lx, lz, gaitSign] = bufLegSpecs[li];
-        const lwx = bx + lx * bc + lz * bs;
-        const lwz = bz - lx * bs + lz * bc;
-        const swingWave = isWalking ? gaitSign * Math.sin(simTime * 3.8) : 0;
-        const stepLift = isWalking ? Math.max(0, gaitSign * Math.cos(simTime * 3.8)) * 0.038 * landT : 0;
-        const lwy = wy + stepLift - restFold * 0.05;
-        const foldAngle = li < 2 ? 1.34 : -1.34;
-        const lrx = lerp(swingWave * 0.30, foldAngle, restFold);
-        faunaBatch.writePart(buffaloLegBaseSlot + li, lwx, lwy, lwz, lrx, byaw, 0, 1, lerp(1, 0.86, restFold), 1);
+      // 1. 粗颈、阔首与弯月双角（塘中昂首避水、岸行从容、雨夜盘卧微抬反刍绝不埋嘴入土）
+      const chewWave = restFold * Math.sin(simTime * 2.4) * 0.030;
+      const headTurn = Math.sin(simTime * (restFold > 0.5 ? 0.38 : 0.55)) * 0.08 + chewWave * 0.35;
+      const hyaw = byaw + headTurn;
+      const hx = bx + bs * 0.50, hz = bz + bc * 0.50;
+      const hy = bodyY + 0.08 - restFold * 0.03 + strideBob * 0.6;
+      const cudNod = restFold > 0.5
+        ? -0.04 + chewWave
+        : -0.06 + Math.sin(simTime * 0.85) * 0.042 + walkAmt * Math.sin(gaitPhase) * 0.032;
+      faunaBatch.writePart(1, hx, hy, hz, cudNod, hyaw, 0);
+
+      // 2. 左右独立竹叶耳（精准锚定于角根下方颞侧，异步轻甩驱虻）
+      const hcosY = Math.cos(hyaw), hsinY = Math.sin(hyaw);
+      const hcosX = Math.cos(cudNod), hsinX = Math.sin(cudNod);
+      for (let eIdx = 0; eIdx < 2; eIdx++) {
+        const s = eIdx === 0 ? -1 : 1;
+        const elx = s * 0.150, ely = 0.068, elz = 0.252;
+        const ry1 = hcosX * ely - hsinX * elz;
+        const rz1 = hsinX * ely + hcosX * elz;
+        const ewx = hx + elx * hcosY + rz1 * hsinY;
+        const ewy = hy + ry1;
+        const ewz = hz - elx * hsinY + rz1 * hcosY;
+        const flickPulse = Math.pow(Math.max(0, Math.sin(simTime * (2.1 + eIdx * 0.65) + eIdx * 2.3)), 6);
+        const earYaw = hyaw + s * (0.06 + flickPulse * 0.34);
+        const earRoll = s * flickPulse * 0.22;
+        faunaBatch.writePart(2 + eIdx, ewx, ewy, ewz, cudNod * 0.7, earYaw, earRoll);
       }
 
-      // 白鹭：白昼立于牛背啄虻，傍晚水牛离塘后伫立浅滩理羽，入夜敛颈安眠
+      // 3. 垂弧牛尾（涉水/岸行轻摆驱虻，卧歇自然贴垂臀侧草面，不僵直悬翘亦不穿土）
+      const tailSway = Math.sin(simTime * 1.65) * 0.22 + walkAmt * Math.sin(gaitPhase) * 0.10;
+      faunaBatch.writePart(
+        buffaloTailSlot,
+        bx - bs * 0.64,
+        bodyY + 0.14 - restFold * 0.03,
+        bz - bc * 0.64,
+        lerp(0.06, -0.68, restFold),
+        byaw + tailSway * (1 - restFold * 0.75) + restFold * 0.35,
+        restFold * 0.32
+      );
+
+      // 4. 双节解剖四肢（前腕屈抬跨步 + 后飞节蹬地，雨夜盘卧真实屈膝折收腹下且全程离地不陷土）
+      const foreSpecs = [[-0.215, -0.06, 0.36, 0], [0.215, -0.06, 0.36, Math.PI]];
+      for (let i = 0; i < 2; i++) {
+        const [lx, ly, lz, ph] = foreSpecs[i];
+        const hipX = bx + lx * bc + lz * bs;
+        const hipZ = bz - lx * bs + lz * bc;
+        const hipY = bodyY + ly;
+        const cyc = gaitPhase + ph;
+        const walkUp = Math.sin(cyc) * 0.34 * walkAmt;
+        const kneeLift = Math.max(0, -Math.cos(cyc)) * 0.46 * walkAmt;
+        const upperPitch = lerp(walkUp, -1.18, restFold);
+        const lowerPitch = lerp(walkUp + kneeLift, 1.66, restFold);
+        faunaBatch.writePart(buffaloLegBaseSlot + i, hipX, hipY, hipZ, upperPitch, byaw, 0);
+
+        const uCos = Math.cos(upperPitch), uSin = Math.sin(upperPitch);
+        const ky = -0.32, kz = 0.015;
+        const kry = uCos * ky - uSin * kz;
+        const krz = uSin * ky + uCos * kz;
+        faunaBatch.writePart(buffaloLegBaseSlot + 2 + i, hipX + krz * bs, hipY + kry, hipZ + krz * bc, lowerPitch, byaw, 0);
+      }
+
+      const hindSpecs = [[-0.225, -0.04, -0.39, Math.PI + 0.32], [0.225, -0.04, -0.39, 0.32]];
+      for (let i = 0; i < 2; i++) {
+        const [lx, ly, lz, ph] = hindSpecs[i];
+        const hipX = bx + lx * bc + lz * bs;
+        const hipZ = bz - lx * bs + lz * bc;
+        const hipY = bodyY + ly;
+        const cyc = gaitPhase + ph;
+        const walkUp = Math.sin(cyc) * 0.32 * walkAmt;
+        const hockFlex = Math.max(0, -Math.cos(cyc)) * 0.40 * walkAmt;
+        const upperPitch = lerp(walkUp, -1.20, restFold);
+        const lowerPitch = lerp(walkUp * 0.85 - hockFlex, -1.52, restFold);
+        faunaBatch.writePart(buffaloLegBaseSlot + 4 + i, hipX, hipY, hipZ, upperPitch, byaw, 0);
+
+        const uCos = Math.cos(upperPitch), uSin = Math.sin(upperPitch);
+        const ky = -0.34, kz = -0.075;
+        const kry = uCos * ky - uSin * kz;
+        const krz = uSin * ky + uCos * kz;
+        faunaBatch.writePart(buffaloLegBaseSlot + 6 + i, hipX + krz * bs, hipY + kry, hipZ + krz * bc, lowerPitch, byaw, 0);
+      }
+
+      // 白鹭：白昼立于牛背啄虻，傍晚水牛离塘后伫立浅滩理羽，入夜或雨时敛颈静栖
       if (u < 0.32) {
         const eyaw = byaw + 0.18;
         const es = Math.sin(eyaw), ec = Math.cos(eyaw);
-        const ex = bx + bs * 0.06, ez = bz + bc * 0.06, ey = wy + 0.33 + bob;
+        const ex = bx + bs * 0.04, ez = bz + bc * 0.04, ey = bodyY + 0.335;
         const peck = Math.max(0, Math.sin(simTime * 2.1 + 0.5)) * 0.42;
         faunaBatch.writePart(4, ex, ey, ez, peck * 0.22, eyaw, 0);
         faunaBatch.writePart(
@@ -1127,8 +1370,8 @@ export function createQinHanHomestead(options = {}) {
           0
         );
       } else {
-        const ex = lerp(buffaloLive.pondX, buffaloLive.bankX, 0.72);
-        const ez = lerp(buffaloLive.pondZ, buffaloLive.bankZ, 0.72);
+        const ex = lerp(buffaloLive.pondX, buffaloLive.bankX, 0.48);
+        const ez = lerp(buffaloLive.pondZ, buffaloLive.bankZ, 0.48);
         const egGround = surface(ex, ez);
         const ey = egGround >= buffaloLive.pondY - 0.02
           ? egGround + 0.004
@@ -1664,8 +1907,8 @@ export function createQinHanHomestead(options = {}) {
       rainMesh.visible = false;
     }
 
-    // 9. 晴夜篝火（非暴雨的夜晚或薄暮燃起，雨天熄灭）
-    const wantFire = anchors.hearth && w.isNight && w.rain < 0.25;
+    // 9. 晴夜篝火（非雨雪的夜晚或薄暮燃起，雨雪天熄灭）
+    const wantFire = anchors.hearth && w.isNight && w.rain < 0.25 && w.snow < 0.25;
     nightFireGlow = wantFire ? 1 : 0;
     if (wantFire) {
       fireMesh.visible = true;
@@ -1693,8 +1936,13 @@ export function createQinHanHomestead(options = {}) {
   // Initial pose at t=0
   animate(0, null, null);
 
+  const activeVillagers = [];
   function getInteractables() {
-    return villagers;
+    activeVillagers.length = 0;
+    for (let i = 0; i < villagers.length; i++) {
+      if (villagers[i].active !== false) activeVillagers.push(villagers[i]);
+    }
+    return activeVillagers;
   }
 
   function greet(id, px, pz, dur = 3.5) {

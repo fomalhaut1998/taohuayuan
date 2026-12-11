@@ -829,23 +829,30 @@ export function optimizeStaticVisibility(scene, options = {}) {
       // Per-source distance cap: getMaxDistance(camera, mesh) may tighten the fog tail
       // for sub-pixel ground cover; undefined mesh keeps the global fog-tail value.
       let entryMaxDistSq;
+      let mdEff = Infinity;
       if (getMaxDistance) {
         const md = Number(getMaxDistance(camera, source));
         if (Number.isFinite(md) && md > 0) {
-          const mdEff = md + distGuardPad;
+          mdEff = md + distGuardPad;
           entryMaxDistSq = mdEff * mdEff;
         } else entryMaxDistSq = Infinity;
       } else if (cullMaxDistSq < Infinity && distGuardPad > 0) {
-        const mdEff = Math.sqrt(cullMaxDistSq) + distGuardPad;
+        mdEff = Math.sqrt(cullMaxDistSq) + distGuardPad;
         entryMaxDistSq = mdEff * mdEff;
-      } else entryMaxDistSq = cullMaxDistSq;
-      const sameDist = entryMaxDistSq === entry.maxDistSq;
-      entry.maxDistSq = entryMaxDistSq;
-      // 6-unit dead band: already-visible instances/pages stay until cap+6 so idle
-      // camera sway at a distance boundary cannot churn full-prefix GPU uploads.
+      } else {
+        entryMaxDistSq = cullMaxDistSq;
+        if (cullMaxDistSq < Infinity) mdEff = Math.sqrt(cullMaxDistSq);
+      }
+      const prevMd = entry.maxDist;
+      const sameDist = entryMaxDistSq === entry.maxDistSq ||
+        (Number.isFinite(mdEff) && Number.isFinite(prevMd) && Math.abs(mdEff - prevMd) < 1.25);
       if (!sameDist || entry.keepDistSq === undefined) {
+        entry.maxDist = mdEff;
+        entry.maxDistSq = entryMaxDistSq;
+        // 6-unit dead band: already-visible instances/pages stay until cap+6 so idle
+        // camera sway at a distance boundary cannot churn full-prefix GPU uploads.
         if (entryMaxDistSq < Infinity) {
-          const r = Math.sqrt(entryMaxDistSq) + 6;
+          const r = mdEff + 6;
           entry.keepDistSq = r * r;
         } else entry.keepDistSq = Infinity;
       }

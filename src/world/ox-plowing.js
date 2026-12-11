@@ -87,13 +87,15 @@ function hash2(x, z) {
 function readWeather(sky) {
   const app = sky?.getAppearance?.() ?? {};
   const rain = clamp01(sky?.rainIntensity ?? app.rainIntensity ?? 0);
+  const snow = clamp01(sky?.snowIntensity ?? app.snowIntensity ?? 0);
+  const weatherId = sky?.weatherId ?? app.weatherId ?? (rain > 0.18 ? 'rain' : (snow > 0.18 ? 'snow' : 'clear'));
   const wind = clamp01(sky?.wind ?? app.wind ?? 0);
   const cloudCover = clamp01(sky?.cloudCover ?? app.cloudCover ?? 0);
   const timeId = sky?.timeId ?? app.timeId ?? 'day';
   const sunEl = sky?.sunElevation ?? app.sunElevation ?? 1;
   const isNight = timeId === 'night' || timeId === 'dusk' || sunEl < 0.08;
-  const storm = rain > 0.18 || (wind > 0.78 && cloudCover > 0.45);
-  return { rain, wind, cloudCover, timeId, isNight, storm };
+  const storm = rain > 0.18 || snow > 0.18 || weatherId === 'rain' || weatherId === 'snow' || (wind > 0.78 && cloudCover > 0.45);
+  return { rain, snow, weatherId, wind, cloudCover, timeId, isNight, storm };
 }
 
 export function createOxPlowing(ctx) {
@@ -760,7 +762,9 @@ export function createOxPlowing(ctx) {
   }];
 
   // ---- 行为与问候状态 ----
-  let simTime = 0, headDist = 0, restBlend = 0, mode = 'work', plowEngage = 1, transition = null;
+  const fieldHut = ctx?.homestead?.layout?.fieldHut || null;
+  const hutSpot = fieldHut ? { x: fieldHut.x + 0.58, z: fieldHut.z - 0.38 } : null;
+  let simTime = 0, headDist = 0, restBlend = 0, hutBlend = 0, mode = 'work', plowEngage = 1, transition = null;
   let currentPhenology = 'spring';
   const baseSoilColors = new Float32Array(soilGeo.attributes.color.array);
   const _winterSoil = new THREE.Color('#E6E4DC');
@@ -849,8 +853,13 @@ export function createOxPlowing(ctx) {
       if (!wantRest && restBlend < 0.06) beginTransition('toField');
     }
     const rbTarget = (mode === 'rest' && wantRest) ? 1 : 0;
+    const wantHutShelter = Boolean(hutSpot) && mode === 'rest' && !isWinterRest && (w.storm || w.isNight);
     if (step > 0) {
       restBlend = clamp01(restBlend + (rbTarget - restBlend) * Math.min(1, step * REST_RATE));
+      const hutTarget = wantHutShelter ? 1 : 0;
+      const hutRate = hutTarget > hutBlend ? 0.24 : 0.28;
+      if (Math.abs(hutTarget - hutBlend) <= step * hutRate) hutBlend = hutTarget;
+      else hutBlend = clamp01(hutBlend + Math.sign(hutTarget - hutBlend) * step * hutRate);
       if (oxGlanceTimer > 0) oxGlanceTimer = Math.max(0, oxGlanceTimer - step);
       if (proximityLowCooldown > 0) proximityLowCooldown = Math.max(0, proximityLowCooldown - step);
     }
@@ -1094,7 +1103,7 @@ export function createOxPlowing(ctx) {
     }
     batch.commit();
 
-    // 10. 扶犁农夫（耕行时双手锁合曲辕木犁横桄；歇息/冬休时退入茅棚檐下草料槽畔照看卧牛）
+    // 10. 扶犁农夫（耕行时双手锁合曲辕木犁横桄；冬休退入牛棚草料槽畔照看卧牛，春夏秋雨夜安歇田头瓜庐檐下）
     const pCos = Math.cos(plowPitch), pSin = Math.sin(plowPitch);
     const handleDist = pCos * HANDLE_BACK - pSin * 0.46;
     const handleX = plowX - handleDist * ps;
@@ -1104,10 +1113,21 @@ export function createOxPlowing(ctx) {
     const workFz = handleZ - pc * FARMER_BACK;
     const shelterFx = restSpot.x + rRx * (-1.04) + rFx * (-0.06);
     const shelterFz = restSpot.z + rRz * (-1.04) + rFz * (-0.06);
-    const fx = lerp(workFx, shelterFx, rp);
-    const fz = lerp(workFz, shelterFz, rp);
-    const fYaw = lerpAngle(plowYaw, restYaw - 1.18, rp);
-    const fGround = surface(fx, fz) + fieldLift + 0.034;
+    const baseFx = lerp(workFx, shelterFx, rp);
+    const baseFz = lerp(workFz, shelterFz, rp);
+    const hpSmooth = smoothstep(hutBlend);
+    const fx = hutSpot ? lerp(baseFx, hutSpot.x, hpSmooth) : baseFx;
+    const fz = hutSpot ? lerp(baseFz, hutSpot.z, hpSmooth) : baseFz;
+    const hutWalking = Boolean(hutSpot) && hutBlend > 0.01 && hutBlend < 0.99;
+    const hutIdle = Boolean(hutSpot) && hutBlend >= 0.99;
+    let fYaw = lerpAngle(plowYaw, restYaw - 1.18, rp);
+    if (hutWalking && hutSpot) {
+      const toHutYaw = Math.atan2(hutSpot.x - baseFx, hutSpot.z - baseFz);
+      fYaw = wantHutShelter ? toHutYaw : (toHutYaw + Math.PI);
+    } else if (hutIdle && hutSpot) {
+      fYaw = Math.atan2(restSpot.x - hutSpot.x, restSpot.z - hutSpot.z);
+    }
+    const fGround = surface(fx, fz) + (hutBlend > 0.5 ? 0.034 : (fieldLift + 0.034));
     const handY = Math.max(0.54, Math.min(1.12, handleY - fGround));
     const tendWave = Math.sin(simTime * 1.45) * 0.025;
     const handLx = lerp(-0.17, -0.13, rp);
@@ -1115,8 +1135,8 @@ export function createOxPlowing(ctx) {
     const handLy = lerp(handY, 0.96 + tendWave, rp);
     const handRy = lerp(handY, 0.96 - tendWave, rp);
     const handZ = lerp(FARMER_BACK, 0.28, rp);
-    const fWalk = Math.sin(gaitPhase) * walkAmt;
-    const fLean = 0.15 * (1 - restBlend) + 0.05 * restBlend;
+    const fWalk = hutWalking ? Math.sin(simTime * 6.0) : (Math.sin(gaitPhase) * walkAmt);
+    const fLean = hutWalking ? 0.11 : (hutIdle ? 0.04 : (0.15 * (1 - restBlend) + 0.05 * restBlend));
     let fHeadTurn = Math.sin(simTime * 0.42) * 0.07;
     let fNod = Math.sin(simTime * 0.9) * 0.04;
     if (simTime < farmerState.greetUntil) {
@@ -1133,9 +1153,12 @@ export function createOxPlowing(ctx) {
       lean: fLean,
       nod: fNod,
       headTurn: fHeadTurn,
-      left: [handLx, handLy, handZ],
-      right: [handRx, handRy, handZ]
+      left: hutWalking ? [-0.21, 0.90 - fWalk * 0.05, 0.20 - fWalk * 0.12] : [handLx, handLy, handZ],
+      right: hutWalking ? [0.21, 0.90 + fWalk * 0.05, 0.20 + fWalk * 0.12] : [handRx, handRy, handZ]
     });
+    if (w.storm && !hutIdle && !isWinterRest) {
+      rig.part('hat', [fHeadTurn * 0.02, 1.58, fLean * 0.6 + 0.02], [1.05, 1.05, 1.05], 0xffffff, [fNod, fHeadTurn, 0]);
+    }
     rig.finish();
 
     // 犁沟显形 uniform（对准生铁犁铧破土位置）

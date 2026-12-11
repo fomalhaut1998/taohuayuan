@@ -336,7 +336,9 @@ export function createCommunityLife({world={},field,stations=[],sound,blockers=[
     const appearance=sky.getAppearanceState?.() || sky.getAppearance?.();
     const isNight=sky.timeId==='night'||(sky.night??appearance?.night??0)>.55;
     const rainAmt=sky.rainIntensity??sky.rain??appearance?.rain??0;
-    const isRaining=rainAmt>.16;
+    const snowAmt=sky.snowIntensity??sky.snow??appearance?.snow??0;
+    const weatherId=sky.weatherId??appearance?.weatherId??'';
+    const isRaining=rainAmt>.16||snowAmt>.16||weatherId==='rain'||weatherId==='snow';
     const resting=isNight||isRaining;
     pending.length=0;
     for(const a of actors){

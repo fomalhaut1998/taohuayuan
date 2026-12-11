@@ -214,13 +214,14 @@ export function createRainWater(ctx = {}) {
       const candidate = candidates[i];
       if (!visible(candidate.source.mesh)) continue;
       const y = candidate.source.kind === 'stream' ? stream.surfaceY(candidate.t, finite(elapsed) ? elapsed : 0) : candidate.y;
-      if (!wet(candidate.x, candidate.z, y) ||
+      temp.set(candidate.x, y + cfg.surfaceOffset, candidate.z);
+      if (!near(temp, camera, useFrustum)) continue;
+      if (candidate.source.kind === 'stream' && (
+          !wet(candidate.x, candidate.z, y) ||
           !wet(candidate.x + cfg.ringRadius, candidate.z, y) ||
           !wet(candidate.x - cfg.ringRadius, candidate.z, y) ||
           !wet(candidate.x, candidate.z + cfg.ringRadius, y) ||
-          !wet(candidate.x, candidate.z - cfg.ringRadius, y)) continue;
-      temp.set(candidate.x, y + cfg.surfaceOffset, candidate.z);
-      if (!near(temp, camera, useFrustum)) continue;
+          !wet(candidate.x, candidate.z - cfg.ringRadius, y))) continue;
       const phase = (candidate.phase + time * candidate.speed * speedScale / cfg.ringLifetime) % 1;
       const radius = isSnowOnly
         ? cfg.ringRadius * (0.14 + phase * 0.58)

@@ -245,10 +245,11 @@ export function createNeighborTheaters(options = {}) {
   function readEnv(sky) {
     const app = sky?.getAppearance?.();
     const rain = clamp(Number(sky?.rainIntensity ?? app?.rainIntensity ?? 0) || 0, 0, 1);
-    const weatherId = sky?.weatherId ?? app?.weatherId ?? (rain > 0.22 ? 'rain' : 'clear');
+    const snow = clamp(Number(sky?.snowIntensity ?? app?.snowIntensity ?? 0) || 0, 0, 1);
+    const weatherId = sky?.weatherId ?? app?.weatherId ?? (rain > 0.22 ? 'rain' : (snow > 0.22 ? 'snow' : 'clear'));
     const timeId = sky?.timeId ?? app?.timeId ?? 'day';
-    const isRain = rain > 0.22 || weatherId === 'rain';
-    return { rain, weatherId, timeId, isRain };
+    const isRain = rain > 0.22 || snow > 0.22 || weatherId === 'rain' || weatherId === 'snow';
+    return { rain, snow, weatherId, timeId, isRain };
   }
 
   let livingObstacles = options.livingObstacles || null;
@@ -513,8 +514,8 @@ export function createNeighborTheaters(options = {}) {
       };
     }
 
-    // Smooth root travel (brisk rain-hurry trot when scurrying to shelter, paused while greeting player)
-    const speed = theaterState === 'rain-eave-chat' ? 3.2 : 1.35;
+    // Smooth root travel (brisk rain-hurry trot when scurrying to shelter, steady return at night, paused while greeting player)
+    const speed = theaterState === 'rain-eave-chat' ? 3.2 : (theaterState === 'night-home' ? 2.2 : 1.35);
     const mvA = aWell.greetUntil > simTime ? { moving: false, travelYaw: aWell.yaw } : moveToward(aWell, goalA.x, goalA.z, speed, step, playerState);
     const mvB = aHerd.greetUntil > simTime ? { moving: false, travelYaw: aHerd.yaw } : moveToward(aHerd, goalB.x, goalB.z, speed, step, playerState);
 

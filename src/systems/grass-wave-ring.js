@@ -494,12 +494,25 @@ export function createGrassWaveRing({ world, terrain, field, distanceToRiver, vi
   const tiles = [];
   let totalBaked = 0;
 
+  function createSharedTileGeometry(baseGeo) {
+    const g = new THREE.BufferGeometry();
+    for (const name of Object.keys(baseGeo.attributes)) {
+      g.setAttribute(name, baseGeo.attributes[name]);
+    }
+    if (baseGeo.index) g.setIndex(baseGeo.index);
+    return g;
+  }
+
   for (const [tKey, data] of buckets.entries()) {
     const count = data.length / 9;
     if (count <= 0) continue;
     totalBaked += count;
 
-    const tileMesh = new THREE.InstancedMesh(geo, mat, count);
+    // 独立几何壳共享底层 BufferAttribute，给每块 InstancedMesh 独立 geometry.id，
+    // 消除 Three.js WebGLBindingStates 每帧 30+ 次共享 VAO 属性重绑开销（零额外显存占用）。
+    const nearTileGeo = createSharedTileGeometry(geo);
+    const farTileGeo = createSharedTileGeometry(farGeo);
+    const tileMesh = new THREE.InstancedMesh(nearTileGeo, mat, count);
     tileMesh.name = `meadow-grass-tile-${tKey}`;
     tileMesh.frustumCulled = true;
     tileMesh.userData.dynamic = true;
@@ -549,7 +562,7 @@ export function createGrassWaveRing({ world, terrain, field, distanceToRiver, vi
     tileMesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), rad);
 
     group.add(tileMesh);
-    tiles.push({ mesh: tileMesh, cx, cz, radius: rad, count, isFar: false });
+    tiles.push({ mesh: tileMesh, nearGeo: nearTileGeo, farGeo: farTileGeo, cx, cz, radius: rad, count, isFar: false, isInterior: cz < -12 });
   }
 
   let phenologyId = 'spring';
@@ -646,6 +659,8 @@ export function createGrassWaveRing({ world, terrain, field, distanceToRiver, vi
       return;
     }
 
+    const hideInteriorZone = Boolean(portalState?.hideExterior);
+    const hideExteriorZone = Boolean(portalState?.hideInterior);
     let visTiles = 0;
     let visNear = 0;
     let visFar = 0;
@@ -653,6 +668,10 @@ export function createGrassWaveRing({ world, terrain, field, distanceToRiver, vi
     let visTris = 0;
     for (let i = 0; i < tiles.length; i++) {
       const t = tiles[i];
+      if ((t.isInterior && hideInteriorZone) || (!t.isInterior && hideExteriorZone)) {
+        t.mesh.visible = false;
+        continue;
+      }
       const maxD = MAX_VISIBLE_DIST + t.radius;
       const dx = t.cx - camPos.x;
       const dz = t.cz - camPos.z;
@@ -662,10 +681,10 @@ export function createGrassWaveRing({ world, terrain, field, distanceToRiver, vi
       if (inRange) {
         const edgeDist = Math.sqrt(distSq) - TILE_SIZE * 0.5;
         if (!t.isFar && edgeDist > LOD_FAR_ENTER) {
-          t.mesh.geometry = farGeo;
+          t.mesh.geometry = t.farGeo;
           t.isFar = true;
         } else if (t.isFar && edgeDist < LOD_NEAR_RETURN) {
-          t.mesh.geometry = geo;
+          t.mesh.geometry = t.nearGeo;
           t.isFar = false;
         }
         visTiles++;
@@ -720,7 +739,14 @@ export function createGrassWaveRing({ world, terrain, field, distanceToRiver, vi
       terrainMatRecord = null;
     }
     for (let i = 0; i < tiles.length; i++) {
-      tiles[i].mesh.removeFromParent();
+      const t = tiles[i];
+      t.mesh.removeFromParent();
+      for (const wg of [t.nearGeo, t.farGeo]) {
+        if (!wg) continue;
+        for (const name of Object.keys(wg.attributes)) wg.deleteAttribute(name);
+        wg.setIndex(null);
+        wg.dispose();
+      }
     }
     tiles.length = 0;
     geo.dispose();

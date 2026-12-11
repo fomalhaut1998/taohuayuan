@@ -1966,7 +1966,12 @@ export function createHouseInteriors(options = {}) {
   let noteTimer = 0;
   let lastNoteText = '';
   let boundCtx = null;
-  const filteredBlockers = [];
+  let _sightIgnoreBlocker = null;
+  let _sightIgnoreHouseId = null;
+  const _sightTarget = { x: 0, y: 0, z: 0 };
+  const ignoreHouseBlocker = b =>
+    (_sightIgnoreBlocker !== null && b === _sightIgnoreBlocker) ||
+    (_sightIgnoreHouseId !== null && b.source === 'house-interior' && b.houseId === _sightIgnoreHouseId);
 
   function showNote(text, doc, duration = 3.8) {
     if (!text) return;
@@ -2204,16 +2209,14 @@ export function createHouseInteriors(options = {}) {
           const dot = (dx * forward.x + dy * forward.y + dz * forward.z) / dist;
           if (dot < 0.72) continue;
 
-          // Exclude the door's own blocker (and indoor furniture for hearths/lamps/details) when checking sight
-          filteredBlockers.length = 0;
-          for (let k = 0; k < allBlockers.length; k++) {
-            const b = allBlockers[k];
-            if (b.disabled) continue;
-            if (it.ownBlocker && b === it.ownBlocker) continue;
-            if (it.kind !== 'door' && b.source === 'house-interior' && b.houseId === it.house.id) continue;
-            filteredBlockers.push(b);
-          }
-          if (field && sightBlocked(eye, { x: it.x, y: it.y, z: it.z }, filteredBlockers, field)) continue;
+          // Exclude the door's own blocker (and indoor furniture for hearths/lamps/details)
+          // via predicate so sightBlocked reuses the cached spatial grid for allBlockers without per-frame rebuilds.
+          _sightIgnoreBlocker = it.ownBlocker || null;
+          _sightIgnoreHouseId = it.kind !== 'door' ? it.house.id : null;
+          _sightTarget.x = it.x;
+          _sightTarget.y = it.y;
+          _sightTarget.z = it.z;
+          if (field && sightBlocked(eye, _sightTarget, allBlockers, field, ignoreHouseBlocker)) continue;
 
           let prompt;
           if (it.kind === 'door') {

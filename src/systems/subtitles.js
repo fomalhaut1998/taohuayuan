@@ -13,33 +13,51 @@ export function createSubtitles(cfg, onShow) {
       !document.body.classList.contains('ui-hidden') && !document.getElementById('journal').open;
   }
   const hasCurtain = () => !!document.querySelector('.ink-curtain-half');
+  let lastShown = false;
+  let lastDuration = '';
+  function setShown(on, durStr) {
+    if (durStr && durStr !== lastDuration) {
+      lastDuration = durStr;
+      el.style.transitionDuration = durStr;
+    }
+    if (on === lastShown) return;
+    lastShown = on;
+    if (on) el.classList.add('show');
+    else el.classList.remove('show');
+  }
+  let timer = 0;
+  function stopTimer() {
+    if (timer) { clearInterval(timer); timer = 0; }
+  }
+  function startTimer() {
+    if (!timer) timer = setInterval(tick, 100);
+  }
   function tick() {
     const now = performance.now();
     const dt = Math.min(now - last, 150);
     last = now;
-    if (!running || !visible()) return;
+    if (!running) { stopTimer(); return; }
+    if (!visible()) return;
     if (hasCurtain() && !document.body.classList.contains('curtain-open')) {
-      el.style.transitionDuration = '1200ms';
-      el.classList.add('show');
+      setShown(true, '1200ms');
       return;
     }
     elapsed += dt;
     if (elapsed >= cfg.delay && elapsed < cfg.delay + cfg.fadeIn + cfg.hold) {
-      el.style.transitionDuration = cfg.fadeIn + 'ms';
-      el.classList.add('show');
+      setShown(true, cfg.fadeIn + 'ms');
       if (!shownNotified) {
         shownNotified = true;
         onShow?.();
       }
     } else if (elapsed >= cfg.delay + cfg.fadeIn + cfg.hold) {
-      el.style.transitionDuration = cfg.fadeOut + 'ms';
-      el.classList.remove('show');
+      setShown(false, cfg.fadeOut + 'ms');
       running = false;
+      stopTimer();
     }
   }
-  const timer = setInterval(tick, 100);
+  startTimer();
   return {
-    replay: function () { elapsed = 0; last = performance.now(); running = true; shownNotified = false; el.classList.remove('show'); },
-    dispose: function () { clearInterval(timer); el.classList.remove('show'); }
+    replay: function () { elapsed = 0; last = performance.now(); running = true; shownNotified = false; setShown(false); startTimer(); },
+    dispose: function () { stopTimer(); running = false; setShown(false); }
   };
 }

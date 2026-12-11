@@ -11,6 +11,8 @@ export function createQuiet(player, canvas, spots = [], options = {}) {
   const spotList = [];
   let active = false;
   let nearby = null;
+  let lastNoticeText = notice?.textContent ?? '';
+  let lastNoticeShown = Boolean(notice?.classList?.contains?.('show'));
 
   function addSpots(moreSpots) {
     if (!moreSpots) return spotList.length;
@@ -28,14 +30,32 @@ export function createQuiet(player, canvas, spots = [], options = {}) {
   }
 
   function refreshNearby() {
-    nearby = null;
+    let best = null;
+    let bestD = Infinity;
     const ps = player?.state;
-    if (!ps || !Number.isFinite(ps.x) || !Number.isFinite(ps.z)) return null;
-    for (const spot of spotList) {
-      const d = Math.hypot(ps.x - spot.x, ps.z - spot.z);
-      if (d < spot.radius && (!nearby || d < nearby.d)) {
-        nearby = { ...spot, d };
+    if (!ps || !Number.isFinite(ps.x) || !Number.isFinite(ps.z)) {
+      nearby = null;
+      return null;
+    }
+    const px = ps.x, pz = ps.z;
+    for (let i = 0; i < spotList.length; i++) {
+      const spot = spotList[i];
+      const dx = px - spot.x;
+      const dz = pz - spot.z;
+      const r = spot.radius;
+      if (dx * dx + dz * dz >= r * r) continue;
+      const d = Math.hypot(dx, dz);
+      if (d < bestD) {
+        best = spot;
+        bestD = d;
       }
+    }
+    if (!best) {
+      nearby = null;
+    } else if (nearby && nearby._ref === best) {
+      nearby.d = bestD;
+    } else {
+      nearby = { ...best, d: bestD, _ref: best };
     }
     return nearby;
   }
@@ -116,8 +136,15 @@ export function createQuiet(player, canvas, spots = [], options = {}) {
       }
     }
     if (notice) {
-      notice.textContent = text;
-      notice.classList?.toggle?.('show', Boolean(text));
+      const show = Boolean(text);
+      if (text !== lastNoticeText) {
+        lastNoticeText = text;
+        notice.textContent = text;
+      }
+      if (show !== lastNoticeShown) {
+        lastNoticeShown = show;
+        notice.classList?.toggle?.('show', show);
+      }
     }
   }
 

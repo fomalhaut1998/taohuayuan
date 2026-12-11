@@ -384,13 +384,15 @@ export function createHospitalityFeast(options = {}) {
       baseYaw,
       yaw: baseYaw,
       greetTimer: 0,
-      greetTarget: null
+      greetTarget: null,
+      active: true
     };
   });
 
   let time = 0;
   let toastTimer = 0;
   let toastDuration = 4.2;
+  let feastSheltered = false;
   let onTalk = null;
   let disposed = false;
 
@@ -405,6 +407,10 @@ export function createHospitalityFeast(options = {}) {
 
   function poseActors(playerState) {
     rig.begin();
+    if (feastSheltered) {
+      rig.finish();
+      return;
+    }
     const toastActive = toastTimer > 0 && toastDuration > 0;
     const toastU = toastActive ? Math.max(0, Math.min(1, 1 - toastTimer / toastDuration)) : 0;
     const toastK = toastActive
@@ -524,17 +530,27 @@ export function createHospitalityFeast(options = {}) {
 
   function update(dt, _elapsed, sky, playerState) {
     if (disposed) return;
+    const sv = sky?.getAppearance?.() || sky;
+    const rainAmt = Number(sky?.rainIntensity ?? sv?.rainIntensity ?? 0) || 0;
+    const snowAmt = Number(sky?.snowIntensity ?? sv?.snowIntensity ?? 0) || 0;
+    const weatherId = sky?.weatherId ?? sv?.weatherId ?? '';
+    const nextSheltered = rainAmt > 0.22 || snowAmt > 0.22 || weatherId === 'rain' || weatherId === 'snow';
     const step = livingStep(dt);
     if (step > 0) {
+      feastSheltered = nextSheltered;
+      for (let i = 0; i < villagers.length; i++) {
+        villagers[i].active = !feastSheltered;
+        villagers[i].rainRest = feastSheltered ? 1 : 0;
+      }
+      steamMesh.visible = !feastSheltered;
       time += step;
       if (toastTimer > 0) toastTimer = Math.max(0, toastTimer - step);
       for (const v of villagers) {
         if (v.greetTimer > 0) v.greetTimer = Math.max(0, v.greetTimer - step);
       }
       poseActors(playerState);
-      updateSteam(time);
+      if (!feastSheltered) updateSteam(time);
     }
-    const sv = sky?.getAppearance?.() || sky;
     const night = sv?.nightAmount ?? sv?.night ?? (sky?.timeId === 'dusk' ? 0.55 : sky?.timeId === 'night' ? 1 : 0);
     lanternMat.color.copy(dayLanternColor).lerp(nightLanternColor, Math.min(1, Math.max(0, night)));
   }
@@ -575,7 +591,7 @@ export function createHospitalityFeast(options = {}) {
       villagers: villagers.map(({ id, key, role, x: vx, y: vy, z: vz }) => ({ id, key, role, x: vx, y: vy, z: vz }))
     },
     setOnTalk(fn) { onTalk = typeof fn === 'function' ? fn : null; },
-    getInteractables: () => (disposed ? [] : villagers),
+    getInteractables: () => (disposed || feastSheltered ? [] : villagers),
     getGuestSeat: () => (disposed ? null : { ...guestSeat }),
     triggerToast,
     greet,

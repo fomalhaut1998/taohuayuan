@@ -223,6 +223,7 @@ export function createInteraction(cfg, script, people, fauna, field, player, sou
     const communityList = communityLife?.getInteractables?.() || [];
     for (let i = 0; i < communityList.length; i++) {
       const c = communityList[i];
+      if (!c || c.active === false) continue;
       const dx = c.x - eyeX;
       const dz = c.z - eyeZ;
       if (dx * dx + dz * dz > rangeSq) continue;

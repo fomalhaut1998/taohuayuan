@@ -122,10 +122,12 @@ export function createPetals(cfg, field) {
   }
 
   function update(dt, elapsed, cx, cy, cz, windX, windZ) {
+    const activeCount = Math.min(count, Math.max(0, mesh.count | 0));
+    if (activeCount <= 0 || !mesh.visible) return;
     const r2 = cfg.radius * cfg.radius * 2.56;
     const wx = (windX || 0) * dt;
     const wz = (windZ || 0) * dt;
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < activeCount; i++) {
       py[i] -= fall[i] * dt;
       px[i] += Math.cos(elapsed * cfg.swirlSpeed + phase[i]) * cfg.swirlRadius * dt + wx;
       pz[i] += Math.sin(elapsed * cfg.swirlSpeed * 1.27 + phase[i] * 1.7) * cfg.swirlRadius * dt + wz;

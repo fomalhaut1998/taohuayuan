@@ -44,6 +44,7 @@ uniform float uHwgBonfire;
 uniform float uHwgWindow;
 uniform float uHwgRoleActor;
 uniform int uHwgCount;
+uniform vec4 uHwgBounds;
 uniform vec3 uHwgFireColor;
 uniform vec3 uHwgWinColor;
 uniform vec4 uHwgPosRad[MAX_WARM_LIGHTS];
@@ -53,7 +54,9 @@ varying vec3 vHwgWorldNormal;
 `;
 
 const FRAG_INJECT_GLSL = /* glsl */`
-if (uHwgActive > 0.004) {
+if (uHwgActive > 0.004 &&
+    vHwgWorldPos.x >= uHwgBounds.x && vHwgWorldPos.x <= uHwgBounds.z &&
+    vHwgWorldPos.z >= uHwgBounds.y && vHwgWorldPos.z <= uHwgBounds.w) {
   vec3 hwgN = vHwgWorldNormal * inversesqrt(max(dot(vHwgWorldNormal, vHwgWorldNormal), 0.00001));
   if (!gl_FrontFacing) hwgN = -hwgN;
   vec3 hwgFireSum = vec3(0.0);
@@ -97,6 +100,75 @@ if (uHwgActive > 0.004) {
     outgoingLight += diffuseColor.rgb * hwgSoft * mix(1.02, 1.68, uHwgRoleActor)
                    + hwgSoft * mix(0.040, 0.092, uHwgRoleActor);
   }
+}
+#include <opaque_fragment>
+`;
+
+const VERT_GLOW_HEADER_GLSL = /* glsl */`
+#define MAX_WARM_LIGHTS ${MAX_WARM_LIGHTS}
+uniform float uHwgActive;
+uniform float uHwgBonfire;
+uniform float uHwgWindow;
+uniform int uHwgCount;
+uniform vec4 uHwgBounds;
+uniform vec3 uHwgFireColor;
+uniform vec3 uHwgWinColor;
+uniform vec4 uHwgPosRad[MAX_WARM_LIGHTS];
+uniform vec4 uHwgDirKind[MAX_WARM_LIGHTS];
+varying vec3 vHwgVertLight;
+`;
+
+const VERT_GLOW_INJECT_GLSL = /* glsl */`
+{
+  vHwgVertLight = vec3(0.0);
+  if (uHwgActive > 0.004) {
+    #ifdef USE_INSTANCING
+      vec4 hwgWPos = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
+    #else
+      vec4 hwgWPos = modelMatrix * vec4(transformed, 1.0);
+    #endif
+    if (hwgWPos.x >= uHwgBounds.x && hwgWPos.x <= uHwgBounds.z &&
+        hwgWPos.z >= uHwgBounds.y && hwgWPos.z <= uHwgBounds.w) {
+      vec3 hwgFireSum = vec3(0.0);
+      vec3 hwgWinSum = vec3(0.0);
+      for (int i = 0; i < MAX_WARM_LIGHTS; i++) {
+        if (i >= uHwgCount) break;
+        vec4 hwgLp = uHwgPosRad[i];
+        vec3 hwgToL = hwgLp.xyz - hwgWPos.xyz;
+        float hwgD2 = dot(hwgToL, hwgToL);
+        float hwgR = hwgLp.w;
+        if (hwgD2 >= hwgR * hwgR) continue;
+        float hwgD = sqrt(max(hwgD2, 0.0009));
+        vec3 hwgLDir = hwgToL / hwgD;
+        float hwgU = hwgD / hwgR;
+        float hwgAtten = pow(max(0.0, 1.0 - hwgU), 2.10) / (1.0 + 0.52 * hwgD2);
+        vec4 hwgLd = uHwgDirKind[i];
+        if (dot(hwgLd.xyz, hwgLd.xyz) > 0.01) {
+          float hwgFwdDot = dot(-hwgLDir, hwgLd.xyz);
+          hwgAtten *= smoothstep(-0.18, 0.42, hwgFwdDot);
+        }
+        if (hwgAtten <= 0.0004) continue;
+        float hwgContrib = hwgAtten * 0.72 * hwgLd.w;
+        if (i == 0) hwgFireSum += uHwgFireColor * (hwgContrib * uHwgBonfire);
+        else hwgWinSum += uHwgWinColor * (hwgContrib * uHwgWindow);
+      }
+      vec3 hwgTotal = hwgFireSum + hwgWinSum;
+      if (dot(hwgTotal, hwgTotal) > 0.00001) {
+        vHwgVertLight = hwgTotal / (vec3(1.0) + hwgTotal * 0.64);
+      }
+    }
+  }
+}
+#include <project_vertex>
+`;
+
+const FRAG_VERT_GLOW_HEADER_GLSL = /* glsl */`
+varying vec3 vHwgVertLight;
+`;
+
+const FRAG_VERT_GLOW_INJECT_GLSL = /* glsl */`
+if (dot(vHwgVertLight, vHwgVertLight) > 0.00001) {
+  outgoingLight += diffuseColor.rgb * vHwgVertLight * 1.02 + vHwgVertLight * 0.040;
 }
 #include <opaque_fragment>
 `;
@@ -195,11 +267,28 @@ export function createHearthWindowGlow({
     lightCount++;
   }
 
+  const boundsVec = new THREE.Vector4(Infinity, Infinity, -Infinity, -Infinity);
+  function recomputeLightBounds() {
+    let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+    for (let i = 0; i < lightCount; i++) {
+      const p = posRadArr[i];
+      if (!Number.isFinite(p.x) || !Number.isFinite(p.z) || !(p.w > 0)) continue;
+      if (p.x - p.w < minX) minX = p.x - p.w;
+      if (p.z - p.w < minZ) minZ = p.z - p.w;
+      if (p.x + p.w > maxX) maxX = p.x + p.w;
+      if (p.z + p.w > maxZ) maxZ = p.z + p.w;
+    }
+    if (minX <= maxX && minZ <= maxZ) boundsVec.set(minX, minZ, maxX, maxZ);
+    else boundsVec.set(1, 1, -1, -1);
+  }
+  recomputeLightBounds();
+
   const sharedUniforms = {
     uHwgActive: { value: 0 },
     uHwgBonfire: { value: 0 },
     uHwgWindow: { value: 0 },
     uHwgCount: { value: lightCount },
+    uHwgBounds: { value: boundsVec },
     uHwgFireColor: { value: FIRE_BASE_COLOR.clone() },
     uHwgWinColor: { value: WIN_BASE_COLOR.clone() },
     uHwgPosRad: { value: posRadArr },
@@ -210,7 +299,7 @@ export function createHearthWindowGlow({
   let disposed = false;
   let simTime = 0;
 
-  function patchMaterial(mat, isActor) {
+  function patchMaterial(mat, isActor, vertexOnly = false) {
     if (!mat || mat.isShaderMaterial || mat.transparent || mat.userData?.skyIgnore) return;
     if (installed.has(mat)) return;
     if (typeof mat.onBeforeCompile !== 'function') return;
@@ -218,7 +307,9 @@ export function createHearthWindowGlow({
 
     const prevHook = mat.onBeforeCompile;
     const roleUniform = { value: isActor ? 1.0 : 0.0 };
-    const keyTag = isActor ? 'hearth-window-glow-actor-v1' : 'hearth-window-glow-env-v1';
+    const keyTag = vertexOnly
+      ? 'hearth-window-glow-vtx-v1'
+      : (isActor ? 'hearth-window-glow-actor-v1' : 'hearth-window-glow-env-v1');
     const restoreKey = chainProgramCacheKey(mat, keyTag);
 
     const hook = function (shader, renderer) {
@@ -226,12 +317,21 @@ export function createHearthWindowGlow({
       if (disposed) return;
       if (!shader?.vertexShader?.includes(PROJECT_VERTEX) || !shader?.fragmentShader?.includes(OPAQUE_FRAGMENT)) return;
       Object.assign(shader.uniforms, sharedUniforms);
-      shader.uniforms.uHwgRoleActor = roleUniform;
-      if (!shader.vertexShader.includes('varying vec3 vHwgWorldNormal;')) {
-        shader.vertexShader = VERT_HEADER_GLSL + '\n' + shader.vertexShader.replace(PROJECT_VERTEX, VERT_INJECT_GLSL);
-      }
-      if (!shader.fragmentShader.includes('uniform float uHwgActive;')) {
-        shader.fragmentShader = FRAG_HEADER_GLSL + '\n' + shader.fragmentShader.replace(OPAQUE_FRAGMENT, FRAG_INJECT_GLSL);
+      if (vertexOnly) {
+        if (!shader.vertexShader.includes('varying vec3 vHwgVertLight;')) {
+          shader.vertexShader = VERT_GLOW_HEADER_GLSL + '\n' + shader.vertexShader.replace(PROJECT_VERTEX, VERT_GLOW_INJECT_GLSL);
+        }
+        if (!shader.fragmentShader.includes('varying vec3 vHwgVertLight;')) {
+          shader.fragmentShader = FRAG_VERT_GLOW_HEADER_GLSL + '\n' + shader.fragmentShader.replace(OPAQUE_FRAGMENT, FRAG_VERT_GLOW_INJECT_GLSL);
+        }
+      } else {
+        shader.uniforms.uHwgRoleActor = roleUniform;
+        if (!shader.vertexShader.includes('varying vec3 vHwgWorldNormal;')) {
+          shader.vertexShader = VERT_HEADER_GLSL + '\n' + shader.vertexShader.replace(PROJECT_VERTEX, VERT_INJECT_GLSL);
+        }
+        if (!shader.fragmentShader.includes('uniform float uHwgActive;')) {
+          shader.fragmentShader = FRAG_HEADER_GLSL + '\n' + shader.fragmentShader.replace(OPAQUE_FRAGMENT, FRAG_INJECT_GLSL);
+        }
       }
     };
 
@@ -242,7 +342,7 @@ export function createHearthWindowGlow({
     hookedRecords.push(rec);
   }
 
-  function registerRoot(root, isActor = false) {
+  function registerRoot(root, isActor = false, vertexOnly = false) {
     if (!root || typeof root.traverse !== 'function') return;
     root.traverse((obj) => {
       if (!obj || !obj.isMesh || !obj.material) return;
@@ -250,9 +350,9 @@ export function createHearthWindowGlow({
       if (nm === 'house-windows' || nm === 'qin-han-night-bonfire' || nm === 'qin-han-hearth-embers') return;
       const actorHint = isActor || nm.startsWith('community-life-') || nm.startsWith('people-') || nm.startsWith('fauna-');
       if (Array.isArray(obj.material)) {
-        for (let i = 0; i < obj.material.length; i++) patchMaterial(obj.material[i], actorHint);
+        for (let i = 0; i < obj.material.length; i++) patchMaterial(obj.material[i], actorHint, vertexOnly);
       } else {
-        patchMaterial(obj.material, actorHint);
+        patchMaterial(obj.material, actorHint, vertexOnly);
       }
     });
   }
@@ -263,17 +363,17 @@ export function createHearthWindowGlow({
   registerRoot(fauna?.group, true);
   registerRoot(communityLife?.group, true);
 
-  // 注册夜话篝火群体、民居墙檐台基、地面草径与风吹草甸
+  // 注册夜话篝火群体、民居墙檐台基、地面草径与风吹草甸（草甸与散落草簇用逐顶点暖光避免暮夜重度像素过绘）
   registerRoot(qinHanCompletion?.group, false);
   registerRoot(qinHanHomestead?.group, false);
   registerRoot(village?.group, false);
   registerRoot(hospitalityFeast?.group, false);
   registerRoot(leisureGrove?.group, false);
   registerRoot(props?.group, false);
-  registerRoot(scatter?.group, false);
+  registerRoot(scatter?.group, false, true);
   registerRoot(qianmoPaths?.group, false);
   if (terrain?.mesh) registerRoot(terrain.mesh, false);
-  if (grassWaveRing?.mesh) registerRoot(grassWaveRing.mesh, false);
+  if (grassWaveRing?.mesh) registerRoot(grassWaveRing.mesh, false, true);
 
   function syncLighting(skyInstance) {
     const s = skyInstance || sky;
@@ -314,7 +414,11 @@ export function createHearthWindowGlow({
     const feastState = qinHanCompletion?.getNightFeastState?.();
     if (feastState && Number.isFinite(feastState.x) && Number.isFinite(feastState.z)) {
       const fy = Number.isFinite(feastState.y) ? feastState.y : hy;
-      posRadArr[0].set(feastState.x, fy + 0.62, feastState.z, 9.8);
+      const p0 = posRadArr[0];
+      if (Math.abs(p0.x - feastState.x) > 1e-3 || Math.abs(p0.y - (fy + 0.62)) > 1e-3 || Math.abs(p0.z - feastState.z) > 1e-3) {
+        p0.set(feastState.x, fy + 0.62, feastState.z, 9.8);
+        recomputeLightBounds();
+      }
       if (feastState.active === false && timeId !== 'dusk') {
         fireTarget = 0;
       }

@@ -111,14 +111,20 @@ function buildMoundGeometry() {
   ]);
 }
 
+const _weatherScratch = { rain: 0, weatherId: 'clear', timeId: 'day', isDuskOrNight: false };
 function readWeatherState(sky) {
-  const app = sky?.getAppearance?.();
+  const hasDirect = sky && (sky.timeId !== undefined || sky.weatherId !== undefined || sky.rainIntensity !== undefined);
+  const app = hasDirect ? null : (sky?.getAppearanceState?.() || sky?.getAppearance?.());
   const rain = Math.max(0, Math.min(1, Number(sky?.rainIntensity ?? app?.rainIntensity ?? 0) || 0));
   const weatherId = sky?.weatherId ?? app?.weatherId ?? (rain > 0.25 ? 'rain' : 'clear');
   const timeId = sky?.timeId ?? app?.timeId ?? 'day';
   const sunEl = sky?.sunElevation ?? app?.sunElevation;
   const isDuskOrNight = timeId === 'night' || timeId === 'dusk' || (Number.isFinite(sunEl) && sunEl < 0.08);
-  return { rain, weatherId, timeId, isDuskOrNight };
+  _weatherScratch.rain = rain;
+  _weatherScratch.weatherId = weatherId;
+  _weatherScratch.timeId = timeId;
+  _weatherScratch.isDuskOrNight = isDuskOrNight;
+  return _weatherScratch;
 }
 
 export function createSeasonalGathering(options = {}) {

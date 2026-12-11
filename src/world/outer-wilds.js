@@ -877,6 +877,8 @@ export function createOuterWilds(options = {}) {
     blockers.push({ x: chimPos[0], z: chimPos[2], hw: 0.46, hd: 0.46, rot: kiln.rot, minY: kilnY - 0.1, maxY: kilnY + 3.1, source: 'ow-kiln-chimney' });
     blockers.push({ x: woodPos[0], z: woodPos[2], hw: 0.36, hd: 0.46, rot: kiln.rot, minY: kilnY - 0.1, maxY: kilnY + 0.65, source: 'ow-kiln-wood' });
     blockers.push({ x: shedC[0], z: shedC[2], hw: 1.25, hd: 0.95, rot: kiln.rot, minY: shedGround - 0.1, maxY: shedGround + 2.1, source: 'ow-kiln-shed' });
+    shelters.push({ x: shedC[0], z: shedC[2], rx: 1.62, rz: 1.28, rot: kiln.rot || 0, roofY: shedGround + 2.4, kind: 'shed' });
+    kiln._shedShelterSpot = toShed(-0.15, 0, 1.15);
     targets.push({ id: kiln.id, x: fbPos[0], y: kilnY + 2.55, z: fbPos[2], range: 10.5 });
     interactiveSites.push({
       id: kiln.id,
@@ -1147,6 +1149,8 @@ export function createOuterWilds(options = {}) {
     }
 
     shelters.push({ x: teaHut.x, z: teaHut.z, rx: 2.15, rz: 2.15, rot: teaHut.rot || 0, roofY: teaHutY + 2.6, kind: 'pavilion' });
+    teaHut._woodcutterShelter = toT(1.12, 0.21, 0.78);
+    teaHut._pickerShelter = toT(-1.25, 0.21, 0.78);
     restSeats.push({
       id: 'mountain-tea-seat',
       name: teaHut.name,
@@ -1315,6 +1319,7 @@ export function createOuterWilds(options = {}) {
     blockers.push({ x: stumpP[0], z: stumpP[2], hw: 0.32, hd: 0.32, rot: 0, minY: stumpY - 0.1, maxY: stumpY + 0.60, source: 'ow-woodhut-stump' });
 
     const frontAnchor = toW(-0.65, 0, 1.48);
+    woodHut._verandaShelter = toW(0.95, whFloor, 1.24);
     shelters.push({ x: woodHut.x, z: woodHut.z, rx: 2.05, rz: 1.85, rot: woodHut.rot || 0, roofY: woodHutY + 3.4, kind: 'indoor' });
     woodDecks.push({
       x: woodHut.x,
@@ -2036,6 +2041,8 @@ export function createOuterWilds(options = {}) {
       x: 71.8,
       y: surface(71.8, -227.2),
       z: -227.2,
+      homeX: 71.8,
+      homeZ: -227.2,
       facing: -0.45,
       s: 0.96,
       greetUntil: 0,
@@ -2111,6 +2118,8 @@ export function createOuterWilds(options = {}) {
       x: kiln.x + 2.15,
       y: surface(kiln.x + 2.15, kiln.z + 1.35),
       z: kiln.z + 1.35,
+      homeX: kiln.x + 2.15,
+      homeZ: kiln.z + 1.35,
       facing: -0.65,
       s: 1.01,
       greetUntil: 0,
@@ -2136,6 +2145,8 @@ export function createOuterWilds(options = {}) {
       x: woodHut.x + 1.45,
       y: surface(woodHut.x + 1.45, woodHut.z + 1.55),
       z: woodHut.z + 1.55,
+      homeX: woodHut.x + 1.45,
+      homeZ: woodHut.z + 1.55,
       facing: 0.55,
       s: 1.0,
       greetUntil: 0,
@@ -2687,20 +2698,60 @@ export function createOuterWilds(options = {}) {
     }
     dynBatch.commit();
 
-    // 4. Mountain Villagers (day/dawn/dusk outdoor life; night rest indoors; >105m perimeter LOD skips sub-pixel distant draws)
+    // 4. Mountain Villagers (day/dawn/dusk outdoor life; rain/snow shelter under tea hut / kiln shed / woodcutter veranda or retire; night rest indoors; >105m perimeter LOD)
     const deepNight = timeId === 'night';
+    const rainAmt = Number(sky?.rainIntensity ?? 0) || 0;
+    const snowAmt = Number(sky?.snowIntensity ?? 0) || 0;
+    const weatherId = sky?.weatherId || '';
+    const wetWeather = rainAmt > 0.22 || snowAmt > 0.22 || weatherId === 'rain' || weatherId === 'snow';
     const hasPlayerPos = Boolean(playerState && Number.isFinite(playerState.x) && Number.isFinite(playerState.z));
+    const moveActorTo = (v, gx, gz, gyOverride, spd) => {
+      const dx = gx - v.x;
+      const dz = gz - v.z;
+      const dist = Math.hypot(dx, dz);
+      if (step > 0 && dist > 0.04) {
+        const mv = Math.min(dist, spd * step);
+        v.x += (dx / dist) * mv;
+        v.z += (dz / dist) * mv;
+        v.y = (gyOverride != null && dist - mv < 0.85) ? gyOverride : surface(v.x, v.z);
+        return { moving: true, yaw: Math.atan2(dx, dz) };
+      }
+      if (dist <= 0.04) {
+        v.x = gx;
+        v.z = gz;
+        v.y = gyOverride != null ? gyOverride : surface(gx, gz);
+      }
+      return { moving: false, yaw: v.facing };
+    };
     mountainRig.begin();
     for (let i = 0; i < mountainVillagers.length; i++) {
       const v = mountainVillagers[i];
-      v.active = !deepNight;
+      const retireInWet = v.id === 'ow-lanke-elder-a' || v.id === 'ow-lanke-elder-b';
+      v.active = !deepNight && !(retireInWet && wetWeather);
+      v.rainRest = wetWeather ? 1 : 0;
       if (!v.active) continue;
       const isGreet = v.greetUntil > t;
 
       if (v.id === 'ow-woodcutter') {
-        // Strolls calmly along the NE ridge trail with shoulder pole & twin pine bundles; pauses when greeted or yielding to player
+        // Clear sky: strolls along NE ridge trail; rain/snow: hurries into Pine-Wind Tea Shelter to share shelter with tea host
         let woodBlocked = false;
-        if (!isGreet) {
+        let shelteringIdle = false;
+        let walkGait = 0;
+        let moveYaw = v.facing;
+        if (wetWeather && teaHut._woodcutterShelter) {
+          const sh = teaHut._woodcutterShelter;
+          if (!isGreet) {
+            const mv = moveActorTo(v, sh[0], sh[2], sh[1], 2.8);
+            if (mv.moving) {
+              v.facing = mv.yaw;
+              moveYaw = mv.yaw;
+              walkGait = Math.sin(t * 6.2);
+            } else {
+              shelteringIdle = true;
+              moveYaw = Math.atan2(teaHut.x - v.x, teaHut.z - v.z);
+            }
+          }
+        } else if (!isGreet) {
           const nextT = woodcutterT + (step > 0 ? step : 0);
           const cyc = (nextT * 0.055) % 2;
           const u = cyc <= 1 ? cyc : 2 - cyc;
@@ -2711,121 +2762,167 @@ export function createOuterWilds(options = {}) {
           const b = woodcutterWaypoints[si + 1];
           const nx = lerp(a[0], b[0], sf);
           const nz = lerp(a[1], b[1], sf);
-          if (step > 0 && isPlayerOnFoot(playerState)) {
-            const minSep = PLAYER_ENTITY_RADIUS + 0.31 * (v.s || 1) + 0.10;
-            const nextDist = Math.hypot(nx - playerState.x, nz - playerState.z);
-            const curDist = Math.hypot(v.x - playerState.x, v.z - playerState.z);
-            if (nextDist < minSep && nextDist < curDist - 1e-4) {
-              const yOk = !Number.isFinite(playerState.y) || !Number.isFinite(v.y) || (playerState.y < v.y + 1.65 && playerState.y + 1.72 > v.y + 0.08);
-              if (yOk) woodBlocked = true;
+          const dTrack = Math.hypot(nx - v.x, nz - v.z);
+          if (dTrack > 0.45 && step > 0) {
+            // Smoothly walk back from tea shelter to ridge trail when sky clears
+            const mv = moveActorTo(v, nx, nz, null, 1.85);
+            v.facing = mv.yaw;
+            moveYaw = mv.yaw;
+            walkGait = Math.sin(t * 4.8);
+          } else {
+            if (step > 0 && isPlayerOnFoot(playerState)) {
+              const minSep = PLAYER_ENTITY_RADIUS + 0.31 * (v.s || 1) + 0.10;
+              const nextDist = Math.hypot(nx - playerState.x, nz - playerState.z);
+              const curDist = Math.hypot(v.x - playerState.x, v.z - playerState.z);
+              if (nextDist < minSep && nextDist < curDist - 1e-4) {
+                const yOk = !Number.isFinite(playerState.y) || !Number.isFinite(v.y) || (playerState.y < v.y + 1.65 && playerState.y + 1.72 > v.y + 0.08);
+                if (yOk) woodBlocked = true;
+              }
             }
-          }
-          if (!woodBlocked) {
-            woodcutterT = nextT;
-            v.x = nx;
-            v.z = nz;
-            v.y = surface(v.x, v.z);
-            const dirSign = cyc <= 1 ? 1 : -1;
-            v.facing = Math.atan2((b[0] - a[0]) * dirSign, (b[1] - a[1]) * dirSign);
+            if (!woodBlocked) {
+              woodcutterT = nextT;
+              v.x = nx;
+              v.z = nz;
+              v.y = surface(v.x, v.z);
+              const dirSign = cyc <= 1 ? 1 : -1;
+              v.facing = Math.atan2((b[0] - a[0]) * dirSign, (b[1] - a[1]) * dirSign);
+              moveYaw = v.facing;
+              walkGait = Math.sin(woodcutterT * 3.4);
+            }
           }
         }
         if (hasPlayerPos && Math.hypot(playerState.x - v.x, playerState.z - v.z) > 105) continue;
         const yaw = isGreet
           ? Math.atan2(v.greetX - v.x, v.greetZ - v.z)
-          : (woodBlocked && hasPlayerPos ? Math.atan2(playerState.x - v.x, playerState.z - v.z) : v.facing);
-        const gait = (isGreet || woodBlocked) ? 0 : Math.sin(woodcutterT * 3.4);
+          : (woodBlocked && hasPlayerPos ? Math.atan2(playerState.x - v.x, playerState.z - v.z) : moveYaw);
+        const gait = (isGreet || woodBlocked || shelteringIdle) ? 0 : walkGait;
         mountainRig.actor(v.x, v.y, v.z, yaw, v.s);
         mountainRig.human(v, {
-          lean: isGreet ? 0.05 : 0.11,
+          lean: (isGreet || shelteringIdle) ? 0.05 : 0.11,
           crouch: 0,
           nod: isGreet ? Math.sin(t * 2.2) * 0.06 : 0.04,
           headTurn: isGreet ? 0 : Math.sin(t * 0.6) * 0.14,
-          left: [-0.20, 1.24, 0.14],
-          right: isGreet ? [0.22, 1.05, 0.28] : [0.22, 1.26, 0.10],
+          left: shelteringIdle ? [-0.20, 0.92, 0.22] : [-0.20, 1.24, 0.14],
+          right: (isGreet || shelteringIdle) ? [0.22, 1.00, 0.26] : [0.22, 1.26, 0.10],
           walk: gait
         });
-        // Bamboo carrying pole across shoulder + front/back tied firewood bundles
-        mountainRig.segment('taper', [0.02, 1.33, -0.78], [0.02, 1.31, 0.78], 0.032, 0.026, 0xb59b62);
-        for (const bz of [-0.66, 0.66]) {
-          const swing = gait * 0.025 * (bz > 0 ? 1 : -1);
-          mountainRig.segment('taper', [0.02, 1.31, bz], [0.02 + swing, 0.88, bz], 0.014, 0.014, 0x796143);
-          mountainRig.part('taper', [0.02 + swing, 0.80, bz], [0.18, 0.34, 0.18], 0x7d5f3e, [0, 0, Math.PI * 0.5]);
+        // Bamboo carrying pole across shoulder when on trail (rested beside when sheltered in tea hut)
+        if (!shelteringIdle) {
+          mountainRig.segment('taper', [0.02, 1.33, -0.78], [0.02, 1.31, 0.78], 0.032, 0.026, 0xb59b62);
+          for (const bz of [-0.66, 0.66]) {
+            const swing = gait * 0.025 * (bz > 0 ? 1 : -1);
+            mountainRig.segment('taper', [0.02, 1.31, bz], [0.02 + swing, 0.88, bz], 0.014, 0.014, 0x796143);
+            mountainRig.part('taper', [0.02 + swing, 0.80, bz], [0.18, 0.34, 0.18], 0x7d5f3e, [0, 0, Math.PI * 0.5]);
+          }
         }
       } else {
-        if (hasPlayerPos && Math.hypot(playerState.x - v.x, playerState.z - v.z) > 105) continue;
         if (v.id === 'ow-lanke-elder-a' || v.id === 'ow-lanke-elder-b') {
-        // Seated on top of the Lanke stone terrace & stools contemplating the Go board
-        const isA = v.id === 'ow-lanke-elder-a';
-        const yaw = isGreet ? Math.atan2(v.greetX - v.x, v.greetZ - v.z) : v.facing;
-        const thinkCycle = Math.sin(t * 0.85 + (isA ? 0 : 2.2));
-        const platY = surface(cfg.sanctuaries.lankeCrag.x, cfg.sanctuaries.lankeCrag.z) + 0.35;
-        mountainRig.actor(v.x, platY, v.z, yaw, v.s);
-        mountainRig.human(v, {
-          lean: 0.14,
-          crouch: 0.52,
-          nod: isGreet ? Math.sin(t * 2.0) * 0.06 : 0.14 + thinkCycle * 0.04,
-          headTurn: isGreet ? 0 : Math.sin(t * 0.45 + i) * 0.10,
-          left: [-0.20, 0.76, 0.24],
-          right: isA
-            ? [0.10, 0.94 + Math.max(0, thinkCycle) * 0.10, 0.36 + Math.max(0, thinkCycle) * 0.12]
-            : [0.08, 1.08 + thinkCycle * 0.03, 0.20], // stroking white beard
-          walk: 0
-        });
+          if (hasPlayerPos && Math.hypot(playerState.x - v.x, playerState.z - v.z) > 105) continue;
+          // Seated on top of the Lanke stone terrace & stools contemplating the Go board
+          const isA = v.id === 'ow-lanke-elder-a';
+          const yaw = isGreet ? Math.atan2(v.greetX - v.x, v.greetZ - v.z) : v.facing;
+          const thinkCycle = Math.sin(t * 0.85 + (isA ? 0 : 2.2));
+          const platY = surface(cfg.sanctuaries.lankeCrag.x, cfg.sanctuaries.lankeCrag.z) + 0.35;
+          mountainRig.actor(v.x, platY, v.z, yaw, v.s);
+          mountainRig.human(v, {
+            lean: 0.14,
+            crouch: 0.52,
+            nod: isGreet ? Math.sin(t * 2.0) * 0.06 : 0.14 + thinkCycle * 0.04,
+            headTurn: isGreet ? 0 : Math.sin(t * 0.45 + i) * 0.10,
+            left: [-0.20, 0.76, 0.24],
+            right: isA
+              ? [0.10, 0.94 + Math.max(0, thinkCycle) * 0.10, 0.36 + Math.max(0, thinkCycle) * 0.12]
+              : [0.08, 1.08 + thinkCycle * 0.03, 0.20], // stroking white beard
+            walk: 0
+          });
         } else if (v.id === 'ow-tea-picker') {
-        const yaw = isGreet
-          ? Math.atan2(v.greetX - v.x, v.greetZ - v.z)
-          : v.facing + Math.sin(t * 0.5) * 0.20;
-        const reach = isGreet ? 0 : Math.sin(t * 2.4);
-        mountainRig.actor(v.x, v.y, v.z, yaw, v.s);
-        mountainRig.human(v, {
-          lean: isGreet ? 0.04 : 0.14,
-          crouch: isGreet ? 0 : 0.08,
-          nod: isGreet ? Math.sin(t * 2.1) * 0.05 : 0.12,
-          headTurn: isGreet ? 0 : Math.sin(t * 0.7) * 0.15,
-          left: [-0.22, 0.88, 0.20],
-          right: isGreet ? [0.20, 0.98, 0.28] : [0.16 + reach * 0.05, 0.84 + Math.abs(reach) * 0.06, 0.34],
-          walk: 0
-        });
-        // Waist bamboo tea creel filled with green tea leaves
-        mountainRig.part('taper', [-0.25, 0.78, 0.16], [0.12, 0.17, 0.12], 0xb89c64);
-        mountainRig.part('round', [-0.25, 0.87, 0.16], [0.10, 0.04, 0.10], 0x5c894b);
+          let pickerMoving = false;
+          let pickerYaw = v.facing;
+          const sh = teaHut._pickerShelter;
+          if (!isGreet && sh) {
+            const gx = wetWeather ? sh[0] : v.homeX;
+            const gz = wetWeather ? sh[2] : v.homeZ;
+            const gy = wetWeather ? sh[1] : null;
+            const mv = moveActorTo(v, gx, gz, gy, wetWeather ? 2.6 : 1.55);
+            pickerMoving = mv.moving;
+            if (mv.moving) pickerYaw = mv.yaw;
+            else if (wetWeather) pickerYaw = Math.atan2(teaHut.x - v.x, teaHut.z - v.z);
+          }
+          if (hasPlayerPos && Math.hypot(playerState.x - v.x, playerState.z - v.z) > 105) continue;
+          const yaw = isGreet
+            ? Math.atan2(v.greetX - v.x, v.greetZ - v.z)
+            : (pickerMoving ? pickerYaw : pickerYaw + Math.sin(t * 0.5) * 0.18);
+          const pickWalk = pickerMoving ? Math.sin(t * 5.8 + 0.6) : 0;
+          const reach = (isGreet || wetWeather || pickerMoving) ? 0 : Math.sin(t * 2.4);
+          mountainRig.actor(v.x, v.y, v.z, yaw, v.s);
+          mountainRig.human(v, {
+            lean: (isGreet || wetWeather) ? 0.04 : 0.14,
+            crouch: (isGreet || wetWeather || pickerMoving) ? 0 : 0.08,
+            nod: isGreet ? Math.sin(t * 2.1) * 0.05 : (wetWeather ? 0.04 : 0.12),
+            headTurn: isGreet ? 0 : Math.sin(t * 0.7) * 0.15,
+            left: [-0.22, 0.88, 0.20],
+            right: pickerMoving
+              ? [0.20, 0.90 + pickWalk * 0.05, 0.22 + pickWalk * 0.12]
+              : ((isGreet || wetWeather) ? [0.20, 0.96, 0.26] : [0.16 + reach * 0.05, 0.84 + Math.abs(reach) * 0.06, 0.34]),
+            walk: pickWalk
+          });
+          // Waist bamboo tea creel filled with green tea leaves
+          mountainRig.part('taper', [-0.25, 0.78, 0.16], [0.12, 0.17, 0.12], 0xb89c64);
+          mountainRig.part('round', [-0.25, 0.87, 0.16], [0.10, 0.04, 0.10], 0x5c894b);
         } else if (v.id === 'ow-tea-host') {
-        const yaw = isGreet
-          ? Math.atan2(v.greetX - v.x, v.greetZ - v.z)
-          : v.facing + Math.sin(t * 0.4) * 0.14;
-        const fanWave = Math.sin(t * 3.2) * 0.18;
-        mountainRig.actor(v.x, teaHutY + 0.21, v.z, yaw, v.s);
-        const hands = mountainRig.human(v, {
-          lean: 0.08,
-          crouch: isGreet ? 0 : 0.06,
-          nod: isGreet ? Math.sin(t * 2.0) * 0.06 : 0.06,
-          headTurn: isGreet ? 0 : Math.sin(t * 0.65) * 0.14,
-          left: [-0.22, 0.92, 0.22],
-          right: [0.22, 0.88 + Math.sin(t * 3.2) * 0.04, 0.30],
-          walk: 0
-        });
-        void hands;
-        mountainRig.part('fan', [0.24, 0.88, 0.36], [0.14, 0.14, 0.14], 0xd5c396, [0.3, fanWave, 0.4]);
+          if (hasPlayerPos && Math.hypot(playerState.x - v.x, playerState.z - v.z) > 105) continue;
+          const yaw = isGreet
+            ? Math.atan2(v.greetX - v.x, v.greetZ - v.z)
+            : v.facing + Math.sin(t * 0.4) * 0.14;
+          const fanWave = wetWeather ? 0.02 : Math.sin(t * 3.2) * 0.18;
+          mountainRig.actor(v.x, teaHutY + 0.21, v.z, yaw, v.s);
+          const hands = mountainRig.human(v, {
+            lean: 0.08,
+            crouch: isGreet ? 0 : 0.06,
+            nod: isGreet ? Math.sin(t * 2.0) * 0.06 : 0.06,
+            headTurn: isGreet ? 0 : Math.sin(t * 0.65) * 0.14,
+            left: [-0.22, 0.92, 0.22],
+            right: [0.22, 0.88 + (wetWeather ? 0 : Math.sin(t * 3.2) * 0.04), 0.30],
+            walk: 0
+          });
+          void hands;
+          mountainRig.part('fan', [0.24, 0.88, 0.36], [0.14, 0.14, 0.14], 0xd5c396, [0.3, fanWave, 0.4]);
         } else {
-        // Kiln potter & NW mountain woodman
-        const yaw = isGreet
-          ? Math.atan2(v.greetX - v.x, v.greetZ - v.z)
-          : v.facing + Math.sin(t * 0.38 + i) * 0.16;
-        mountainRig.actor(v.x, v.y, v.z, yaw, v.s);
-        mountainRig.human(v, {
-          lean: 0.07,
-          crouch: 0,
-          nod: isGreet ? Math.sin(t * 1.9) * 0.05 : 0.04,
-          headTurn: isGreet ? 0 : Math.sin(t * 0.55 + i) * 0.18,
-          left: [-0.22, 0.92, 0.24],
-          right: [0.20, 0.94 + Math.sin(t * 1.6 + i) * 0.04, 0.28],
-          walk: 0
-        });
-        if (v.id === 'ow-kiln-potter') {
-          mountainRig.part('taper', [0.0, 0.88, 0.32], [0.11, 0.16, 0.11], 0xa4634a);
-        } else {
-          mountainRig.segment('taper', [-0.24, 0.02, 0.24], [-0.22, 1.22, 0.22], 0.026, 0.026, 0x796143);
-        }
+          // Kiln potter (shelters under kiln drying shed eave) & NW mountain woodman (shelters on woodcutter hut covered front veranda)
+          let localMoving = false;
+          let localYaw = v.facing;
+          const sh = v.id === 'ow-kiln-potter' ? kiln._shedShelterSpot : woodHut._verandaShelter;
+          if (!isGreet && sh) {
+            const gx = wetWeather ? sh[0] : v.homeX;
+            const gz = wetWeather ? sh[2] : v.homeZ;
+            const gy = (wetWeather && v.id === 'ow-nw-woodman') ? sh[1] : null;
+            const mv = moveActorTo(v, gx, gz, gy, wetWeather ? 2.1 : 1.35);
+            localMoving = mv.moving;
+            if (mv.moving) localYaw = mv.yaw;
+            else if (wetWeather) localYaw = v.id === 'ow-kiln-potter' ? (kiln.rot || 0) : (woodHut.rot || 0);
+          }
+          if (hasPlayerPos && Math.hypot(playerState.x - v.x, playerState.z - v.z) > 105) continue;
+          const yaw = isGreet
+            ? Math.atan2(v.greetX - v.x, v.greetZ - v.z)
+            : (localMoving ? localYaw : localYaw + Math.sin(t * 0.38 + i) * 0.16);
+          const localWalk = localMoving ? Math.sin(t * 5.6 + i) : 0;
+          mountainRig.actor(v.x, v.y, v.z, yaw, v.s);
+          mountainRig.human(v, {
+            lean: localMoving ? 0.09 : 0.07,
+            crouch: 0,
+            nod: isGreet ? Math.sin(t * 1.9) * 0.05 : 0.04,
+            headTurn: isGreet ? 0 : Math.sin(t * 0.55 + i) * 0.18,
+            left: [-0.22, 0.92, 0.24],
+            right: localMoving
+              ? [0.20, 0.92 + localWalk * 0.05, 0.24 + localWalk * 0.10]
+              : [0.20, 0.94 + Math.sin(t * 1.6 + i) * 0.04, 0.28],
+            walk: localWalk
+          });
+          if (v.id === 'ow-kiln-potter') {
+            mountainRig.part('taper', [0.0, 0.88, 0.32], [0.11, 0.16, 0.11], 0xa4634a);
+          } else {
+            mountainRig.segment('taper', [-0.24, 0.02, 0.24], [-0.22, 1.22, 0.22], 0.026, 0.026, 0x796143);
+          }
         }
       }
     }
@@ -2869,7 +2966,7 @@ export function createOuterWilds(options = {}) {
       }
     }
     if (hasDrawnInitial && interiorGroup.visible === false && exteriorGroup.visible === false) return;
-    const curSkyKey = `${sky?.timeId || ''}|${(sky?.rainIntensity || 0) > 0.25 ? 1 : 0}`;
+    const curSkyKey = `${sky?.timeId || ''}|${(sky?.rainIntensity || 0) > 0.22 ? 1 : 0}|${(sky?.snowIntensity || 0) > 0.22 ? 1 : 0}`;
     const skyChanged = curSkyKey !== lastOwSkyKey;
     lastOwSkyKey = curSkyKey;
     owDynFrame++;

@@ -455,7 +455,7 @@ export function createSolarFestivals(options = {}) {
 
   function resolveCurrentTerm() {
     const wc = typeof getWorldClock === 'function' ? getWorldClock() : null;
-    const term = wc?.getState?.()?.solarTerm || '';
+    const term = (typeof wc?.getSolarTerm === 'function' ? wc.getSolarTerm() : wc?.getState?.()?.solarTerm) || '';
     if (FESTIVALS[term]) return term;
     const ph = typeof getPhenology === 'function' ? getPhenology() : null;
     const phId = ph?.currentId || ph?.getStats?.()?.phenologyId || '';

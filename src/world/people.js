@@ -138,65 +138,7 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
     } else {
       p.workSpots = null;
     }
-    if (houses.length) {
-      const rx = p.x !== undefined ? p.x : road.at(p.at || 0).x;
-      const rz = p.z !== undefined ? p.z : road.at(p.at || 0).z;
-      let nearestIdx = i % houses.length;
-      let nearestH = houses[nearestIdx];
-      let bestD = Infinity;
-      for (let hi = 0; hi < houses.length; hi++) {
-        const h = houses[hi];
-        const d = Math.hypot(h.doorX - rx, h.doorZ - rz);
-        if (d < bestD) { bestD = d; nearestH = h; nearestIdx = hi; }
-      }
-      p.homeHouseIdx = nearestIdx;
-      p.homeSlotIdx = homeSlotCounts[nearestIdx]++;
-      p.shelterSlot = slotOrder[p.homeSlotIdx % slotOrder.length];
-      p.indoorStage = null;
-      p.indoorHouseIdx = -1;
-      p.indoorHouseId = null;
-      p.indoorHouseName = '';
-      p.indoorMode = null;
-      p.indoorDoorTransit = false;
-      const outYaw = Math.atan2(nearestH.doorX - nearestH.x, nearestH.doorZ - nearestH.z);
-      const tx = Math.cos(nearestH.rot), tz = -Math.sin(nearestH.rot);
-      const ox = Math.sin(outYaw), oz = Math.cos(outYaw);
-      const taken = houseNightAssigned[nearestIdx];
-      let nhX = nearestH.doorX, nhZ = nearestH.doorZ;
-      let picked = false;
-      for (let ri = 0; ri < nightRows.length && !picked; ri++) {
-        const rowOff = nightRows[ri];
-        for (let si = 0; si < nightSides.length; si++) {
-          const sideOff = nightSides[si];
-          const cx = nearestH.doorX + tx * sideOff + ox * rowOff;
-          const cz = nearestH.doorZ + tz * sideOff + oz * rowOff;
-          let clash = false;
-          for (let ti = 0; ti < taken.length; ti++) {
-            if (Math.hypot(cx - taken[ti].x, cz - taken[ti].z) < 0.74) { clash = true; break; }
-          }
-          if (clash) continue;
-          if ((sideOff !== 0 || rowOff !== 0) && !sightClear(nearestH.doorX, nearestH.doorZ, cx, cz, blockers, 0.12)) continue;
-          nhX = cx; nhZ = cz; picked = true;
-          break;
-        }
-      }
-      if (!picked) {
-        const fallbackSide = ((p.homeSlotIdx % 5) - 2) * 0.78;
-        const fallbackRow = Math.floor(p.homeSlotIdx / 5) * 0.80;
-        nhX = nearestH.doorX + tx * fallbackSide + ox * fallbackRow;
-        nhZ = nearestH.doorZ + tz * fallbackSide + oz * fallbackRow;
-      }
-      taken.push({ x: nhX, z: nhZ });
-      p.nightHome = { x: nhX, z: nhZ, yaw: outYaw };
-      if (p.mode === 'talk' && p.x !== undefined) {
-        const rx2 = p.x + (nearestH.doorX - p.x) * 0.42;
-        const rz2 = p.z + (nearestH.doorZ - p.z) * 0.42;
-        const canStepEave = Math.hypot(nearestH.doorX - p.x, nearestH.doorZ - p.z) < 4.8 &&
-          sightClear(p.x, p.z, rx2, rz2, blockers);
-        p.rainSpotX = canStepEave ? rx2 : p.x;
-        p.rainSpotZ = canStepEave ? rz2 : p.z;
-      }
-    } else {
+    if (!houses.length) {
       p.homeHouseIdx = -1;
       p.indoorStage = null;
       p.indoorHouseIdx = -1;
@@ -204,7 +146,97 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
       p.indoorHouseName = '';
       p.indoorMode = null;
       p.indoorDoorTransit = false;
+      p.assignedIndoorSpot = null;
+      p.assignedHouseIdx = -1;
+      p.assignedWantVeranda = false;
       p.nightHome = null;
+    }
+  }
+  // 3-pass home house assignment:
+  // Pass 0 assigns porch talkers, seated elders, and field workers to their exact nearest house (never evicted).
+  // Pass 1 assigns circling children to the nearest adjacent houses (<3 occupants) so they reach shelter swiftly.
+  // Pass 2 distributes village-road walkers across remaining houses with free capacity.
+  if (houses.length) {
+    for (let assignPass = 0; assignPass < 3; assignPass++) {
+      for (let i = 0; i < n; i++) {
+        const p = list[i];
+        const bucket = p.mode === 'road' ? 2 : (p.mode === 'circle' ? 1 : 0);
+        if (bucket !== assignPass) continue;
+        const rx = p.x !== undefined ? p.x : (p.cx !== undefined ? p.cx : road.at(p.at || 0).x);
+        const rz = p.z !== undefined ? p.z : (p.cz !== undefined ? p.cz : road.at(p.at || 0).z);
+        let nearestIdx = i % houses.length;
+        let nearestH = houses[nearestIdx];
+        let bestD = Infinity;
+        if (bucket === 0) {
+          for (let hi = 0; hi < houses.length; hi++) {
+            const h = houses[hi];
+            const d = Math.hypot(h.doorX - rx, h.doorZ - rz);
+            if (d < bestD) { bestD = d; nearestH = h; nearestIdx = hi; }
+          }
+        } else {
+          const limits = bucket === 2 ? [3, 4, 99] : [3, 99];
+          for (let li = 0; li < limits.length; li++) {
+            const cap = limits[li];
+            for (let hi = 0; hi < houses.length; hi++) {
+              if (homeSlotCounts[hi] >= cap) continue;
+              const h = houses[hi];
+              const d = Math.hypot(h.doorX - rx, h.doorZ - rz);
+              if (d < bestD) { bestD = d; nearestH = h; nearestIdx = hi; }
+            }
+            if (bestD < Infinity) break;
+          }
+        }
+        p.homeHouseIdx = nearestIdx;
+        p.homeSlotIdx = homeSlotCounts[nearestIdx]++;
+        p.shelterSlot = slotOrder[p.homeSlotIdx % slotOrder.length];
+        p.indoorStage = null;
+        p.indoorHouseIdx = -1;
+        p.indoorHouseId = null;
+        p.indoorHouseName = '';
+        p.indoorMode = null;
+        p.indoorDoorTransit = false;
+        p.assignedIndoorSpot = null;
+        p.assignedHouseIdx = -1;
+        p.assignedWantVeranda = false;
+        const outYaw = Math.atan2(nearestH.doorX - nearestH.x, nearestH.doorZ - nearestH.z);
+        const tx = Math.cos(nearestH.rot), tz = -Math.sin(nearestH.rot);
+        const ox = Math.sin(outYaw), oz = Math.cos(outYaw);
+        const taken = houseNightAssigned[nearestIdx];
+        let nhX = nearestH.doorX, nhZ = nearestH.doorZ;
+        let picked = false;
+        for (let ri = 0; ri < nightRows.length && !picked; ri++) {
+          const rowOff = nightRows[ri];
+          for (let si = 0; si < nightSides.length; si++) {
+            const sideOff = nightSides[si];
+            const cx = nearestH.doorX + tx * sideOff + ox * rowOff;
+            const cz = nearestH.doorZ + tz * sideOff + oz * rowOff;
+            let clash = false;
+            for (let ti = 0; ti < taken.length; ti++) {
+              if (Math.hypot(cx - taken[ti].x, cz - taken[ti].z) < 0.74) { clash = true; break; }
+            }
+            if (clash) continue;
+            if ((sideOff !== 0 || rowOff !== 0) && !sightClear(nearestH.doorX, nearestH.doorZ, cx, cz, blockers, 0.12)) continue;
+            nhX = cx; nhZ = cz; picked = true;
+            break;
+          }
+        }
+        if (!picked) {
+          const fallbackSide = ((p.homeSlotIdx % 5) - 2) * 0.78;
+          const fallbackRow = Math.floor(p.homeSlotIdx / 5) * 0.80;
+          nhX = nearestH.doorX + tx * fallbackSide + ox * fallbackRow;
+          nhZ = nearestH.doorZ + tz * fallbackSide + oz * fallbackRow;
+        }
+        taken.push({ x: nhX, z: nhZ });
+        p.nightHome = { x: nhX, z: nhZ, yaw: outYaw };
+        if (p.mode === 'talk' && p.x !== undefined) {
+          const rx2 = p.x + (nearestH.doorX - p.x) * 0.42;
+          const rz2 = p.z + (nearestH.doorZ - p.z) * 0.42;
+          const canStepEave = Math.hypot(nearestH.doorX - p.x, nearestH.doorZ - p.z) < 4.8 &&
+            sightClear(p.x, p.z, rx2, rz2, blockers);
+          p.rainSpotX = canStepEave ? rx2 : p.x;
+          p.rainSpotZ = canStepEave ? rz2 : p.z;
+        }
+      }
     }
   }
   // 静态站位与雨檐退避点防叠站：不消耗 rand()，不移动坐凳老者，确保任意两位静态村人保底净距。
@@ -770,15 +802,74 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
       const o = list[k];
       if (o === self) continue;
       if (o.shelter && o.shelter.target && Math.hypot(o.shelter.target.x - sx, o.shelter.target.z - sz) < 0.70) return false;
+      if (o.assignedIndoorSpot && Math.hypot(o.assignedIndoorSpot.x - sx, o.assignedIndoorSpot.z - sz) < 0.64) return false;
+      if ((o.indoorHouseId || o.verandaHouseId) && o.x !== undefined && Math.hypot(o.x - sx, o.z - sz) < 0.64) return false;
       if ((o.mode === 'sit' || o.mode === 'talk') && o.x !== undefined && Math.hypot(o.x - sx, o.z - sz) < 0.68) return false;
-      if (o.mode === 'talk' && o.rainSpotX !== undefined && Math.hypot(o.rainSpotX - sx, o.rainSpotZ - sz) < 0.68) return false;
+      if (o.mode === 'talk' && o.rainSpotX !== undefined && !o.assignedIndoorSpot && Math.hypot(o.rainSpotX - sx, o.rainSpotZ - sz) < 0.68) return false;
     }
     return true;
+  }
+  const OVERFLOW_OFFS = [
+    [0.68, 0], [-0.68, 0], [0, 0.68], [0, -0.68],
+    [0.52, 0.52], [-0.52, 0.52], [0.52, -0.52], [-0.52, -0.52],
+    [1.15, 0], [-1.15, 0], [0, 1.15], [0, -1.15]
+  ];
+  function pickHomeSpot(p, homePlan, wantVeranda, hi) {
+    if (p.assignedIndoorSpot && p.assignedHouseIdx === homePlan.houseIndex &&
+      p.assignedWantVeranda === Boolean(wantVeranda)) {
+      return p.assignedIndoorSpot;
+    }
+    const vSpots = homePlan.verandaSpots;
+    if (wantVeranda && Array.isArray(vSpots) && vSpots.length > 0) {
+      const vStart = Math.abs(p.homeSlotIdx || 0) % vSpots.length;
+      for (let vi = 0; vi < vSpots.length; vi++) {
+        const cand = vSpots[(vStart + vi) % vSpots.length];
+        if (shelterSpotFree(p, cand.x, cand.z)) {
+          p.assignedIndoorSpot = cand;
+          p.assignedHouseIdx = homePlan.houseIndex;
+          p.assignedWantVeranda = Boolean(wantVeranda);
+          return cand;
+        }
+      }
+    }
+    const iSpots = homePlan.indoorSpots;
+    const iStart = Math.abs(p.homeSlotIdx ?? ((p.shelterSlot || 0) + 1)) % iSpots.length;
+    for (let si = 0; si < iSpots.length; si++) {
+      const cand = iSpots[(iStart + si) % iSpots.length];
+      if (shelterSpotFree(p, cand.x, cand.z)) {
+        p.assignedIndoorSpot = cand;
+        p.assignedHouseIdx = homePlan.houseIndex;
+        p.assignedWantVeranda = Boolean(wantVeranda);
+        return cand;
+      }
+    }
+    for (let si = 0; si < iSpots.length; si++) {
+      const base = iSpots[(iStart + si) % iSpots.length];
+      for (let oi = 0; oi < OVERFLOW_OFFS.length; oi++) {
+        const cx = base.x + OVERFLOW_OFFS[oi][0];
+        const cz = base.z + OVERFLOW_OFFS[oi][1];
+        if (!shelterSpotFree(p, cx, cz)) continue;
+        if (hi?.getIndoorState && !hi.getIndoorState(cx, cz)?.inside) continue;
+        if (clearPath(base.x, base.z, cx, cz)) {
+          const spot = { x: cx, z: cz, yaw: base.yaw, seated: false, veranda: false };
+          p.assignedIndoorSpot = spot;
+          p.assignedHouseIdx = homePlan.houseIndex;
+          p.assignedWantVeranda = Boolean(wantVeranda);
+          return spot;
+        }
+      }
+    }
+    const fallback = iSpots[iStart];
+    p.assignedIndoorSpot = fallback;
+    p.assignedHouseIdx = homePlan.houseIndex;
+    p.assignedWantVeranda = Boolean(wantVeranda);
+    return fallback;
   }
   const SHELTER_SIDE_OFFS = [0, -0.78, 0.78, -1.56, 1.56];
   const SHELTER_ROW_OFFS = [0, 0.76];
   function findShelter(p, context) {
     let best = null;
+    let fallbackBest = null;
     const prefSide = (p.shelterSlot || 0) * 0.78;
     const hi = context?.houseInteriors || null;
     for (let idx = 0; idx < houses.length; idx++) {
@@ -787,10 +878,12 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
       const aimX = plan ? plan.outer.x : h.doorX;
       const aimZ = plan ? plan.outer.z : h.doorZ;
       const d = Math.hypot(aimX - p.x, aimZ - p.z);
-      if (d >= 20 || (best && d >= best.d)) continue;
+      if (d >= 34) continue;
       if (plan) {
+        if (best && d >= best.d) continue;
+        if (d < 22 || !fallbackBest) {
         if (clearPath(p.x, p.z, plan.outer.x, plan.outer.z)) {
-          // During daytime rain, some villagers at veranda houses (#0, #1, #6) watch the rain under the covered front veranda
+          // During daytime rain/snow, some villagers at veranda houses (#0, #1, #6) watch weather under the covered front veranda
           const vSpots = plan.verandaSpots;
           const tryVeranda = !context?.isNight && Array.isArray(vSpots) && vSpots.length > 0 &&
             (Math.abs((p.shelterSlot || 0) + (p.homeSlotIdx || 0)) % 2 === 0);
@@ -820,30 +913,64 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
           } else {
             const spots = plan.indoorSpots;
             const startIdx = Math.abs((p.shelterSlot || 0) + 1) % spots.length;
-            let spot = spots[startIdx];
+            let freeSpot = null;
             for (let si = 0; si < spots.length; si++) {
               const cand = spots[(startIdx + si) % spots.length];
-              if (shelterSpotFree(p, cand.x, cand.z)) { spot = cand; break; }
+              if (shelterSpotFree(p, cand.x, cand.z)) { freeSpot = cand; break; }
             }
-            best = {
-              x: spot.x,
-              z: spot.z,
-              d,
-              outYaw: plan.outYaw,
-              houseIdx: idx,
-              houseId: plan.houseId,
-              houseName: plan.houseName,
-              outer: plan.outer,
-              portal: plan.portal,
-              spot,
-              veranda: false,
-              seated: spot.seated
-            };
+            if (!freeSpot) {
+              for (let si = 0; si < spots.length && !freeSpot; si++) {
+                const base = spots[(startIdx + si) % spots.length];
+                for (let oi = 0; oi < OVERFLOW_OFFS.length; oi++) {
+                  const cx = base.x + OVERFLOW_OFFS[oi][0];
+                  const cz = base.z + OVERFLOW_OFFS[oi][1];
+                  if (!shelterSpotFree(p, cx, cz)) continue;
+                  if (hi?.getIndoorState && !hi.getIndoorState(cx, cz)?.inside) continue;
+                  if (clearPath(base.x, base.z, cx, cz)) {
+                    freeSpot = { x: cx, z: cz, yaw: base.yaw, seated: false };
+                    break;
+                  }
+                }
+              }
+            }
+            if (freeSpot) {
+              best = {
+                x: freeSpot.x,
+                z: freeSpot.z,
+                d,
+                outYaw: plan.outYaw,
+                houseIdx: idx,
+                houseId: plan.houseId,
+                houseName: plan.houseName,
+                outer: plan.outer,
+                portal: plan.portal,
+                spot: freeSpot,
+                veranda: false,
+                seated: freeSpot.seated
+              };
+            } else if (!fallbackBest || d < fallbackBest.d) {
+              const spot = spots[startIdx];
+              fallbackBest = {
+                x: spot.x,
+                z: spot.z,
+                d,
+                outYaw: plan.outYaw,
+                houseIdx: idx,
+                houseId: plan.houseId,
+                houseName: plan.houseName,
+                outer: plan.outer,
+                portal: plan.portal,
+                spot,
+                veranda: false,
+                seated: spot.seated
+              };
+            }
           }
+        }
         }
         continue;
       }
-      if (d >= 18) continue;
+      if (d >= 18 || (best && d >= best.d)) continue;
       const tx = Math.cos(h.rot), tz = -Math.sin(h.rot);
       const outYaw = Math.atan2(h.doorX - h.x, h.doorZ - h.z);
       const ox = Math.sin(outYaw), oz = Math.cos(outYaw);
@@ -865,7 +992,7 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
       if (picked) best = picked;
       else if (clearPath(p.x, p.z, h.doorX, h.doorZ)) best = { x: h.doorX, z: h.doorZ, d, outYaw };
     }
-    return best;
+    return best || fallbackBest;
   }
   const hasWalkSurface = typeof field.walkSurface === 'function';
   const groundAt = (gx, gz) => (hasWalkSurface ? field.walkSurface(gx, gz) : field.sample(gx, gz));
@@ -895,6 +1022,7 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
     elapsed = lifeClock; // deadlines/poses freeze with simulation, not wall time
     const hasPlayerPos = Number.isFinite(px) && Number.isFinite(pz);
     const enabled = living.enabled !== false;
+    const precip = raining || (context.snowIntensity || 0) > 0.16;
     const interval = Math.max(0.1, living.thinkInterval ?? 0.2);
     for (const p of list) {
       if (enabled && lifeClock >= p.nextThink && p.poseReady) {
@@ -911,7 +1039,7 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
           p.restUntil = lifeClock + (living.workRest ?? 3.5);
           p.activityUntil = p.restUntil + 18 + lifeRand() * 14;
         }
-        if (p.mode === 'work' && context.timeId !== 'night' && !raining && lifeClock >= p.taskUntil) {
+        if (p.mode === 'work' && context.timeId !== 'night' && !precip && lifeClock >= p.taskUntil) {
           const cycleOrder = ['hoe', 'weed', 'wipe', 'stroll'];
           const curIdx = cycleOrder.indexOf(p.taskKind);
           const nextTask = cycleOrder[(curIdx + 1) % cycleOrder.length];
@@ -934,7 +1062,7 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
             }
           }
         }
-        if (p.mode === 'circle' && lifeClock >= p.activityUntil && p.greetT <= 0 && !raining) {
+        if (p.mode === 'circle' && lifeClock >= p.activityUntil && p.greetT <= 0 && !precip) {
           p.restUntil = lifeClock + 2 + lifeRand();
           p.activityUntil = p.restUntil + 12 + lifeRand() * 14;
           p.animalLook = false;
@@ -947,7 +1075,7 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
           }
         }
         // A single short, reversible doorstep errand; no route graph or teleport.
-        if (p.basket && !p.delivery && !p.shelter && !raining && p.greetT <= 0 && lifeClock >= p.nextDelivery) {
+        if (p.basket && !p.delivery && !p.shelter && !precip && p.greetT <= 0 && lifeClock >= p.nextDelivery) {
           p.nextDelivery = lifeClock + 28 + lifeRand() * 18;
           let best = null, nearest = living.deliveryRange ?? 3;
           for (const k in _habCtx) delete _habCtx[k];
@@ -964,8 +1092,8 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
       }
       p.speaking = false; p.socialTurn = -1;
       p.attention = p.greetT > 0 || lifeClock < p.ackUntil ? 'player' : lifeClock < p.restUntil && p.animalLook ? 'animal' : 'none';
-      p.activity = p.mode === 'work' ? (raining || lifeClock < p.restUntil || context.timeId === 'night' ? 'rest' : 'work')
-        : p.mode === 'circle' ? (lifeClock < p.restUntil ? 'look' : 'play') : p.mode === 'sit' ? 'rest' : 'travel';
+      p.activity = p.mode === 'work' ? (precip || lifeClock < p.restUntil || context.timeId === 'night' ? 'rest' : 'work')
+        : p.mode === 'circle' ? (precip || context.timeId === 'night' ? (p.indoorHouseId || p.verandaHouseId ? 'rest' : 'travel') : (lifeClock < p.restUntil ? 'look' : 'play')) : p.mode === 'sit' ? 'rest' : 'travel';
       if (p.attention === 'player') p.activity = 'look';
     }
     // One speaker per actual porch group; listeners visually track the speaker and nod lightly.
@@ -989,7 +1117,7 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
         }
       }
     }
-    if (!raining) for (let i = 0; i < n; i++) {
+    if (!precip) for (let i = 0; i < n; i++) {
       const a = list[i];
       if (a.mode !== 'road' || a.shelter || a.greetT > 0 || a.pauseT > 0 || elapsed < a.encounterReady || a.x === undefined) continue;
       for (let j = i + 1; j < n; j++) {
@@ -1038,9 +1166,9 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
         greetK = greetK * greetK * (3 - 2 * greetK);
         if (px !== undefined) p.greetYaw = Math.atan2(px - p.x, pz - p.z);
       }
-      if (raining || isNight) { p.pauseT = 0; p.pauseYaw = undefined; if (p.delivery) p.delivery.phase = 'back'; }
-      if (enabled && p.mode === 'circle' && lifeClock < p.restUntil && p.greetT <= 0 && !raining && !isNight) p.pauseT = Math.max(p.pauseT, dt * 2);
-      if (!raining && !isNight && !p.shelter && p.greetT <= 0 && (p.mode === 'road' || p.mode === 'circle')) {
+      if (precip || isNight) { p.pauseT = 0; p.pauseYaw = undefined; if (p.delivery) p.delivery.phase = 'back'; }
+      if (enabled && p.mode === 'circle' && lifeClock < p.restUntil && p.greetT <= 0 && !precip && !isNight) p.pauseT = Math.max(p.pauseT, dt * 2);
+      if (!precip && !isNight && !p.shelter && p.greetT <= 0 && (p.mode === 'road' || p.mode === 'circle')) {
         if (p.pauseT > 0) {
           p.pauseT = Math.max(0, p.pauseT - dt);
           if (!p.pauseT) p.pauseYaw = undefined;
@@ -1049,50 +1177,126 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
           p.nextPause = elapsed + 22 + rand() * 28;
         }
       }
-      let paused = !raining && !isNight && !p.shelter && p.pauseT > 0 && p.greetT <= 0;
-      const twilightView = (context.timeId === 'dawn' || context.timeId === 'dusk') && !raining;
+      let paused = !precip && !isNight && !p.shelter && p.pauseT > 0 && p.greetT <= 0;
+      const twilightView = (context.timeId === 'dawn' || context.timeId === 'dusk') && !precip;
       let headTargetYaw = Math.sin(elapsed * 0.42 + p.phase * 1.7) * 0.10;
       let headTargetPitch = twilightView ? -0.09 + Math.sin(elapsed * 0.55 + p.phase) * 0.04 : 0;
       let paramAnchorX = 0, paramAnchorZ = 0, hasParamAnchor = false;
       let errandArrived = false;
 
-      // 夜间归宅入室 / 雨雪避雨入室 / 晨起雨歇出门（仅在传入 houseInteriors 时启用真实穿门入室路径，旧单测行为完全兼容）
+      if (p.mode === 'work') {
+        p.rainRest += ((precip ? 1 : 0) - p.rainRest) * Math.min(1, dt * 1.5);
+      }
+
+      // 夜间归宅入室 / 雨雪避雨入室（含廊下/童戏/田夫）/ 晨起雨歇出门（仅在传入 houseInteriors 时启用真实穿门入室路径，旧单测行为完全兼容）
       const hi = context.houseInteriors || null;
       const homePlan = hi && p.homeHouseIdx >= 0 ? hi.getVillagerHousePlan?.(p.homeHouseIdx) : null;
-      const porchRainIndoors = !isNight && raining && Boolean(homePlan) && (p.mode === 'talk' || sitBase) &&
+      const porchRainIndoors = !isNight && precip && Boolean(homePlan) && (p.mode === 'talk' || sitBase) &&
         p.homeSpotX !== undefined && Math.hypot(homePlan.outer.x - p.homeSpotX, homePlan.outer.z - p.homeSpotZ) < 8.5;
+      const childRainIndoors = !isNight && precip && Boolean(homePlan) && p.mode === 'circle';
+      const workRainIndoors = !isNight && precip && Boolean(homePlan) && p.mode === 'work';
+      const roadStayIndoors = !isNight && precip && Boolean(homePlan) && p.mode === 'road' &&
+        (p.indoorStage === 'in-room' || p.indoorStage === 'on-veranda' || p.indoorStage === 'to-spot' || p.indoorStage === 'to-portal');
+      const rainIndoors = porchRainIndoors || childRainIndoors || workRainIndoors || roadStayIndoors;
+      let houseHasVerandaClaim = false;
+      if (porchRainIndoors && Array.isArray(homePlan?.verandaSpots) && homePlan.verandaSpots.length > 0) {
+        for (let k = 0; k < n; k++) {
+          const o = list[k];
+          if (o === p) continue;
+          if (o.assignedHouseIdx === homePlan.houseIndex && o.assignedIndoorSpot?.veranda) {
+            houseHasVerandaClaim = true;
+            break;
+          }
+        }
+      }
       const wantVerandaHome = porchRainIndoors && Array.isArray(homePlan?.verandaSpots) &&
-        homePlan.verandaSpots.length > 0 && (Math.abs(p.homeSlotIdx || 0) % 2 === 0);
+        homePlan.verandaSpots.length > 0 && ((Math.abs(p.homeSlotIdx || 0) % 2 === 0) || !houseHasVerandaClaim);
       const homeStayForGreet = p.greetT > 0 && (p.indoorStage === 'in-room' || p.indoorStage === 'on-veranda');
-      const wantIndoorsHome = Boolean(homePlan) && (p.greetT <= 0 || homeStayForGreet) && (isNight || porchRainIndoors);
+      const wantIndoorsHome = Boolean(homePlan) && (p.greetT <= 0 || homeStayForGreet) && (isNight || rainIndoors);
       const nh = !homePlan && isNight && p.nightHome && p.greetT <= 0 ? p.nightHome : null;
       p.indoorDoorTransit = false;
+      if (wantIndoorsHome && p.shelter) {
+        const sh = p.shelter;
+        if (sh.target && sh.target.houseIdx !== undefined &&
+          (sh.phase === 'in-room' || sh.phase === 'to-spot' || sh.phase === 'to-portal' || sh.phase === 'exit-portal')) {
+          p.indoorHouseIdx = sh.target.houseIdx;
+          p.indoorStage = (sh.phase === 'in-room' && sh.target.veranda) ? 'on-veranda' : sh.phase;
+        }
+        p.shelter = null;
+      }
       if (!wantIndoorsHome && !p.shelter) {
         p.indoorMode = null;
         p.verandaHouseId = null;
         p.verandaHouseName = '';
         p.verandaMode = null;
+        if (!p.indoorStage) {
+          p.assignedIndoorSpot = null;
+          p.assignedHouseIdx = -1;
+          p.assignedWantVeranda = false;
+        }
       }
       const needDoorExit = !wantIndoorsHome && Boolean(p.indoorStage) && p.greetT <= 0 &&
         Boolean(hi && p.indoorHouseIdx >= 0 && hi.getVillagerHousePlan?.(p.indoorHouseIdx));
 
       if (wantIndoorsHome) {
         p.nightReturning = true;
-        const vSpots = homePlan.verandaSpots;
-        const slot = wantVerandaHome
-          ? vSpots[Math.abs(p.homeSlotIdx || 0) % vSpots.length]
-          : homePlan.indoorSpots[Math.abs(p.homeSlotIdx ?? ((p.shelterSlot || 0) + 1)) % homePlan.indoorSpots.length];
+        const slot = pickHomeSpot(p, homePlan, wantVerandaHome, hi);
+        const effWantVeranda = Boolean(slot?.veranda);
+        const moveSpd = precip
+          ? Math.max(1.55, (p.speed || 0.85) * 1.65)
+          : (isNight ? Math.max(1.25, (p.speed || 0.85) * 1.35) : Math.max(0.78, p.speed || 0.85));
+        const switchingOutHouse = p.indoorHouseIdx >= 0 && p.indoorHouseIdx !== p.homeHouseIdx &&
+          (p.indoorStage === 'in-room' || p.indoorStage === 'to-spot' || p.indoorStage === 'exit-portal' || p.indoorStage === 'exit-outer') &&
+          Boolean(hi.getVillagerHousePlan?.(p.indoorHouseIdx));
+        if (switchingOutHouse) {
+          const oldPlan = hi.getVillagerHousePlan(p.indoorHouseIdx);
+          p.indoorDoorTransit = true;
+          if (p.indoorStage === 'in-room' || p.indoorStage === 'to-spot') p.indoorStage = 'exit-portal';
+          if (p.indoorStage === 'exit-portal') {
+            hi.ensureDoorOpenForVillager?.(p.indoorHouseIdx, px, pz);
+            const dx = oldPlan.portal.x - x, dz = oldPlan.portal.z - z;
+            const dist = Math.hypot(dx, dz);
+            if (dist > 0.24) {
+              const step = Math.min(dist, moveSpd * dt);
+              x += (dx / dist) * step;
+              z += (dz / dist) * step;
+              yaw = Math.atan2(dx, dz);
+              walkingMove = true;
+              pitch = 0.04;
+            } else {
+              p.indoorStage = 'exit-outer';
+            }
+          }
+          if (p.indoorStage === 'exit-outer') {
+            hi.ensureDoorOpenForVillager?.(p.indoorHouseIdx, px, pz);
+            const dx = oldPlan.outer.x - x, dz = oldPlan.outer.z - z;
+            const dist = Math.hypot(dx, dz);
+            if (dist > 0.30) {
+              const step = Math.min(dist, moveSpd * dt);
+              x += (dx / dist) * step;
+              z += (dz / dist) * step;
+              yaw = Math.atan2(dx, dz);
+              walkingMove = true;
+              pitch = 0.05;
+            } else {
+              p.indoorHouseIdx = p.homeHouseIdx;
+              p.indoorStage = 'to-outer';
+              p.indoorHouseId = null;
+              p.indoorHouseName = '';
+              p.indoorMode = null;
+            }
+          }
+        } else {
         if (!p.indoorStage || p.indoorHouseIdx !== p.homeHouseIdx || p.indoorStage === 'exit-outer') {
           p.indoorStage = 'to-outer';
           p.indoorHouseIdx = p.homeHouseIdx;
-        } else if (wantVerandaHome && (p.indoorStage === 'in-room' || p.indoorStage === 'to-portal')) {
+        } else if (effWantVeranda && (p.indoorStage === 'in-room' || p.indoorStage === 'to-portal')) {
           p.indoorStage = 'to-veranda';
-        } else if (!wantVerandaHome && (p.indoorStage === 'on-veranda' || p.indoorStage === 'to-veranda')) {
+        } else if (!effWantVeranda && (p.indoorStage === 'on-veranda' || p.indoorStage === 'to-veranda')) {
           p.indoorStage = 'to-portal';
         } else if (p.indoorStage === 'exit-portal') {
-          p.indoorStage = wantVerandaHome ? 'to-veranda' : 'to-spot';
+          p.indoorStage = effWantVeranda ? 'to-veranda' : 'to-spot';
         }
-        const moveSpd = Math.max(0.78, p.speed || 0.85);
         if (p.indoorStage === 'to-outer') {
           const dx = homePlan.outer.x - x, dz = homePlan.outer.z - z;
           const dist = Math.hypot(dx, dz);
@@ -1103,7 +1307,7 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
             yaw = Math.atan2(dx, dz);
             walkingMove = true;
             pitch = 0.05;
-          } else if (wantVerandaHome) {
+          } else if (effWantVeranda) {
             p.indoorStage = 'to-veranda';
           } else {
             hi.ensureDoorOpenForVillager?.(p.homeHouseIdx, px, pz);
@@ -1196,9 +1400,10 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
           headTargetYaw = Math.sin(elapsed * 0.38 + p.phase) * 0.12;
           headTargetPitch = (nightSeated ? 0.14 : -0.02) + Math.max(0, restBreath) * 0.05;
           bob = restBreath * 0.006;
-          p.rainChatting = porchRainIndoors;
+          p.rainChatting = rainIndoors;
           p.speaking = false;
           p.activity = 'rest';
+        }
         }
       } else if (needDoorExit) {
         const exitPlan = hi.getVillagerHousePlan(p.indoorHouseIdx);
@@ -1255,6 +1460,9 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
             p.verandaHouseName = '';
             p.verandaMode = null;
             p.indoorDoorTransit = false;
+            p.assignedIndoorSpot = null;
+            p.assignedHouseIdx = -1;
+            p.assignedWantVeranda = false;
             p.nightReturning = true;
           }
         }
@@ -1283,7 +1491,7 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
           p.activity = 'rest';
         }
       } else if (p.mode === 'road') {
-        if (raining && !p.shelter && !p.delivery && p.x !== undefined && greetK < 0.01 && elapsed >= (p.shelterRetry || 0)) {
+        if (precip && !p.shelter && !p.delivery && p.x !== undefined && greetK < 0.01 && elapsed >= (p.shelterRetry || 0)) {
           p.shelterRetry = elapsed + 1;
           const target = findShelter(p, context);
           if (target) p.shelter = { x: p.x, z: p.z, target, phase: target.houseIdx !== undefined ? 'to-outer' : 'out' };
@@ -1312,7 +1520,7 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
           let speedScale = 1;
           if (!p.shelter && !p.delivery && !p.nightReturning) {
             speedScale = updateParametricAvoidance(p, i, base0X, base0Z, fdx / fdl, fdz / fdl, p.speed, dt, px, pz, context);
-            paused = !raining && !isNight && !p.shelter && p.pauseT > 0 && p.greetT <= 0;
+            paused = !precip && !isNight && !p.shelter && p.pauseT > 0 && p.greetT <= 0;
           }
           if (p.greetT <= 0 && !paused && !p.shelter && !p.delivery && lifeClock >= p.ackUntil) {
             p.at += p.dir * p.speed * speedScale * dt;
@@ -1358,7 +1566,7 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
           let speedScale = 1;
           if (!p.nightReturning) {
             speedScale = updateParametricAvoidance(p, i, base0X, base0Z, fdx, fdz, p.speed, dt, px, pz, context);
-            paused = !raining && !isNight && !p.shelter && p.pauseT > 0 && p.greetT <= 0;
+            paused = !precip && !isNight && !p.shelter && p.pauseT > 0 && p.greetT <= 0;
           }
           if (p.greetT <= 0 && !paused && lifeClock >= p.ackUntil) p.ang += (p.speed * speedScale / p.radius) * dt;
           const cxT = p.cx + Math.cos(p.ang) * p.radius;
@@ -1381,22 +1589,22 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
         headTargetPitch = Math.sin(elapsed * 2.2 + p.phase) * 0.06;
         pitch = 0.10 + Math.max(0, Math.sin(elapsed * 2.8 + p.phase)) * 0.04;
       } else if (p.mode === 'talk') {
-        const goalX = (raining && p.rainSpotX !== undefined) ? p.rainSpotX : p.homeSpotX;
-        const goalZ = (raining && p.rainSpotZ !== undefined) ? p.rainSpotZ : p.homeSpotZ;
+        const goalX = (precip && p.rainSpotX !== undefined) ? p.rainSpotX : p.homeSpotX;
+        const goalZ = (precip && p.rainSpotZ !== undefined) ? p.rainSpotZ : p.homeSpotZ;
         const dBack = goalX !== undefined ? Math.hypot(goalX - x, goalZ - z) : 0;
-        if ((p.nightReturning || raining || dBack > 0.22) && p.greetT <= 0 && dBack > 0.20) {
-          const step = Math.min(dBack, 0.85 * dt);
+        if ((p.nightReturning || precip || dBack > 0.22) && p.greetT <= 0 && dBack > 0.20) {
+          const step = Math.min(dBack, (precip ? 1.35 : 0.85) * dt);
           x += ((goalX - x) / dBack) * step;
           z += ((goalZ - z) / dBack) * step;
           yaw = Math.atan2(goalX - x, goalZ - z);
           walkingMove = true;
         } else {
           if (p.nightReturning && dBack <= 0.20) p.nightReturning = false;
-          p.rainChatting = raining;
+          p.rainChatting = precip;
           const w = elapsed * 1.3 + p.phase;
           yaw = p.baseYaw + Math.sin(w * 0.45) * 0.07;
           const express = 0.72 + 0.28 * Math.sin(w * 0.55);
-          armR = p.speaking ? -0.34 - Math.sin(w * 1.7) * 0.21 * express : (raining ? -0.16 - Math.max(0, Math.sin(w * 0.8)) * 0.10 : -0.09);
+          armR = p.speaking ? -0.34 - Math.sin(w * 1.7) * 0.21 * express : (precip ? -0.16 - Math.max(0, Math.sin(w * 0.8)) * 0.10 : -0.09);
           armL = p.speaking ? -0.14 - Math.cos(w * 1.4) * 0.10 * express : -0.08 + Math.sin(w * 1.1 + 1.7) * 0.06;
           rollR = p.speaking ? 0.06 + Math.max(0, Math.sin(w * 1.7)) * 0.14 * express : 0;
           rollL = p.speaking ? -0.04 - Math.max(0, Math.cos(w * 1.4)) * 0.08 * express : 0;
@@ -1405,7 +1613,7 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
           elbowFlexR = p.speaking ? 0.072 + Math.max(0, Math.sin(w * 1.7)) * 0.025 : 0.048;
           elbowFlexL = p.speaking ? 0.056 : 0.044;
           headTargetYaw = p.speaking ? Math.sin(w * 0.9) * 0.22 : (p.speakerDir || 0);
-          headTargetPitch = p.speaking ? Math.sin(w * 1.7) * 0.04 : (raining ? -0.06 + Math.sin(w * 1.3 + p.phase) * 0.06 : Math.max(0, Math.sin(w * 2.1 + p.phase)) * 0.075);
+          headTargetPitch = p.speaking ? Math.sin(w * 1.7) * 0.04 : (precip ? -0.06 + Math.sin(w * 1.3 + p.phase) * 0.06 : Math.max(0, Math.sin(w * 2.1 + p.phase)) * 0.075);
           headTargetRoll = p.speaking ? Math.sin(w * 0.9 + 0.6) * 0.06 : Math.sin(w * 0.55) * 0.045;
           pitch = p.speaking ? 0.045 : 0.025;
           bob = Math.sin(w * 0.9) * 0.012;
@@ -1431,10 +1639,18 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
           bob = Math.sin(w) * 0.01;
         }
       } else if (p.mode === 'work') {
-        p.nightReturning = false;
+        const dHome = p.homeSpotX !== undefined ? Math.hypot(p.homeSpotX - x, p.homeSpotZ - z) : 0;
+        if (p.nightReturning && p.greetT <= 0 && dHome > 0.25) {
+          const step = Math.min(dHome, Math.max(1.15, p.speed || 0.95) * dt);
+          x += ((p.homeSpotX - x) / dHome) * step;
+          z += ((p.homeSpotZ - z) / dHome) * step;
+          yaw = Math.atan2(p.homeSpotX - x, p.homeSpotZ - z);
+          walkingMove = true;
+          pitch = 0.05;
+        } else {
+        if (p.nightReturning && dHome <= 0.25) p.nightReturning = false;
         const w = elapsed * (2.05 + 0.22 * Math.sin(elapsed * 0.35 + p.phase)) + p.phase;
-        // 田夫就地暂歇，雨歇后平缓恢复，并加入多点巡田、除草、直腰擦汗等动作变化
-        p.rainRest += ((raining ? 1 : 0) - p.rainRest) * Math.min(1, dt * 1.5);
+        // 田夫就地暂歇（无室内系统时）或雨歇后步行回田恢复，并加入多点巡田、除草、直腰擦汗等动作变化
         const working = (1 - p.rainRest) * (enabled && p.activity !== 'work' ? 0 : 1);
         const wt = p.workTarget || { x: p.homeSpotX ?? x, z: p.homeSpotZ ?? z };
         const dSpot = Math.hypot(wt.x - x, wt.z - z);
@@ -1483,6 +1699,7 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
           headTargetYaw = working < 0.3 ? Math.sin(elapsed * 0.8 + p.phase) * 0.42 : Math.sin(w * 0.5) * 0.10;
           headTargetPitch = working > 0.5 ? 0.08 * working : (twilightView ? -0.12 : 0.02);
         }
+        }
       }
       const sit = (sitBase && !walkingMove && !nh && !p.verandaHouseId && !p.indoorHouseId) || nightSeated;
       if (paused) {
@@ -1520,7 +1737,7 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
         const isIndoorShelter = sh.target && sh.target.houseIdx !== undefined && Boolean(hi);
         if (isIndoorShelter) {
           const isVerandaShelter = Boolean(sh.target.veranda);
-          if (!raining) {
+          if (!precip) {
             if (sh.phase === 'in-room' || sh.phase === 'to-spot') sh.phase = isVerandaShelter ? 'exit-outer' : 'exit-portal';
             else if (sh.phase === 'to-portal') sh.phase = 'exit-outer';
             else if (sh.phase === 'to-outer') sh.phase = 'back';
@@ -1529,7 +1746,9 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
             else if (sh.phase === 'exit-outer') sh.phase = isVerandaShelter ? 'to-spot' : 'to-portal';
             else if (sh.phase === 'exit-portal') sh.phase = 'to-spot';
           }
-          const spd = Math.max(0.78, p.speed || 0.88);
+          const spd = (sh.phase === 'back' || !precip)
+            ? Math.max(0.85, p.speed || 0.88)
+            : Math.max(1.45, (p.speed || 0.88) * 1.55);
           let dest = sh;
           if (sh.phase === 'to-outer' || sh.phase === 'exit-outer') dest = sh.target.outer;
           else if (sh.phase === 'to-portal' || sh.phase === 'exit-portal') dest = sh.target.portal;
@@ -1633,11 +1852,12 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
             errandArrived = true;
           }
         } else {
-          if (!raining) sh.phase = 'back';
+          if (!precip) sh.phase = 'back';
           else if (sh.phase === 'back') sh.phase = 'out';
           const dest = sh.phase === 'back' ? sh : sh.target;
           const dx = dest.x - p.x, dz = dest.z - p.z, distance = Math.hypot(dx, dz);
-          const step = p.greetT <= 0 ? Math.min(distance, dt * p.speed) : 0;
+          const shSpd = (sh.phase === 'back' || !precip) ? p.speed : Math.max(1.4, p.speed * 1.45);
+          const step = p.greetT <= 0 ? Math.min(distance, dt * shSpd) : 0;
           x = p.x + (distance ? dx / distance * step : 0);
           z = p.z + (distance ? dz / distance * step : 0);
           if (distance > 0.02 && step > 0) {

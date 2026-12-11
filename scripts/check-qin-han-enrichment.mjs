@@ -19,6 +19,7 @@ import { createPondLife } from '../src/world/pond-life.js';
 import { createWaterworks } from '../src/world/waterworks.js';
 import { createLeisureGrove } from '../src/world/leisure-grove.js';
 import { createQinHanHomestead } from '../src/world/qin-han-homestead.js';
+import { createWaterBuffaloParts } from '../src/world/qin-han-fauna-geometry.js';
 import { buildQinHanStatic } from '../src/world/qin-han-props.js';
 import { createSmoke } from '../src/systems/smoke.js';
 import { createSeasonalGathering } from '../src/systems/seasonal-gathering.js';
@@ -181,12 +182,46 @@ smoke.update(0.05, 1.0);
 const calmSmokeRise = smoke.getStats().effectiveRise;
 
 const stormDay = { rainIntensity: 1.0, wind: 0.9, windX: 0.85, windZ: 0.3, cloudCover: 0.9, timeId: 'day', sunElevation: 0.45 };
-for (let i = 0; i < 70; i++) homestead.update(0.05, 1 + i * 0.05, stormDay, { x: world.player.spawn.x, z: world.player.spawn.z });
+for (let i = 0; i < 120; i++) homestead.update(0.05, 1 + i * 0.05, stormDay, { x: world.player.spawn.x, z: world.player.spawn.z });
 const stormStats = homestead.getStats();
 assert.ok(stormStats.shelterBlend > 0.85, `storm stows trays & shelters animals (${stormStats.shelterBlend})`);
 assert.equal(stormStats.rainCurtainVisible, true, 'eave rain curtains appear in rain');
 assert.equal(stormStats.bonfireVisible, false, 'bonfire stays extinguished in daytime rain');
 assert.equal(stormStats.swallowPerchCount, 6, 'all swallows roost in nests during storm');
+
+// Water buffalo quality, bridge/brook clearance & zero-burial resting guard
+{
+  const bufState = homestead.getBuffaloState();
+  assert.equal(bufState.mode, 'night-rest', 'water buffalo rests on flat dry bank in storm');
+  const lgBr = leisureGrove.layout?.bridge;
+  const lgBrook = leisureGrove.layout?.brook?.points || [];
+  if (lgBr) {
+    assert.ok(Math.hypot(bufState.bankX - lgBr.x, bufState.bankZ - lgBr.z) >= 4.0, 'buffalo bank clears footbridge');
+    assert.ok(Math.hypot(bufState.restX - lgBr.x, bufState.restZ - lgBr.z) >= 4.0, 'buffalo rest spot clears footbridge');
+  }
+  for (const pt of lgBrook) {
+    assert.ok(Math.hypot(bufState.bankX - pt.x, bufState.bankZ - pt.z) >= 2.5, 'buffalo bank clears brook channel');
+    assert.ok(Math.hypot(bufState.restX - pt.x, bufState.restZ - pt.z) >= 2.5, 'buffalo rest spot clears brook channel');
+  }
+  const faunaMesh = homestead.group.getObjectByName('qin-han-sculpted-fauna');
+  const posAttr = faunaMesh.geometry.getAttribute('position');
+  let minBufClear = Infinity;
+  for (let i = 0; i < posAttr.count; i++) {
+    const vx = posAttr.getX(i), vy = posAttr.getY(i), vz = posAttr.getZ(i);
+    if (Math.hypot(vx - bufState.x, vz - bufState.z) < 1.6) {
+      const clr = vy - field.sample(vx, vz);
+      if (clr < minBufClear) minBufClear = clr;
+    }
+  }
+  assert.ok(minBufClear >= -0.02, `resting buffalo vertices clear terrain without burial (minClear=${minBufClear.toFixed(3)})`);
+  const probeParts = createWaterBuffaloParts();
+  const cArr = probeParts.bodyGeo.getAttribute('color').array;
+  let lumSum = 0;
+  for (let i = 0; i < cArr.length; i += 3) lumSum += 0.2126 * cArr[i] + 0.7152 * cArr[i + 1] + 0.0722 * cArr[i + 2];
+  const avgLum = lumSum / (cArr.length / 3);
+  assert.ok(avgLum >= 0.12, `water buffalo hide avoids pitch-black albedo (avgLum=${avgLum.toFixed(3)})`);
+  for (const g of new Set(Object.values(probeParts))) g.dispose();
+}
 
 smoke.setWeather(stormDay);
 smoke.update(0.05, 4.5);

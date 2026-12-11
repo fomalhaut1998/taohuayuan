@@ -587,13 +587,26 @@ export function createPoeticWayfinder({
     return { pState: pObj, skyObj: sObj || boundSky };
   }
 
-  function resolveCaveAwareTarget(px, pz, yaw, dest) {
+  let cachedRouteValid = false;
+  let cachedRoutePx = 0;
+  let cachedRoutePz = 0;
+  let cachedRouteDx = 0;
+  let cachedRouteDz = 0;
+  let cachedRouteSide = '';
+  let cachedRouteAge = 0;
+  let cachedRouteWp = null;
+
+  function resolveCaveAwareTarget(px, pz, yaw, dest, dtStep = 0) {
     const playerR = Math.hypot(px - cliffCx, pz - cliffCz);
     const destR = Math.hypot(dest.x - cliffCx, dest.z - cliffCz);
     const distToSlit = Math.hypot(px - slitX, pz - slitZ);
     const destDistToSlit = Math.hypot(dest.x - slitX, dest.z - slitZ);
     const destIsCaveMouth = dest.id === 'kou' || (destDistToSlit <= 12 && dest.z >= -20);
-    const caveSealed = Boolean(act3Finale?.getState?.()?.caveSealed ?? act3Finale?.caveSealed);
+    const caveSealed = Boolean(
+      typeof act3Finale?.caveSealed === 'boolean'
+        ? act3Finale.caveSealed
+        : act3Finale?.getState?.()?.caveSealed
+    );
 
     const destIsExterior = destR > cliffR && dest.z >= cliffFlankZ;
     let playerIsExterior;
@@ -641,12 +654,42 @@ export function createPoeticWayfinder({
     if (!oppositeSides) {
       routingViaCave = false;
       hasCurveCtrl = false;
-      const straightClear = edgeClear(px, pz, dest.x, dest.z);
+      const side = playerIsExterior ? 'ext' : 'int';
       const dist = Math.hypot(dest.x - px, dest.z - pz);
+      cachedRouteAge += dtStep;
+      const sameDest = cachedRouteValid &&
+        cachedRouteSide === side &&
+        Math.abs(dest.x - cachedRouteDx) < 0.05 &&
+        Math.abs(dest.z - cachedRouteDz) < 0.05;
+      const movedSq = (px - cachedRoutePx) * (px - cachedRoutePx) + (pz - cachedRoutePz) * (pz - cachedRoutePz);
+      if (sameDest && movedSq < 1.8 * 1.8 && cachedRouteAge < 0.4) {
+        if (cachedRouteWp) {
+          routeMode = 'road-network';
+          hasCurveCtrl = true;
+          ctrlX = cachedRouteWp.cX;
+          ctrlZ = cachedRouteWp.cZ;
+          waypointX = cachedRouteWp.tX;
+          waypointZ = cachedRouteWp.tZ;
+          return true;
+        }
+        routeMode = 'direct';
+        waypointX = dest.x;
+        waypointZ = dest.z;
+        return true;
+      }
+      const straightClear = edgeClear(px, pz, dest.x, dest.z);
+      cachedRouteValid = true;
+      cachedRoutePx = px;
+      cachedRoutePz = pz;
+      cachedRouteDx = dest.x;
+      cachedRouteDz = dest.z;
+      cachedRouteSide = side;
+      cachedRouteAge = 0;
+      cachedRouteWp = null;
       if (!straightClear && dist > 14) {
-        const side = playerIsExterior ? 'ext' : 'int';
         const wp = findSameSideWaypoints(px, pz, dest.x, dest.z, side);
         if (wp) {
+          cachedRouteWp = wp;
           routeMode = 'road-network';
           hasCurveCtrl = true;
           ctrlX = wp.cX;
@@ -664,10 +707,11 @@ export function createPoeticWayfinder({
           const nz = dx / len;
           const sideSign = ((px - pondX) * nx + (pz - pondZ) * nz) >= 0 ? 1 : -1;
           const skirt = pondClearR + 4.5;
+          cachedRouteWp = { cX: pondX + nx * sideSign * skirt, cZ: pondZ + nz * sideSign * skirt, tX: dest.x, tZ: dest.z };
           routeMode = 'road-network';
           hasCurveCtrl = true;
-          ctrlX = pondX + nx * sideSign * skirt;
-          ctrlZ = pondZ + nz * sideSign * skirt;
+          ctrlX = cachedRouteWp.cX;
+          ctrlZ = cachedRouteWp.cZ;
           waypointX = dest.x;
           waypointZ = dest.z;
           return true;
@@ -678,6 +722,7 @@ export function createPoeticWayfinder({
       waypointZ = dest.z;
       return true;
     }
+    cachedRouteValid = false;
 
     // 检查是否已抵洞口正前且面朝洞内通道（避免在洞口处风丝倒折）
     let facingThrough = false;
@@ -740,9 +785,11 @@ export function createPoeticWayfinder({
     if (wantActive) {
       lastDestId = dest.id || null;
       hasWaypoint = true;
-      if (!resolveCaveAwareTarget(px, pz, yaw, dest)) {
+      if (!resolveCaveAwareTarget(px, pz, yaw, dest, step)) {
         wantActive = false;
       }
+    } else {
+      cachedRouteValid = false;
     }
     if (wantActive) {
       opacity = Math.min(1, opacity + step * 2.8);

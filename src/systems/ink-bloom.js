@@ -144,9 +144,9 @@ function checkFloatRtSupport(renderer) {
   const hasHalfFloatRt = isWebGL2
     ? Boolean(!ext || ext.has?.('EXT_color_buffer_float') || ext.has?.('EXT_color_buffer_half_float'))
     : Boolean(ext && ext.has?.('EXT_color_buffer_half_float'));
-  // WebGL2 允许硬件 MSAA RenderTarget；保守取 min(4, maxSamples)
-  const maxSamples = Number.isFinite(caps?.maxSamples) ? caps.maxSamples : (isWebGL2 ? 4 : 0);
-  const samples = isWebGL2 ? Math.min(4, Math.max(0, maxSamples)) : 0;
+  // WebGL2 允许硬件 MSAA RenderTarget；取 min(2, maxSamples) 在 HalfFloat 上将 MSAA 带宽减半同时保持边缘柔顺
+  const maxSamples = Number.isFinite(caps?.maxSamples) ? caps.maxSamples : (isWebGL2 ? 2 : 0);
+  const samples = isWebGL2 ? Math.min(2, Math.max(0, maxSamples)) : 0;
   return { supported: hasHalfFloatRt, isWebGL2, samples };
 }
 

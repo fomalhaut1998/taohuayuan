@@ -446,8 +446,9 @@ export function createFloraWind({ flora, village, scatter, leisureGrove, hinterl
       compileCount++;
     };
 
+    const keyTag = hasSoftCanopy ? '|flora-wind-v1|canopy' : '|flora-wind-v1';
     const key = function () {
-      return baseKey + '|flora-wind-v1';
+      return baseKey + keyTag;
     };
 
     const record = {
