@@ -1,3 +1,5 @@
+import { isModalBusy } from './modal-state.js';
+
 // 只在字幕真正可见时计时；可从游记重新观看。
 export function createSubtitles(cfg, onShow) {
   let shownNotified = false;
@@ -8,9 +10,9 @@ export function createSubtitles(cfg, onShow) {
   if (!el) return { replay: function () {}, dispose: function () {} };
   el.textContent = cfg.text;
   function visible() {
-    return !document.hidden && !document.body.classList.contains('map-open') &&
-      !document.body.classList.contains('field-guide-open') &&
-      !document.body.classList.contains('ui-hidden') && !document.getElementById('journal').open;
+    const classes = document.body.classList;
+    return !document.hidden && document.hasFocus?.() !== false && !classes.contains('talk-open') &&
+      !classes.contains('hud-reading') && !isModalBusy(document, { includeCruise: true, includeUiHidden: true });
   }
   const hasCurtain = () => !!document.querySelector('.ink-curtain-half');
   let lastShown = false;

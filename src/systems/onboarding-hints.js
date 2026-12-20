@@ -10,8 +10,8 @@ export const ONBOARDING_HINTS = Object.freeze([
   },
   {
     id: 'talk',
-    text: '走近乡邻，按 E 攀谈叙话',
-    touchText: '走近乡邻，轻点「观」或提示条即可叙话'
+    text: '交谈时可按数字键选择答语',
+    touchText: '交谈时可轻点答语，续听乡邻往事'
   },
   {
     id: 'discover',
@@ -21,7 +21,7 @@ export const ONBOARDING_HINTS = Object.freeze([
   {
     id: 'valley',
     text: '初入桃源，可按 M 展舆图 · Q 阅简册 · J 翻游记',
-    touchText: '初入桃源，顶栏可展游记、简册，点右下小图展舆图'
+    touchText: '点左上朱印阅游记、简册，点小图展舆图'
   },
   {
     id: 'music',
@@ -36,7 +36,7 @@ export const ONBOARDING_HINTS = Object.freeze([
   {
     id: 'scroll',
     text: '欲留此间山水，按 O 入丹青画卷 · ? 查全部小笺 · , 调行装',
-    touchText: '顶栏「丹青」可截画题跋 · 「行装」可调视角与雅音'
+    touchText: '点左上朱印，选「丹青」截画题跋，选「行装」调视角与雅音'
   }
 ]);
 
@@ -129,7 +129,8 @@ export function createOnboardingHints(options = {}) {
     if (doc.body?.classList?.contains?.('cruise-active')) return false;
     const welcome = doc.getElementById?.('entry-welcome-guide');
     if (welcome && !welcome.hidden && welcome.classList?.contains?.('show')) return false;
-    for (const busyId of ['talk', 'plain', 'mystery-note']) {
+    if (doc.body?.classList?.contains?.('hud-reading')) return false;
+    for (const busyId of ['talk', 'plain', 'subtitle', 'mystery-note', 'ambient-whisper']) {
       if (doc.getElementById?.(busyId)?.classList?.contains?.('show')) return false;
     }
     if (isModalBusy(doc, { includeVeil: true, includeCruise: true })) return false;

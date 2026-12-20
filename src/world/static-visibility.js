@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { isSkyAppearanceMaterial } from '../systems/scene-appearance.js';
 
-const STATIC_ROOTS = new Set(['flora', 'scatter', 'village', 'house-interiors', 'hinterland', 'cliff', 'fallen-petals', 'exterior-exploration', 'habitat-details', 'pond-life', 'waterworks', 'leisure-grove', 'valley-borderlands', 'qianmo-paths', 'outer-wilds', 'deep-hollows']);
+const STATIC_ROOTS = new Set(['flora', 'scatter', 'village', 'house-interiors', 'hinterland', 'cliff', 'fallen-petals', 'exterior-exploration', 'habitat-details', 'pond-life', 'waterworks', 'leisure-grove', 'valley-borderlands', 'qianmo-paths', 'village-routes', 'outer-wilds', 'deep-hollows']);
 const managedSources = new WeakSet();
 // Only audited, fully baked, opaque single-material batches; never arbitrary meshes.
-const STATIC_MESH_NAME = /^(terrain|ground-patch|houses-tiles|house-interiors-static|village-props|village-scenes-(solid|botanical|ground)|village-life-(solid|botanical|ground)|exterior-exploration-(solid|botanical|ground)|habitat-details-(solid|botanical|ground)|pond-life-(surface|underwater|shore)|waterworks-(static|water|stone-v-weir|mortar-grain|axle-frames)|leisure-grove-(solid|foliage)|valley-borderlands-(solid|ground|water)|qianmo-paths-(ground|solid)|qin-han-static|qin-han-completion-static|easter-eggs-static|outer-wilds-static|outer-wilds-exterior-static|deep-hollows-static|wuling-outskirts-(ext|int)-(solid|foliage)|seasonal-road-(ext-)?(spring|summer|autumn|winter)|phenology-(spring|summer|autumn)-vignette)$/;
+const STATIC_MESH_NAME = /^(terrain|ground-patch|houses-tiles|house-interiors-static|village-props|village-scenes-(solid|botanical|ground)|village-life-(solid|botanical|ground)|exterior-exploration-(solid|botanical|ground)|habitat-details-(solid|botanical|ground)|pond-life-(surface|underwater|shore)|waterworks-(static|water|stone-v-weir|mortar-grain|axle-frames)|leisure-grove-(solid|foliage)|valley-borderlands-(solid|ground|water)|qianmo-paths-(ground|solid)|village-routes-(ground|solid)|qin-han-static|qin-han-completion-static|easter-eggs-static|outer-wilds-static|outer-wilds-exterior-static|deep-hollows-static|wuling-outskirts-(ext|int)-(solid|foliage)|seasonal-road-(ext-)?(spring|summer|autumn|winter)|phenology-(spring|summer|autumn)-vignette)$/;
 const DYNAMIC_NAME = /^(people|person|fauna|fish|boats?|petals|rain|interaction|mysteries|player)(-|$)/;
 
 /**

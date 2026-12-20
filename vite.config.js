@@ -4,7 +4,7 @@ const FALLBACK_REPO = 'https://github.com/fomalhaut1998/taohuayuan';
 
 function readProjectMeta() {
   const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
-  const version = String(pkg?.version || '1.2.1').trim();
+  const version = String(pkg?.version || '1.2.2').trim();
   const rawRepo = typeof pkg?.repository === 'string' ? pkg.repository : pkg?.repository?.url;
   const repoUrl = String(rawRepo || FALLBACK_REPO)
     .trim()
@@ -100,6 +100,9 @@ export default ({ command }) => ({
             normalized.endsWith('/src/world/valley-borderlands-geometry.js') ||
             normalized.endsWith('/src/world/wuling-outskirts.js') ||
             normalized.endsWith('/src/world/qianmo-paths.js') ||
+            normalized.endsWith('/src/world/village-routes.js') ||
+            normalized.endsWith('/src/world/seasonal-fauna.js') ||
+            normalized.endsWith('/src/world/mountain-and-village-fauna.js') ||
             normalized.endsWith('/src/world/easter-eggs.js') ||
             normalized.endsWith('/src/world/act3-finale.js')
           ) return 'wilds-expansion';
@@ -156,15 +159,18 @@ export default ({ command }) => ({
             normalized.endsWith('/src/systems/water-ripples.js')
           ) return 'atmosphere-fx';
           if (
+            normalized.endsWith('/src/systems/kin-memory.js') ||
+            normalized.endsWith('/src/systems/npc-presence.js') ||
+            normalized.endsWith('/src/systems/villager-dialogue.js')
+          ) return 'npc-memory';
+          if (
             normalized.endsWith('/src/systems/river-skiff.js') ||
             normalized.endsWith('/src/systems/settings.js') ||
             normalized.endsWith('/src/systems/session-resume.js') ||
             normalized.endsWith('/src/systems/onboarding-hints.js') ||
-            normalized.endsWith('/src/systems/kin-memory.js') ||
             normalized.endsWith('/src/systems/solar-festivals.js') ||
             normalized.endsWith('/src/systems/seasonal-activities.js') ||
             normalized.endsWith('/src/systems/poetic-interactions.js') ||
-            normalized.endsWith('/src/systems/villager-dialogue.js') ||
             normalized.endsWith('/src/systems/fauna.js') ||
             normalized.endsWith('/src/systems/fauna-models.js') ||
             normalized.endsWith('/src/systems/community-life.js') ||

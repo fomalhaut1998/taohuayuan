@@ -61,6 +61,10 @@ import { createSettings, QUALITY_PRESETS } from './systems/settings.js';
 import { createSessionResume } from './systems/session-resume.js';
 import { createOnboardingHints } from './systems/onboarding-hints.js';
 import { createQianmoPaths } from './world/qianmo-paths.js';
+import { createVillageRoutes } from './world/village-routes.js';
+import { createSeasonalFauna } from './world/seasonal-fauna.js';
+import { createMountainAndVillageFauna } from './world/mountain-and-village-fauna.js';
+import { createNpcPresence } from './systems/npc-presence.js';
 import { createOuterWilds } from './world/outer-wilds.js';
 import { createDeepHollows } from './world/deep-hollows.js';
 import { createWildsEasterEggs } from './world/wilds-easter-eggs.js';
@@ -106,6 +110,9 @@ import { createJournal } from './systems/journal.js';
 import { createDiscovery } from './systems/discovery.js';
 import './field-guide.css';
 import './map-time-theme.css';
+import './immersive-hud.css';
+import './folio.css';
+import { setupImmersiveHud } from './systems/immersive-hud.js';
 import { createSky } from './systems/sky.js';
 import { createWaterSurface } from './systems/twilight-water.js';
 import { createRainWater } from './systems/rain-water.js';
@@ -545,8 +552,28 @@ const houseInteriors = createHouseInteriors({
   outerWilds
 });
 scene.add(houseInteriors.group);
+const villageRoutes = createVillageRoutes({
+  ...communityOptions,
+  terrain,
+  colorAt: terrain.colorAt,
+  scatter,
+  pondLife,
+  waterworks,
+  leisureGrove,
+  hospitalityFeast,
+  qinHanHomestead,
+  qinHanCompletion,
+  easterEggs,
+  valleyBorderlands,
+  outerWilds,
+  deepHollows,
+  wildsEasterEggs,
+  wulingOutskirts,
+  houseInteriors
+});
+scene.add(villageRoutes.group);
 registerExtraRegions(leisureGrove, [easterEggs, valleyBorderlands, { targets: qianmoPaths.targets }, outerWilds, deepHollows, wildsEasterEggs, wulingOutskirts, houseInteriors, { blockers: qinHanCompletion.blockers }, { blockers: props.blockers }, { blockers: villageScenes.detailBlockers }, { blockers: village.floraBlockers }, { blockers: flora.blockers }, { blockers: boats.blockers }]);
-groundSurface.register({ leisureGrove, oxPlowing, valleyBorderlands, qianmoPaths, outerWilds, deepHollows, wulingOutskirts });
+groundSurface.register({ leisureGrove, oxPlowing, valleyBorderlands, qianmoPaths, villageRoutes, outerWilds, deepHollows, wulingOutskirts });
 if (village.wallBlockers && village.wallBlockers.length) {
   village.blockers.splice(0, village.blockers.length, ...village.wallBlockers);
 }
@@ -555,7 +582,13 @@ if (village.wallBlockers && village.wallBlockers.length) {
 const colliders = cliff.blockers.concat(village.blockers, hinterland.blockers, villageScenes.blockers, mysteryWorld.blockers, villageLife.blockers, exterior.blockers, pondLife.blockers, waterworks.blockers, leisureGrove.blockers);
 const barrier = createBarrier(colliders);
 
-const people = createPeople(world.people, terrain.field, village.houseInfo, village.road, village.plots, colliders);
+const alleyWalkerRoutes = (villageRoutes.layout?.routes || []).filter(
+  (r) => r && (r.id === 'alley-west-spine' || r.id === 'lane-mid-south-cross')
+);
+const peopleRoad = alleyWalkerRoutes.length
+  ? Object.assign(Object.create(village.road), { alleyRoutes: alleyWalkerRoutes })
+  : village.road;
+const people = createPeople(world.people, terrain.field, village.houseInfo, peopleRoad, village.plots, colliders);
 let peopleRaining = false;
 const houseLight = createHouseLight(village.houseInfo);
 const houseLightGroup = new THREE.Group();
@@ -584,6 +617,11 @@ const habitatContext = {
   distanceToRiver, riverHalfWidth: world.stream.halfWidth
 };
 const fauna = createFauna(world.fauna, terrain.field, sound, habitatContext);
+const seasonalFauna = createSeasonalFauna({ world, field: terrain.field, sound, blockers: colliders });
+scene.add(seasonalFauna.group);
+const mountainVillageFauna = createMountainAndVillageFauna({ world, field: terrain.field, sound, blockers: colliders });
+scene.add(mountainVillageFauna.group);
+const mvFaunaEnv = { rain: 0, isNight: false };
 scene.add(fauna.group);
 // Round 6: actors begin
 const footstepFx = createFootstepFx({ field: terrain.field, world, people, fauna });
@@ -713,8 +751,8 @@ const openingCurtain = createOpeningCurtain({
       }
       if (isTouch) {
         return typeof player !== 'undefined' && player?.state?.aboardSkiff
-          ? '左推摇杆撑篙 · 划屏环顾 · 点「观」登岸'
-          : '左推摇杆漫步 · 划屏环顾 · 轻点提示交互';
+          ? '左推摇杆撑篙 · 划屏环顾 · 轻点「登岸」'
+          : '左推摇杆漫步 · 划屏环顾 · 点右侧提示近观';
       }
       return typeof player !== 'undefined' && player?.state?.aboardSkiff
         ? '轻点画面环顾溪山 · W/S 撑篙 · E 舍船登岸'
@@ -812,6 +850,7 @@ let worldClock = null;
 let godFlight = null;
 let portalVisibility = null;
 let villagerDialogue = null;
+let npcPresence = null;
 let floraWind = null;
 let cloudShadows = null;
 let grassWaveRing = null;
@@ -871,10 +910,10 @@ function ensureRound6Runtime() {
     floraWind = createFloraWind({ flora, village, scatter, leisureGrove, hinterland, sky });
   }
   if (!cloudShadows && typeof sky !== 'undefined') {
-    cloudShadows = createCloudShadows({ terrain, village, scatter, flora, hinterland, leisureGrove, qianmoPaths, valleyBorderlands, sky });
+    cloudShadows = createCloudShadows({ terrain, village, scatter, flora, hinterland, leisureGrove, qianmoPaths, villageRoutes, valleyBorderlands, sky });
   }
   if (!wetSurfaces && typeof sky !== 'undefined') {
-    wetSurfaces = createWetSurfaces({ terrain, village, scatter, hinterland, qianmoPaths, leisureGrove, valleyBorderlands, qinHanCompletion, sky });
+    wetSurfaces = createWetSurfaces({ terrain, village, scatter, hinterland, qianmoPaths, villageRoutes, leisureGrove, valleyBorderlands, qinHanCompletion, sky });
   }
   if (!landscapeCraft && typeof sky !== 'undefined') {
     landscapeCraft = createLandscapeCraft({ flora, cliff, props, village, qianmoPaths, exterior, smoothHinterlandPaths, sky });
@@ -1024,6 +1063,7 @@ function ensureRound6Runtime() {
       reeds,
       scatter,
       pondLife,
+      qinHanHomestead,
       qinHanCompletion,
       valleyBorderlands,
       leisureGrove,
@@ -1035,6 +1075,9 @@ function ensureRound6Runtime() {
       villageLife,
       exterior,
       qianmoPaths,
+      villageRoutes,
+      seasonalFauna,
+      mountainVillageFauna,
       inkAtmosphere,
       floraWind,
       outerWilds,
@@ -1089,6 +1132,22 @@ function ensureRound6Runtime() {
       win: window
     });
     interaction.setDialogueDirector?.(villagerDialogue);
+    interaction.setSeasonalFauna?.(seasonalFauna);
+    interaction.setMountainVillageFauna?.(mountainVillageFauna);
+  }
+  if (!npcPresence && typeof sky !== 'undefined' && typeof people !== 'undefined') {
+    npcPresence = createNpcPresence({
+      kinMemory,
+      people,
+      communityLife,
+      houseInteriors,
+      sky,
+      getPhenology: () => phenology,
+      getWorldClock: () => worldClock,
+      sound,
+      doc: document
+    });
+    interaction?.setOnAnimalObserved?.((info) => npcPresence?.recordAnimalObserved?.(info));
   }
   if (!worldClock && typeof sky !== 'undefined' && typeof smoke !== 'undefined') {
     worldClock = createWorldClock({
@@ -1292,6 +1351,7 @@ function ensureRound6Runtime() {
       field: terrain.field,
       riverCurve,
       riverSpine,
+      onGuqinPlayed: () => npcPresence?.recordGuqinPlayed?.(),
       distanceToRiver,
       stream,
       player,
@@ -1340,7 +1400,7 @@ function ensureRound6Runtime() {
         hospitalityFeast.group, qinHanHomestead.group, qinHanCompletion.group, houseInteriors.group,
         seasonalGathering.group, communityLife.group, waterworks.group, easterEggs.group,
         neighborTheaters.group, tactileProps.group, smoothHinterlandPaths, inkAtmosphere.interiorGroup,
-        valleyBorderlands.group, qianmoPaths.group, oxPlowing.group,
+        valleyBorderlands.group, qianmoPaths.group, villageRoutes.group, seasonalFauna.interiorGroup, mountainVillageFauna.group, oxPlowing.group,
         outerWilds.interiorGroup, deepHollows.group, wildsEasterEggs.group, wulingOutskirts.interiorGroup,
         interiorCommunityActorsGroup,
         architecturalCraft?.interiorGroup, phenology?.interiorGroup, seasonalCycle?.group, poeticInteractions?.interiorGroup,
@@ -1352,7 +1412,7 @@ function ensureRound6Runtime() {
         typeof exterior !== 'undefined' ? exterior.group : null,
         typeof stream !== 'undefined' ? stream.mesh : null,
         riverSkiff.group, inkAtmosphere.exteriorGroup, outerWilds.exteriorGroup, wulingOutskirts.exteriorGroup,
-        architecturalCraft?.exteriorGroup, phenology?.exteriorGroup, forestSunbeams?.exteriorGroup
+        seasonalFauna.exteriorGroup, architecturalCraft?.exteriorGroup, phenology?.exteriorGroup, forestSunbeams?.exteriorGroup
       ],
       conditionalExterior: [
         { group: act3Finale.group, isVisible: () => act3Finale.isVisible }
@@ -1430,6 +1490,18 @@ function ensureRound6Runtime() {
   if (!qianmoPaths.group.userData._skyReg && typeof sky !== 'undefined') {
     qianmoPaths.group.userData._skyReg = true;
     sky.registerMaterials(qianmoPaths.group);
+  }
+  if (!villageRoutes.group.userData._skyReg && typeof sky !== 'undefined') {
+    villageRoutes.group.userData._skyReg = true;
+    sky.registerMaterials(villageRoutes.group);
+  }
+  if (!seasonalFauna.group.userData._skyReg && typeof sky !== 'undefined') {
+    seasonalFauna.group.userData._skyReg = true;
+    sky.registerMaterials(seasonalFauna.group);
+  }
+  if (!mountainVillageFauna.group.userData._skyReg && typeof sky !== 'undefined') {
+    mountainVillageFauna.group.userData._skyReg = true;
+    sky.registerMaterials(mountainVillageFauna.group);
   }
   if (!oxPlowing.group.userData._skyReg && typeof sky !== 'undefined') {
     oxPlowing.group.userData._skyReg = true;
@@ -1644,7 +1716,7 @@ function ensureRound6Runtime() {
         scene.matrixAutoUpdate = false;
         const staticRootsToFreeze = [
           terrain.mesh, cliff.group, flora.group, scatter.group, props.group,
-          hinterland.group, smoothHinterlandPaths, reeds.group, fallen.mesh, qianmoPaths.group
+          hinterland.group, smoothHinterlandPaths, reeds.group, fallen.mesh, qianmoPaths.group, villageRoutes.group
         ];
         for (let i = 0; i < staticRootsToFreeze.length; i++) {
           const r = staticRootsToFreeze[i];
@@ -2006,7 +2078,7 @@ sky.registerMaterials(interaction.group);
 // One visible nearby object; G opens its illustrated entry without taking E.
 const discovery = createDiscovery({ world, field: terrain.field, camera, player, interaction, canvas, journal,
   flora, hinterland, village, villageScenes, villageLife, props, boats, cliff, riverSpine, fauna,
-  pondLife, waterworks, leisureGrove,
+  pondLife, waterworks, leisureGrove, seasonalFauna, mountainVillageFauna, villageRoutes,
   habitatDetails, blockers: colliders,
   canOpen: () => !['subtitle', 'classic', 'plain', 'talk'].some(id => document.getElementById(id)?.classList.contains('show'))
 });
@@ -2034,8 +2106,11 @@ const uiToggle = document.getElementById('ui-toggle');
 function toggleUI() {
   const hidden = document.body.classList.toggle('ui-hidden');
   uiToggle.setAttribute('aria-pressed', String(hidden));
-  uiToggle.innerHTML = hidden ? '显界面 <span>H</span>' : '隐界面 <span>H</span>';
+  const action = hidden ? '显界面' : '隐界面';
+  uiToggle.setAttribute('aria-label', action);
+  uiToggle.title = action + ' (H)';
 }
+setupImmersiveHud();
 uiToggle.addEventListener('click', toggleUI);
 window.addEventListener('keydown', function (e) {
   if (e.code === 'KeyH' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey &&
@@ -2064,6 +2139,7 @@ const map = createMap(world.map, world, {
   pondLife: pondLife.layout,
   waterworks: waterworks.layout,
   leisureGrove: leisureGrove.layout,
+  villageRoutes: villageRoutes.layout,
   visited: journal.visited(),
   onVisit: journal.visit,
   onTeleport: function (target) {
@@ -2478,9 +2554,14 @@ renderer.setAnimationLoop(function () {
   livingContext.playerActive = !player.state.godFlight && !player.state.aboardSkiff;
   livingContext.playerY = player.state.y;
   fauna.update(dt, elapsed, player.state.x, player.state.z, livingContext);
+  seasonalFauna.update(dt, elapsed, player.state.x, player.state.z, sky);
+  mvFaunaEnv.rain = Math.max(sky.rainIntensity || 0, (sky.snowIntensity || 0) * 0.85);
+  mvFaunaEnv.isNight = sky.timeId === 'night';
+  mountainVillageFauna.update(dt, elapsed, player.state, mvFaunaEnv);
   people.update(dt, elapsed, player.state.x, player.state.z, livingContext);
   dialogue.update(player.state, dt);
   interaction.update(dt, elapsed, camera);
+  npcPresence?.update(dt, player.state);
   mysteries.update(dt, elapsed);
   player.setFocus(interaction.getFocus());
   if (!freeCam && !travelerGuide?.cruiseActive) interaction.applyCamera(camera, dt);
@@ -2890,6 +2971,10 @@ window.__APP__ = {
   get seasonalActivities() { return seasonalActivities; },
   get midgroundEnclosure() { return midgroundEnclosure; },
   get villagerDialogue() { return villagerDialogue; },
+  get npcPresence() { return npcPresence; },
+  seasonalFauna: seasonalFauna,
+  mountainVillageFauna: mountainVillageFauna,
+  villageRoutes: villageRoutes,
   get worldClock() { return worldClock; },
   get godFlight() { return godFlight; },
   get floraWind() { return floraWind; },

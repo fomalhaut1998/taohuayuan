@@ -1,6 +1,5 @@
 import { isModalBusy, isEditableTarget } from './modal-state.js';
 
-const SERIF_FONT = '"Songti SC", "STSong", "SimSun", "Noto Serif SC", serif';
 const STORAGE_KEY = 'taohua.scrolls.v1';
 const SHELL_STYLE_ID = 'scroll-open-shell-styles';
 
@@ -11,7 +10,7 @@ const SHELL_CSS = `
   top: 18px;
   z-index: 8;
   padding: 8px 12px;
-  font-family: ${SERIF_FONT};
+  font-family: var(--font-serif);
   font-size: 13px;
   line-height: normal;
   letter-spacing: .18em;

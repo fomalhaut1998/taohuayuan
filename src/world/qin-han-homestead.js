@@ -939,6 +939,7 @@ export function createQinHanHomestead(options = {}) {
   let nightFireGlow = 0;
   let rainCurtainGlow = 0;
   let swallowPerchCount = 0;
+  let currentPhenology = 'spring';
   let dogAlert = false;
   let disposed = false;
   const pendingEvents = [];
@@ -1778,17 +1779,24 @@ export function createQinHanHomestead(options = {}) {
       }
     }
 
-    // 5. 六只屋檐双燕（faunaBatch slots 15..32：深叉剪尾 + 掠掠尖翼，晴昼低飞，夜雨归巢）
+    // 5. 六只屋檐双燕（faunaBatch slots 15..32：深叉剪尾 + 掠掠尖翼，春夏晴昼低飞，夜雨归巢，秋冬南迁暂隐）
     const nests = anchors.swallowNests;
     const nestsAvail = nests.length > 0;
+    const swallowsMigrated = currentPhenology === 'autumn' || currentPhenology === 'winter';
     const shouldRoost = w.rain > 0.20 || w.isNight || !nestsAvail;
-    swallowPerchCount = (nestsAvail && shouldRoost) ? 6 : 0;
+    swallowPerchCount = (!swallowsMigrated && nestsAvail && shouldRoost) ? 6 : 0;
     if (nestsAvail) {
       const orbitCenterX = pond ? lerp(pond.x, nests[0].x, 0.45) : nests[0].x;
       const orbitCenterZ = pond ? lerp(pond.z, nests[0].z, 0.45) : nests[0].z;
       for (let i = 0; i < 6; i++) {
         const nest = nests[i % nests.length];
         const baseSlot = 15 + i * 3;
+        if (swallowsMigrated) {
+          faunaBatch.hidePart(baseSlot);
+          faunaBatch.hidePart(baseSlot + 1);
+          faunaBatch.hidePart(baseSlot + 2);
+          continue;
+        }
         if (shouldRoost) {
           const ox = nest.x + (i >= nests.length ? 0.05 : -0.05);
           const oy = nest.y + 0.032;
@@ -1817,11 +1825,16 @@ export function createQinHanHomestead(options = {}) {
       }
     }
 
-    // 6. 池面六只水黾（faunaBatch slots 33..38：梭形躯干 + 四支斜张点水长足）
+    // 6. 池面六只水黾（faunaBatch slots 33..38：梭形躯干 + 四支斜张点水长足，冬寂寒冰期暂隐）
     if (pond) {
       const rate = w.rain > 0.35 ? 0.35 : 0.85;
+      const striderHidden = currentPhenology === 'winter';
       for (let i = 0; i < 6; i++) {
         const slot = 33 + i;
+        if (striderHidden) {
+          faunaBatch.hidePart(slot);
+          continue;
+        }
         const cycle = (simTime * rate + i * 0.31);
         const frac = cycle % 1;
         const burst = Math.floor(cycle) + Math.pow(frac, 0.42);
@@ -2066,6 +2079,10 @@ export function createQinHanHomestead(options = {}) {
     return animalObstacles;
   }
 
+  function setPhenology(id) {
+    currentPhenology = (id === 'summer' || id === 'autumn' || id === 'winter') ? id : 'spring';
+  }
+
   function setLivingObstacles(obs) {
     livingObstacles = obs || null;
   }
@@ -2079,6 +2096,7 @@ export function createQinHanHomestead(options = {}) {
     getBuffaloState,
     getAnimalObstacles,
     setLivingObstacles,
+    setPhenology,
     greet,
     consumeEvents,
     update,

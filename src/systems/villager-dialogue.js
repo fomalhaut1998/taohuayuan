@@ -129,12 +129,27 @@ function buildPersona(target) {
     : null;
   const baseLabel = roleLabel || target?.name || '村人';
   const who = baseLabel === '村人' ? `${called} · 村邻` : `${baseLabel}（${called}）`;
+  const neighborSurnameIdx = (h + 5) % SURNAMES.length === (h % SURNAMES.length)
+    ? ((h + 6) % SURNAMES.length)
+    : ((h + 5) % SURNAMES.length);
+  const neighborSurname = SURNAMES[neighborSurnameIdx];
+  const neighborCall = pickFrom(['阿婶', '老丈', '大叔', '大嫂', '阿伯'], h >>> 9);
+  const neighborName = `${pickFrom(['东邻', '西巷', '井畔', '南头', '竹坞'], h >>> 12)}${neighborSurname}${neighborCall}`;
+  const fondness = pickFrom([
+    '最喜春深看桃溪落英与池畔鸳鸯',
+    '夏夜爱在竹荫摇蒲扇听蛙声',
+    '秋熟时总爱沿金粟田埂瞧山雉踱步',
+    '冬雪里最念火塘边温一壶陈年粟酒',
+    '闲来常顺西厢曲巷串门叙旧'
+  ], h >>> 15);
   return {
     key,
     role,
     surname,
     called,
     who,
+    neighborName,
+    fondness,
     trait: pickFrom(TRAITS, h >>> 6),
     seed: h
   };
@@ -1084,6 +1099,270 @@ function buildConversationScript(target, persona, mem, ctx, wildsEggState = null
   };
 }
 
+const SEASON_NAME_CN = {
+  spring: '春深',
+  summer: '夏初',
+  autumn: '秋熟',
+  winter: '冬寂'
+};
+
+const SEASON_FAUNA_LORE = {
+  spring: {
+    label: '聊春深桃林黄鹂与池畔鸳鸯',
+    line: '春风一暖，桃枝间便飞来成群金羽黄鹂，美池里还有一对鸳鸯并肩浮游，巷口花丛粉蝶翻飞——大伙都说这才是桃源真春色哩！',
+    replies: [
+      { label: '赞春鸟鸳鸯灵动，顺道打听村中曲巷', topic: 'springRoutes' },
+      { label: '说待会儿便去池畔桃林静观片刻', topic: 'springWatch' }
+    ],
+    closings: {
+      springRoutes: '主街西边新修通了西厢曲巷与几条穿院横径，绕进西畴果林花影更密，还能一路转到西南古社呢！',
+      springWatch: '轻轻走近莫惊着它们，尤其是那对春池鸳鸯，晴昼浮在水波上最是好看。'
+    }
+  },
+  summer: {
+    label: '聊夏初荷塘翠鸟与池畔蛙声',
+    line: '入夏荷叶铺满美池，常有石绿羽毛的翠鸟贴水疾掠悬停窥鱼，傍晚池岸青蛙呱呱此起彼伏，连水碓清渠边都飞满碧翼豆娘！',
+    replies: [
+      { label: '问避暑寻幽可有哪些新通的山径', topic: 'summerRoutes' },
+      { label: '笑称最爱听夏夜荷风与蛙鸣', topic: 'summerListen' }
+    ],
+    closings: {
+      summerRoutes: '顺着南隅竹径直通筒车水碓，再沿东涧山径过独木桥去茶坞，一路竹荫溪水最是凉快！',
+      summerListen: '可不是么，傍晚提把蒲扇在池边或竹亭坐一会儿，听蛙声蝉鸣，半点暑气也没了。'
+    }
+  },
+  autumn: {
+    label: '聊秋熟禾田山雉与栗林松鼠',
+    line: '秋粟垂金的时节，田埂草边常蹿出长尾铜羽的山雉觅穗，西畴果林里大尾巴赤松鼠抱栗乱跳，丹枫枝头还落着羽冠秋雀，屋檐燕子早南飞啰！',
+    replies: [
+      { label: '问秋日登高赏枫该走哪几条山路', topic: 'autumnRoutes' },
+      { label: '赞秋山生灵丰饶，野趣横生', topic: 'autumnPraise' }
+    ],
+    closings: {
+      autumnRoutes: '如今从飞瀑三叠可走竹涧径直通药庐，北岭冷泉幽轩还通了高道直下古窑，满山红叶尽收眼底！',
+      autumnPraise: '秋收人忙、禽兽也忙着囤粮过冬，你若走西畴梨雪斜径，保准能撞见几只机灵松鼠。'
+    }
+  },
+  winter: {
+    label: '聊冬寂踏雪白兔与雪岭赤狐',
+    line: '落了薄雪以后，蝶燕虫蛙全都藏踪南去，反倒是竹畔雪地常有墨耳白兔蹦跳，西岭松坡偶现一抹白尖长尾的赤狐，寒枝上喜鹊一早便喳喳报晴！',
+    replies: [
+      { label: '问冬日踏雪漫游有哪些清幽去处', topic: 'winterRoutes' },
+      { label: '叹冬雪赤狐白兔点缀山谷，宛若水墨', topic: 'winterPraise' }
+    ],
+    closings: {
+      winterRoutes: '西岭云松盘道连着鹿柴与云樵茅舍，雪后松枝挂素最清绝；若冷了，村里哪家火塘门都是虚掩的，随时推门暖手！',
+      winterPraise: '冬日山静，那些赤狐白兔见你脚步轻缓，竟也会驻足回头瞧你一眼，真是难得的缘分。'
+    }
+  }
+};
+
+function buildDeepPersonalBranch(persona, mem, bond, ctx, impression) {
+  const stage = mem.deepStage || 0;
+  const nbr = persona.neighborName || '东邻阿婶';
+  if (stage === 0) {
+    return {
+      label: `与${persona.called}聊聊村中近况与邻里日常`,
+      branch: {
+        line: `说起来，我平日${persona.fondness}。前两天还和${nbr}在西厢曲巷口站着闲聊，都说谷里这些年新踏出不少穿院小径和绕山便道，串门拾柴比从前更顺脚了。`,
+        replies: [
+          { label: '笑言村中巷陌弯绕，反倒更有曲径通幽之趣', topic: 'deep_nature', trait: 'wander', impression: 'loves_alleys' },
+          { label: '赞乡邻彼此照应，宛如一家人般和睦', topic: 'deep_warm', trait: 'warmth', impression: 'warm_guest' }
+        ],
+        closings: {
+          deep_nature: `哈哈，这话说到我心坎里了！${nbr}也常说，外头人赶路嫌绕远，咱们谷里走路倒图个步步有景。`,
+          deep_warm: `可不是么！谁家晒谷遇雨、屋瓦松了，喊一声四邻都来搭手——你多住些日子，也早算半个邻人啦。`
+        }
+      }
+    };
+  }
+  if (stage === 1) {
+    return {
+      label: `听${persona.called}忆起幼时在桃源长大的旧事`,
+      branch: {
+        line: `难得与${bond.honorific}投缘，便说段自家旧事罢。我总角时最爱趁${ctx.solarTerm}前后，跟${nbr}家娃儿顺着后山石阶偷偷摸去东涧听水、去西畴摘野梨；祖父那辈常嘱咐，莫贪外间浮名，守住这四时耕读便是一世安稳。`,
+        replies: [
+          { label: '感叹外间世事纷扰，最慕此间从容岁月', topic: 'deep_peace', trait: 'history', impression: 'world_weary' },
+          { label: '细问村中四时风物里他最舍不得哪一季', topic: 'deep_season', trait: 'nature', impression: 'loves_nature' }
+        ],
+        closings: {
+          deep_peace: '听你叹这一声，便知外头风波未平。既进了山，就且把尘虑搁在洞口溪石上，安心听几日鸡鸣犬吠罢。',
+          deep_season: `春看黄鹂鸳鸯、夏听池蛙翠鸟、秋瞧山雉松鼠、冬寻白兔赤狐——四时各换一茬生灵，哪一季我都舍不得哩！`
+        }
+      }
+    };
+  }
+  const impLine = impression ? `相处这许久，村里人都觉着你是位${impression.label}。` : '';
+  return {
+    label: `与${persona.called}把臂深谈，互道心中所感`,
+    branch: {
+      line: `${impLine}说句掏心窝子的话，起初听闻山口来了武陵客，大伙心里多少还惦记着怕惊动外间官府。可看你这些日子推门避雨、听琴观物、与${nbr}大伙儿处处以礼相待，如今只把你当远游归来的自家故人看待哩。`,
+      replies: [
+        { label: '郑重许诺：纵有一日暂别，亦绝不惊扰谷中清净', topic: 'deep_promise', trait: 'warmth', impression: 'trusted_friend' },
+        { label: '笑言愿常留桃源，共看四时流转', topic: 'deep_stay', trait: 'nature', impression: 'stay_longer' }
+      ],
+      closings: {
+        deep_promise: '有你这句话，我心里比喝了陈酿还踏实！往后不论春夏秋冬，炉上热茶、廊下清风，随时为你留着一席。',
+        deep_stay: '哈哈，太好啰！那咱们可说定了，等下回换了节气，再一道去山坡上看新换的一茬飞鸟走兽！'
+      }
+    }
+  };
+}
+
+function buildPlayerShareBranch(persona, profile, ctx) {
+  const animal = profile?.lastAnimal || '';
+  const region = profile?.lastRegion || '';
+  if (animal) {
+    return {
+      label: `同${persona.called}分享方才近观「${animal}」的见闻`,
+      shareDetail: `在谷中近观了${animal}`,
+      shareKind: 'animal_share',
+      branch: {
+        line: `哦？你竟在近处瞧见了${animal}！那些小生灵平日极警醒，若非来人心静步轻，轻易可不肯让人细看——${SEASON_NAME_CN[ctx.phenologyId] || '这季'}里能遇着它，正是好兆头哩！`,
+        replies: [
+          { label: '细述它方才的灵动神态，笑问还有何处可寻时令生灵', topic: 'share_more', trait: 'nature' },
+          { label: '说桃源四季生灵轮换，比山外灵秀百倍', topic: 'share_praise', trait: 'nature' }
+        ],
+        closings: {
+          share_more: `回头我也告诉${persona.neighborName}去！你往美池岸边、西畴果林或东涧山径多转转，换个节气再看又是一番新气象。`,
+          share_praise: '山里人不猎不扰，鸟兽虫鱼才肯按着四时节令年年赴约呀。'
+        }
+      }
+    };
+  }
+  if (region) {
+    return {
+      label: `向${persona.called}讲起刚游历「${region}」的见闻`,
+      shareDetail: `游历了${region}`,
+      shareKind: 'region_share',
+      branch: {
+        line: `原来你刚从${region}那边逛回来！那儿路虽蜿蜒了些，可转过山坳与竹径后豁然见景，连${persona.neighborName}年轻时也常爱往那儿走呢。`,
+        replies: [
+          { label: '赞山间新通的曲巷与环道步移景异', topic: 'share_path', trait: 'wander' },
+          { label: '打听附近还有哪些少人知的幽僻小径', topic: 'share_secret', trait: 'wander' }
+        ],
+        closings: {
+          share_path: `哈哈，你倒真是个脚勤识路的游人！回头邻里聚谈，我准要夸你比村里小伙还熟路哩。`,
+          share_secret: '西厢曲巷能穿去西畴果林和古社，东边水碓也有山径直通东涧独木桥与茶坞，展卷看舆图 [M] 便一目了然！'
+        }
+      }
+    };
+  }
+  return {
+    label: `同${persona.called}聊聊山外风土与一路所见`,
+    shareDetail: '聊起山外风土与行游感怀',
+    shareKind: 'story_share',
+    branch: {
+      line: `山外如今光景竟这般纷繁？咱们避居此谷数代，听你一席话倒像隔岸观云。你在外头行船走马，进到这小村落里，可觉着清简冷清？`,
+      replies: [
+        { label: '坦言虽无繁华市井，却胜在人心真淳、四时如画', topic: 'share_true', trait: 'warmth' },
+        { label: '笑说单是曲巷深处与四季生灵，便看之不尽', topic: 'share_curious', trait: 'nature' }
+      ],
+      closings: {
+        share_true: `这话真暖人心！回头我同${persona.neighborName}说起，大伙保准都乐意多留你吃几顿家常鸡黍。`,
+        share_curious: '既合你心意，便放慢脚步慢慢逛，村里春夏秋冬每一候都有不同的鸟兽风物等着你哩。'
+      }
+    }
+  };
+}
+
+function synthesizeMemoryOpening(target, persona, mem, ctx, kinMemory, baseOpening, callbackLine) {
+  const ref = target?.ref || {};
+  const isRepeat = mem.visits > 0;
+  const bond = kinMemory.getBondTier?.(persona.key) || { id: 'stranger', label: '初逢', honorific: '远客' };
+  const now = Date.now();
+  const isRaining = ctx.rain > 0.28 || ctx.weatherId === 'rain';
+  const isSnowing = (ctx.snow || 0) > 0.25 || ctx.weatherId === 'snow';
+  const prevSeason = mem.lastSeason;
+  const curSeason = ctx.phenologyId;
+
+  // Record shared shelter episode when meeting inside/veranda during rain or snow
+  if ((ref.indoorHouseId || ref.verandaHouseId) && (isRaining || isSnowing)) {
+    const room = ref.indoorHouseName || ref.verandaHouseName || '屋檐下';
+    kinMemory.recordEpisode?.(persona.key, {
+      kind: isSnowing ? 'snow_shelter' : 'rain_shelter',
+      term: ctx.solarTerm,
+      season: curSeason,
+      timeId: ctx.timeId,
+      weatherId: ctx.weatherId,
+      detail: room
+    });
+    if (isRepeat) {
+      return `外头${isSnowing ? '雪势正紧' : '细雨绵绵'}，${bond.honorific}又来${room}一道避${isSnowing ? '雪' : '雨'}啦！快坐近些烘烘手，上次同你聊得可真投机。`;
+    }
+    return baseOpening;
+  }
+
+  if (!isRepeat) return baseOpening;
+  // Preserve explicit quest/activity callbacks when present
+  if (callbackLine) return callbackLine;
+
+  // 1. Cross-season reunion: villager genuinely notices the season changed since last meeting!
+  if (prevSeason && curSeason && prevSeason !== curSeason) {
+    const prevCn = SEASON_NAME_CN[prevSeason] || prevSeason;
+    const curCn = SEASON_NAME_CN[curSeason] || curSeason;
+    const sFauna = curSeason === 'winter'
+      ? '如今雪地里都换作白兔赤狐与寒枝喜鹊出没啦'
+      : curSeason === 'autumn'
+        ? '如今田边换作了长尾山雉与栗林松鼠热闹起来'
+        : curSeason === 'summer'
+          ? '如今池畔换作了荷塘翠鸟与青蛙声最是热闹'
+          : '如今桃林又迎回黄鹂、鸳鸯与粉蝶了';
+    return `咦，${bond.honorific}！上回与你叙话还是${prevCn}时节，一转眼谷里已是${curCn}——${sFauna}，快再同我讲讲近来见闻罢！`;
+  }
+
+  // 2. Fresh unshared village gossip heard from a named neighbor
+  const gossip = kinMemory.getUnsharedGossipFor?.(persona.key, { season: curSeason }) || null;
+  if (gossip) {
+    kinMemory.markGossipShared?.(persona.key, gossip.id);
+    if (gossip.kind === 'animal' && gossip.detail) {
+      return `哈哈，刚听${persona.neighborName}在巷口说起，你前头在谷里近观了「${gossip.detail}」？那些小生灵极少肯让人靠近，足见${bond.honorific}心性清和哩！`;
+    }
+    if (gossip.kind === 'visit' && gossip.region) {
+      return `又逢着你啦！方才${persona.neighborName}还念叨，说瞧见你往「${gossip.region}」走了一遭——那一带山径曲折，风景可合心意？`;
+    }
+    if (gossip.kind === 'guqin') {
+      return `${bond.honorific}来得正好！方才风里飘来一阵七弦清韵，${persona.neighborName}一听便猜定是你在林间抚琴哩！`;
+    }
+    if (gossip.kind === 'boating') {
+      return `方才听人说见你在溪上撑篙泛舟，水波映着山影，倒真有几分闲云野鹤之致呢！`;
+    }
+    if (gossip.kind === 'shelter' && gossip.region) {
+      return `听邻家说前阵子风雨起时你在${gossip.region}炉畔同大伙一块儿烤火避寒——多走动走动，咱们谷里早把你当自家人啦！`;
+    }
+    if (gossip.kind === 'talk_bond' && gossip.actorName && gossip.actorName !== persona.called) {
+      return `听${gossip.actorName}夸你好几回了，说与你聊天比喝新醅还痛快！今日${ctx.shichen}正好清闲，也同我多叙几句？`;
+    }
+  }
+
+  // 3. Very quick revisit (< 45s) feels natural instead of resetting like a robot
+  if (mem.lastTalkMs > 0 && now - mem.lastTalkMs < 45000 && now - mem.lastTalkMs > 1200) {
+    return `咦，才走开没几步又折回来了？可是方才还有什么村里的趣事忘了细问，或是想再同我聊聊别的？`;
+  }
+
+  // 4. Cross-time-of-day continuity (day -> night)
+  if (mem.lastTimeId && mem.lastTimeId !== 'night' && ctx.timeId === 'night') {
+    return `白日里才见过${bond.honorific}，这会儿都${ctx.shichen}了还在村巷里漫步？夜露重，若冷了只管进屋烘火。`;
+  }
+
+  // 5. Personal gift recall
+  if (mem.gifted?.length) {
+    const gWord = mem.gifted[mem.gifted.length - 1] === 'bamboo' ? '鲜春笋' : '仲夏流萤';
+    return `${bond.honorific}又来啦！上回你赠的${gWord}我一直记在心上，连${persona.neighborName}都羡慕我得了贵客厚意呢。`;
+  }
+
+  // 6. Bond-tier + organic player impression recall
+  const imp = kinMemory.getPlayerImpression?.();
+  if ((bond.id === 'old_friend' || bond.id === 'confidant') && imp) {
+    return `老朋友来啦！相处这许久，大伙都说你是位${imp.label}，${imp.phrase}——今日${ctx.solarTerm}${ctx.weatherWord}，且慢坐叙话罢！`;
+  }
+  if (bond.id === 'familiar' || bond.id === 'old_friend' || bond.id === 'confidant') {
+    return `又逢着你这熟面孔啦！上回咱们在${mem.lastTerm || ctx.solarTerm}聊得甚是投契，今日可又发现了什么山野新趣？`;
+  }
+
+  return baseOpening;
+}
+
 export function createVillagerDialogue(deps = {}) {
   const {
     sky,
@@ -1114,19 +1393,29 @@ export function createVillagerDialogue(deps = {}) {
 
   function ensureMemory(target) {
     const key = String(target?.key || 'villager');
+    const persisted = kinMemory.getKin(key);
     if (!memories.has(key)) {
-      const persisted = kinMemory.getKin(key);
       memories.set(key, {
         identity: buildPersona(target),
         visits: persisted?.visits || 0,
         firstTerm: persisted?.firstTerm || '',
         lastTerm: persisted?.lastTerm || '',
         lastSeason: persisted?.lastSeason || '',
+        lastTimeId: persisted?.lastTimeId || '',
+        lastWeatherId: persisted?.lastWeatherId || '',
         lastTopic: persisted?.lastTopic || null,
         topics: Array.isArray(persisted?.topics) ? persisted.topics.slice() : [],
         gifted: Array.isArray(persisted?.gifted) ? persisted.gifted.slice() : [],
+        affinity: persisted?.affinity || 0,
+        deepStage: persisted?.deepStage || 0,
+        episodes: Array.isArray(persisted?.episodes) ? persisted.episodes.slice() : [],
         lastTalkMs: persisted?.lastTalkMs || 0
       });
+    } else if (persisted) {
+      const m = memories.get(key);
+      m.affinity = persisted.affinity || m.affinity;
+      m.deepStage = persisted.deepStage || m.deepStage;
+      if (Array.isArray(persisted.episodes)) m.episodes = persisted.episodes.slice();
     }
     return memories.get(key);
   }
@@ -1134,8 +1423,13 @@ export function createVillagerDialogue(deps = {}) {
   function formatMeta(persona, mem, action, ctx) {
     let visitTag = ` · ${persona.trait}`;
     if (mem.visits > 0) {
-      const first = mem.firstTerm || ctx.solarTerm;
-      visitTag = first ? ` · 曾于${first}相见` : ' · 曾叙旧谊';
+      const summary = kinMemory.getRememberedSummary?.(persona.key);
+      if (summary) {
+        visitTag = ` · ${summary}`;
+      } else {
+        const first = mem.firstTerm || ctx.solarTerm;
+        visitTag = first ? ` · 曾于${first}相见` : ' · 曾叙旧谊';
+      }
     }
     const festTag = ctx.festival ? ` · 【${ctx.festival.term}节令】` : '';
     return `${ctx.seasonWord} · ${ctx.solarTerm}${festTag} · ${ctx.shichen} · ${ctx.weatherWord} · ${action}${visitTag}`;
@@ -1176,13 +1470,32 @@ export function createVillagerDialogue(deps = {}) {
 
     const metaText = formatMeta(mem.identity, mem, action, ctx);
     const script = buildConversationScript(target, mem.identity, mem, ctx, wildsEggState, worldMemo);
+    const callbackLine = mem.visits > 0 ? findCallbackOpening(mem.identity.role, worldMemo) : '';
+    const livingOpenLine = synthesizeMemoryOpening(target, mem.identity, mem, ctx, kinMemory, script.turn0.line, callbackLine);
+
+    const prevVisits = mem.visits;
+    const prevTopics = mem.topics.slice();
+    const locationTag = target?.ref?.indoorHouseName || target?.ref?.verandaHouseName || '村中';
 
     mem.visits += 1;
     if (!mem.firstTerm) mem.firstTerm = ctx.solarTerm;
     mem.lastTerm = ctx.solarTerm;
     mem.lastSeason = ctx.phenologyId;
+    mem.lastTimeId = ctx.timeId;
+    mem.lastWeatherId = ctx.weatherId;
     mem.lastTalkMs = Date.now();
-    kinMemory.recordTalk(target.key, { solarTerm: ctx.solarTerm, season: ctx.phenologyId });
+    const savedRec = kinMemory.recordTalk(target.key, {
+      solarTerm: ctx.solarTerm,
+      season: ctx.phenologyId,
+      timeId: ctx.timeId,
+      weatherId: ctx.weatherId,
+      location: locationTag,
+      called: mem.identity.called
+    });
+    if (savedRec) {
+      mem.affinity = savedRec.affinity || mem.affinity;
+      mem.deepStage = savedRec.deepStage || mem.deepStage;
+    }
     totalTurns += 1;
 
     questBridge?.onTalk?.(target, mem.identity, ctx);
@@ -1191,6 +1504,54 @@ export function createVillagerDialogue(deps = {}) {
 
     const baseReplies = Array.isArray(script.turn0.replies) ? script.turn0.replies.slice() : [];
     const branches = script.branches ? { ...script.branches } : {};
+    const bond = kinMemory.getBondTier?.(target.key) || { id: 'stranger', label: '初逢', honorific: '远客' };
+    const profile = kinMemory.getPlayerProfile?.() || null;
+    const impression = kinMemory.getPlayerImpression?.() || null;
+
+    // On revisit, rotate exhausted non-special slots in-place so Turn 0 preserves crisp 2-choice layout while evolving naturally
+    let shareSpec = null;
+    if (prevVisits > 0 && baseReplies.length === 2) {
+      const replaceable = [];
+      for (let i = 0; i < baseReplies.length; i++) {
+        const r = baseReplies[i];
+        if (r && r.topic !== '__festival__' && r.topic !== '__wilds_egg__' && prevTopics.includes(r.topic)) {
+          replaceable.push(i);
+        }
+      }
+      if (!replaceable.length && prevVisits >= 2 && baseReplies[1]?.topic !== '__festival__' && baseReplies[1]?.topic !== '__wilds_egg__') {
+        replaceable.push(1);
+      }
+      const candidates = [];
+      if (profile?.lastAnimal || profile?.lastRegion) {
+        shareSpec = buildPlayerShareBranch(mem.identity, profile, ctx);
+        candidates.push({ topic: '__share__', label: shareSpec.label, branch: shareSpec.branch });
+      }
+      if ((mem.deepStage || 0) < 3) {
+        const deepSpec = buildDeepPersonalBranch(mem.identity, mem, bond, ctx, impression);
+        candidates.push({ topic: '__deep__', label: deepSpec.label, branch: deepSpec.branch });
+      }
+      const sfLore = SEASON_FAUNA_LORE[ctx.phenologyId] || SEASON_FAUNA_LORE.spring;
+      candidates.push({
+        topic: '__season_world__',
+        label: sfLore.label,
+        branch: {
+          line: sfLore.line,
+          replies: sfLore.replies.map((r) => ({ ...r })),
+          closings: { ...sfLore.closings }
+        }
+      });
+      if (!shareSpec) {
+        shareSpec = buildPlayerShareBranch(mem.identity, profile, ctx);
+        candidates.push({ topic: '__share__', label: shareSpec.label, branch: shareSpec.branch });
+      }
+      for (let k = 0; k < replaceable.length && k < candidates.length; k++) {
+        const slotIdx = replaceable[k];
+        const cand = candidates[k];
+        baseReplies[slotIdx] = { label: cand.label, topic: cand.topic };
+        branches[cand.topic] = cand.branch;
+      }
+    }
+
     if (questOffer && questOffer.replyLabel && questOffer.npcReply) {
       baseReplies.push({
         label: questOffer.replyLabel,
@@ -1219,7 +1580,7 @@ export function createVillagerDialogue(deps = {}) {
 
     const activeScript = {
       ...script,
-      turn0: { ...script.turn0, replies: baseReplies },
+      turn0: { ...script.turn0, line: livingOpenLine, replies: baseReplies },
       branches
     };
 
@@ -1247,7 +1608,8 @@ export function createVillagerDialogue(deps = {}) {
       ctx,
       visits: mem.visits,
       questOffer,
-      giftOffer
+      giftOffer,
+      shareSpec
     };
 
     return {
@@ -1285,24 +1647,90 @@ export function createVillagerDialogue(deps = {}) {
           session.mem.gifted.push(session.giftOffer.kind);
         }
         kinMemory.recordGift(session.key, session.giftOffer.kind);
+        kinMemory.recordWorldEvent?.({
+          id: `gift:${session.giftOffer.kind}:${session.key}`,
+          kind: 'talk_bond',
+          actorKey: session.key,
+          actorName: session.mem.identity.called,
+          detail: `赠与${session.mem.identity.called}山中时物`,
+          season: freshCtx.phenologyId,
+          term: freshCtx.solarTerm,
+          timeId: freshCtx.timeId
+        });
         try { sound?.guqinPluck?.(session.target?.x ?? 0, session.target?.z ?? 0, 2); } catch (_) {}
+      } else if (chosen.topic === '__deep__') {
+        session.mem.deepStage = kinMemory.advanceDeepStage?.(session.key) ?? ((session.mem.deepStage || 0) + 1);
+        kinMemory.recordEpisode?.(session.key, {
+          kind: 'deep_talk',
+          term: freshCtx.solarTerm,
+          season: freshCtx.phenologyId,
+          timeId: freshCtx.timeId,
+          detail: `深谈第${session.mem.deepStage}回`
+        });
+        kinMemory.recordWorldEvent?.({
+          id: `bond:${session.key}`,
+          kind: 'talk_bond',
+          actorKey: session.key,
+          actorName: session.mem.identity.called,
+          detail: `与${session.mem.identity.called}叙旧投契`,
+          season: freshCtx.phenologyId,
+          term: freshCtx.solarTerm,
+          timeId: freshCtx.timeId
+        });
+      } else if (chosen.topic === '__share__') {
+        kinMemory.bumpAffinity?.(session.key, 6);
+        const detail = session.shareSpec?.shareDetail || '叙说山野见闻';
+        kinMemory.recordEpisode?.(session.key, {
+          kind: 'shared_story',
+          term: freshCtx.solarTerm,
+          season: freshCtx.phenologyId,
+          timeId: freshCtx.timeId,
+          detail
+        });
+        kinMemory.recordWorldEvent?.({
+          id: `share:${session.key}:${detail.slice(0, 14)}`,
+          kind: 'talk_bond',
+          actorKey: session.key,
+          actorName: session.mem.identity.called,
+          detail,
+          season: freshCtx.phenologyId,
+          term: freshCtx.solarTerm,
+          timeId: freshCtx.timeId
+        });
+      } else if (chosen.topic === 'ancestors' || chosen.topic === 'world' || chosen.topic === 'elderLore') {
+        kinMemory.recordPlayerTrait?.('history', 1);
+      } else if (chosen.topic === 'craftDetail' || chosen.topic === 'plowCraft' || chosen.topic === 'waterwork') {
+        kinMemory.recordPlayerTrait?.('craft', 1);
+      } else if (chosen.topic === '__season_world__') {
+        kinMemory.recordPlayerTrait?.('nature', 1);
       }
       const br = session.script.branches[chosen.topic];
       session.turn = 1;
       session.branchTopic = chosen.topic;
       session.line = br?.line || '原来如此，山里人听着也稀罕得很呢。';
-      session.replies = (br?.replies || []).map((r, i) => ({ index: i, key: String(i + 1), label: r.label, topic: r.topic }));
+      session.replies = (br?.replies || []).map((r, i) => ({
+        index: i,
+        key: String(i + 1),
+        label: r.label,
+        topic: r.topic,
+        trait: r.trait || null,
+        impression: r.impression || null
+      }));
       session.hasMore = session.replies.length > 0;
       session.meta = `${freshCtx.solarTerm} · ${freshCtx.shichen} · 你答「${chosen.label.slice(0, 12)}…」`;
     } else {
       const br = session.script.branches[session.branchTopic];
+      if (chosen.trait) kinMemory.recordPlayerTrait?.(chosen.trait, 2);
+      if (chosen.impression) kinMemory.recordImpression?.(session.key, chosen.impression);
       const closing = br?.closings?.[chosen.topic] || '客人且慢慢逛着，村里处处的篱笆都是半掩着的。';
       session.turn = 2;
       session.line = closing;
       session.replies = [];
       session.hasMore = false;
       const freshCtx = safeClockText(getWorldClock, sky, getPhenology);
-      session.meta = `${freshCtx.solarTerm} · ${freshCtx.shichen} · 话尽辞别`;
+      const bondNow = kinMemory.getBondTier?.(session.key);
+      const bondSuffix = bondNow && bondNow.id !== 'stranger' ? ` · ${bondNow.label}辞别` : ' · 话尽辞别';
+      session.meta = `${freshCtx.solarTerm} · ${freshCtx.shichen}${bondSuffix}`;
     }
 
     const res = {

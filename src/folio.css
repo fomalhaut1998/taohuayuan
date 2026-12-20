@@ -1,0 +1,268 @@
+/* 入画 · 册页。仅作用于正文弹窗和展开的舆图；简册、小笺、丹青的样式在运行时注入。 */
+dialog:is(#journal, #quest-dialog, #settings-dialog, #traveler-guide, #scroll-dialog, #field-guide) {
+  --stock: #f5efde;
+  --sumi: #193d36;
+  --faint: #52635a;
+  --cinnabar: #9b392c;
+  --jade: #285e52;
+  --rule: #476d5d40;
+  --wash: #46785f10;
+  --silk: #ab88536b;
+  --edge: clamp(18px, 4vw, 36px);
+  --copy: max(13px, calc(14px * var(--ui-font-scale)));
+  --note: max(12px, calc(12.5px * var(--ui-font-scale)));
+  --touch: 36px;
+  color: var(--sumi);
+  background:
+    repeating-linear-gradient(0deg, #97703e04 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(90deg, #fefada09 0 1px, transparent 1px 3px),
+    var(--stock);
+  border: 1px solid var(--silk);
+  border-radius: 2px;
+  box-shadow: 0 16px 60px #081e1c55, inset 0 0 32px #936d3714;
+  outline: 1px solid var(--silk);
+  outline-offset: -7px;
+  font: var(--copy)/1.65 var(--font-serif);
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--silk) transparent;
+  scroll-padding: 16px;
+}
+body.is-night dialog:is(#journal, #quest-dialog, #settings-dialog, #traveler-guide, #scroll-dialog) {
+  --stock: #182e2d;
+  --sumi: #f1ead9;
+  --faint: #b6c9bf;
+  --cinnabar: #f3a48d;
+  --jade: #a6d8c1;
+  --rule: #bddcd03d;
+  --wash: #afd8c110;
+  --silk: #d8b17678;
+  color-scheme: dark;
+}
+/* 工笔图保持浅底，夜里改用月白纸。 */
+body.is-night dialog#field-guide { --stock: #dae4e0; --faint: #465b54; }
+#field-guide .field-guide__sheet { background: none; padding-inline: var(--edge); }
+dialog:is(#journal, #settings-dialog) { width: min(672px, 94vw); }
+dialog:is(#journal, #quest-dialog, #settings-dialog, #traveler-guide, #scroll-dialog) {
+  padding: clamp(16px, 3vh, 28px) var(--edge);
+  max-height: min(90dvh, 840px);
+}
+dialog:is(#journal, #quest-dialog, #settings-dialog, #traveler-guide, #scroll-dialog, #field-guide)::backdrop,
+#map.map { background: rgba(9, 30, 28, .57); backdrop-filter: none; }
+dialog:is(#journal, #quest-dialog, #settings-dialog, #traveler-guide, #scroll-dialog, #field-guide) ::selection {
+  color: var(--stock); background: var(--jade);
+}
+
+/* 题签、落款与合卷印。短题同排，极窄屏落款可换行。 */
+:is(#journal, #quest-dialog, #settings-dialog, #traveler-guide, #scroll-dialog, #field-guide) header {
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 3px double var(--silk);
+}
+:is(#journal, #quest-dialog, #settings-dialog, #traveler-guide, #scroll-dialog) header > div {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 18px;
+}
+:is(#journal, #quest-dialog, #settings-dialog, #traveler-guide, #scroll-dialog) header h2,
+#field-guide h2, #map .map__title {
+  order: -1;
+  margin-block: 0;
+  font: 400 clamp(26px, 4vw, 34px)/1.25 var(--font-inscription, var(--font-kai));
+  letter-spacing: .14em;
+}
+:is(#journal, #quest-dialog, #settings-dialog, #traveler-guide, #scroll-dialog, #field-guide) header p {
+  font-size: var(--note); color: var(--faint); letter-spacing: .16em;
+}
+:is(#journal, #quest-dialog, #settings-dialog, #traveler-guide, #scroll-dialog) footer {
+  border-color: var(--silk); color: var(--faint); font-size: var(--note);
+}
+dialog:is(#journal, #quest-dialog, #settings-dialog, #traveler-guide, #scroll-dialog, #field-guide) :is(button, a),
+dialog#scroll-dialog button:focus-visible,
+dialog#quest-dialog button.quest__btn {
+  font: var(--copy)/1.45 var(--font-serif);
+  letter-spacing: .06em;
+  min-height: var(--touch);
+  padding: 6px 12px;
+  color: var(--sumi);
+  border: 1px solid var(--silk);
+  border-radius: 2px;
+  background: transparent;
+}
+dialog:is(#journal, #quest-dialog, #settings-dialog, #traveler-guide, #scroll-dialog, #field-guide) :is(button, a):hover:not(:disabled) {
+  background: var(--wash); border-color: var(--jade); outline: none;
+}
+dialog:is(#journal, #quest-dialog, #settings-dialog, #traveler-guide, #scroll-dialog, #field-guide) button:disabled {
+  cursor: default; opacity: .55;
+}
+dialog:is(#journal, #quest-dialog, #settings-dialog, #traveler-guide, #scroll-dialog, #field-guide) header :is(button[id], .field-guide__close),
+#map .map__head .map__close {
+  flex: none;
+  width: var(--touch, 34px); height: var(--touch, 34px);
+  padding: 0 0 0 .08em;
+  color: var(--cinnabar, var(--map-seal));
+  border: 3px double currentColor;
+  border-radius: 2px;
+  font: 400 18px/1 var(--font-inscription, var(--font-kai));
+}
+dialog:is(#journal, #quest-dialog, #settings-dialog, #traveler-guide, #scroll-dialog, #field-guide) header button:hover:not(:disabled),
+dialog:is(#quest-dialog, #traveler-guide, #scroll-dialog) button:is(.quest__btn.is-primary, .tguide__primary, .scroll-btn--seal, .scroll-quest-seal.is-active) {
+  color: var(--stock); background: var(--cinnabar); border-color: var(--cinnabar);
+}
+dialog:is(#quest-dialog, #traveler-guide, #scroll-dialog) button:is(.is-primary, .tguide__primary, .scroll-btn--seal):hover:not(:disabled) {
+  box-shadow: inset 0 0 0 2px var(--stock);
+}
+dialog#quest-dialog button.quest__btn.is-way,
+dialog#journal button.scroll-box__filter[aria-pressed="true"],
+dialog#settings-dialog button.settings__seg-btn.is-active {
+  color: var(--stock); background: var(--jade); border-color: var(--jade);
+}
+dialog:is(#journal, #quest-dialog, #settings-dialog, #traveler-guide, #scroll-dialog, #field-guide) :is(button, input, a):not(:disabled):focus-visible,
+#settings-dialog .settings__switch input:focus-visible + span, #map button:focus-visible {
+  outline: 2px solid var(--cinnabar, var(--map-seal)); outline-offset: 2px;
+}
+
+/* 游记与简册共用书签。 */
+:is(#journal, #quest-dialog) nav { gap: 4px; margin-top: 12px; border-bottom: 1px solid var(--rule); }
+dialog:is(#journal, #quest-dialog) nav button {
+  min-height: 42px; padding-inline: clamp(4px, 2vw, 20px);
+  border: 0; color: var(--faint); text-align: center;
+}
+dialog:is(#journal, #quest-dialog) nav button[aria-pressed="true"] {
+  color: var(--cinnabar); box-shadow: inset 0 -2px currentColor;
+}
+#journal .journal__sections { gap: 16px; }
+#journal section + section { border-top: 1px solid var(--rule); padding-top: 16px; }
+#journal section > ul { font-size: var(--copy); }
+#journal :is(.journal__intro, .journal__status, .journal__empty, .journal__wonders-note, .journal__wonders-progress, .journal__time, footer span) {
+  color: var(--faint); font-size: var(--note);
+}
+#journal #subtitle-replay { justify-self: start; font-size: var(--note); }
+@media (min-width: 481px) {
+  #journal section { grid-template-columns: 7.5em minmax(0, 1fr); gap: 10px 16px; }
+  #journal-classics { grid-column: 2; }
+}
+:is(#journal, #settings-dialog, #traveler-guide) h3, #quest-dialog .quest__group-title {
+  color: var(--jade); border-color: var(--rule); border-bottom-style: solid;
+  font: 400 19px/1.45 var(--font-kai); letter-spacing: .1em;
+}
+#journal h3 { border: none; }
+#journal :is(.journal__term, .journal__egg-badge, .journal__wonders-seal, .journal__confirm, .scroll-card__seal),
+#quest-dialog :is(.quest__badge.is-cur, .quest__reset-confirm), #traveler-guide .tguide__about-tag,
+#scroll-dialog :is(.scroll-dialog__seal-tag, .scroll-quest-seal, .scroll-comm-pill.is-done) {
+  color: var(--cinnabar); background: transparent; border-color: currentColor;
+}
+
+/* 本传以一根线串起所历、正行与待寻，余页按墨线分栏。 */
+#quest-dialog .quest__banner { background: var(--wash); border-color: var(--rule); }
+#quest-dialog .quest__banner > div:first-child { flex: 1 1 26em; }
+#quest-dialog .quest__timeline { margin-left: 6px; gap: 0; }
+#quest-dialog .quest__step-item {
+  position: relative; padding: 12px 12px 12px 22px;
+  background: transparent; border: 0; border-left: 1px solid var(--silk);
+}
+#quest-dialog .quest__step-item::before {
+  content: ""; position: absolute; left: -5px; top: 18px;
+  width: 7px; height: 7px; border: 1px solid var(--silk); background: var(--stock); transform: rotate(45deg);
+}
+#quest-dialog .quest__step-item.is-done::before { background: var(--jade); }
+#quest-dialog .quest__step-item.is-cur::before { background: var(--cinnabar); outline: 1px solid var(--cinnabar); outline-offset: 2px; }
+#quest-dialog .quest__step-item.is-cur { background: var(--wash); }
+#quest-dialog :is(.quest__banner h3, .quest__step-title, .quest__card-title, .quest__seal-title) {
+  color: var(--sumi); font: 400 19px/1.4 var(--font-kai); letter-spacing: .1em;
+}
+#quest-dialog :is(.quest__classic, .quest__card-desc, .quest__seal-text) { color: var(--sumi); font-size: var(--copy); }
+#quest-dialog :is(.quest__banner p, .quest__card-giver, .quest__step-act, .quest__clue, .quest__substeps, .quest__empty, .quest__badge) {
+  color: var(--faint); font-size: var(--note);
+}
+#quest-dialog :is(.quest__substeps li.is-done, .quest__badge.is-done) { color: var(--jade); }
+#quest-dialog :is(.quest__card, .quest__festival-card, .quest__seal-card, .quest__empty),
+#journal .scroll-card { border: 0; border-bottom: 1px solid var(--rule); padding: 12px 4px; background: none; }
+#quest-dialog .quest__festival-card.is-active { background: var(--wash); border-color: var(--cinnabar); }
+#quest-dialog :is(.quest__seal-stamp, .quest__seal-inline) { color: var(--stock); background: var(--cinnabar); }
+#quest-dialog .quest__seal-stamp { border: 3px double var(--stock); font-family: var(--font-kai); }
+
+/* 行装与小笺。 */
+#settings-dialog .settings__body { gap: 28px; }
+#settings-dialog .settings__label, #field-guide .field-guide__description { color: var(--sumi); font-size: calc(15px * var(--ui-font-scale)); }
+#settings-dialog :is(.settings__desc, .settings__val, .settings__status), #field-guide :is(.field-guide__status, .field-guide__footnote) {
+  color: var(--faint); font-size: var(--note);
+}
+#settings-dialog :is(.settings__seg, .settings__range-wrap) { width: min(220px, 100%); border-color: var(--rule); }
+dialog#settings-dialog button.settings__seg-btn { flex: 1; padding-inline: 4px; border: none; border-radius: 0; }
+dialog#settings-dialog button.settings__seg-btn:focus-visible { outline-offset: -4px; outline-color: currentColor; }
+#settings-dialog .settings__range { flex: 1; min-width: 0; height: var(--touch); accent-color: var(--jade); }
+#settings-dialog .settings__switch { min-height: var(--touch); }
+#settings-dialog .settings__switch input:checked + span { background: #306958; border-color: var(--jade); }
+#traveler-guide .tguide__grid { gap: 24px; margin-block: 24px; }
+#traveler-guide .tguide__col { padding: 0; border: none; background: none; }
+#traveler-guide .tguide__col ul { color: var(--sumi); font-size: var(--copy); line-height: 1.7; }
+#traveler-guide li + li { margin-top: 7px; }
+#traveler-guide b { color: var(--jade); }
+#traveler-guide .tguide__about { background: var(--wash); border: none; }
+#traveler-guide .tguide__about-desc { color: var(--faint); font-size: var(--note); }
+#traveler-guide .tguide__foot { background: var(--stock); }
+
+/* 丹青、画匣：只换装裱与控件，不给画心调色。 */
+#scroll-dialog :is(.scroll-dialog__stage, .scroll-dialog__commissions) { background: var(--wash); border-color: var(--rule); }
+#scroll-dialog :is(.scroll-dialog__meta, .scroll-dialog__custom, .scroll-dialog__cues, .scroll-dialog__quest-seals-label, .scroll-commissions__hint, .scroll-commissions__label),
+#journal :is(.scroll-box__count, .scroll-card__title, .scroll-card__time) { color: var(--faint); font-size: var(--note); }
+#scroll-dialog .scroll-dialog__custom input {
+  min-height: var(--touch); color: var(--sumi); caret-color: var(--cinnabar);
+  border-color: var(--silk); background: var(--wash); font: 16px var(--font-serif);
+}
+#scroll-dialog input::placeholder { color: var(--faint); opacity: 1; }
+#scroll-dialog button.scroll-comm-pill.is-matched { color: var(--jade); border-color: currentColor; }
+#scroll-dialog button.scroll-comm-pill.is-selected { box-shadow: inset 0 -2px currentColor; }
+#scroll-dialog .scroll-dialog__status { color: var(--cinnabar); }
+#journal .scroll-card__verse { color: var(--sumi); font-size: var(--copy); }
+#journal :is(.scroll-card__foot, .scroll-card__btns) { flex-wrap: wrap; }
+dialog#journal :is(.scroll-card__btns button, .scroll-box__filter) { padding-inline: 8px; font-size: var(--note); }
+
+/* 舆图沿用画布按时辰插值的颜料，不改图面投影与锚点。 */
+#map .map__title { font-size: 24px; }
+#map .map__seal { font: 14px var(--font-kai); }
+#map .map__side, #map .map__inner, #map .map__tools, #map .map__item button { border-radius: 2px; }
+#map .map__side { overflow-y: auto; scrollbar-width: thin; }
+#map .map__list { min-height: 6em; scrollbar-color: var(--map-line) transparent; }
+#map .map__item button { min-height: 32px; font-size: max(12px, calc(13px * var(--ui-font-scale))); }
+#map .map__item button:focus-visible { outline-offset: -2px; }
+#map .map__item.is-dest button { background: var(--map-wash); }
+#map .map__note-name { font: 17px/1.4 var(--font-kai); }
+#map .map__count, #map .map__dist { white-space: normal; }
+#map .map__meta .k { flex: none; }
+#map .map__tools { flex-wrap: wrap; max-width: calc(100% - 24px); }
+#map .map__tools button { min-width: 32px; height: 32px; font-size: 13px; }
+#map .map__tools button.is-active:hover { background: var(--map-seal); }
+#map .map__scroll-card { overflow: auto; max-height: calc(100% - 32px); }
+#map .map__scroll-card-head { flex-wrap: wrap; }
+@media (min-width: 721px) and (min-height: 501px) {
+  #map .map__inner { gap: 20px; }
+  #map .map__side { width: 272px; padding: 18px; outline: 1px solid var(--map-line); outline-offset: -7px; }
+}
+
+@media (max-width: 720px), (pointer: coarse) {
+  dialog:is(#journal, #quest-dialog, #settings-dialog, #traveler-guide, #scroll-dialog, #field-guide) { --touch: 44px; }
+  #map .map__head { --touch: 40px; }
+  #map .map__item button { min-height: 42px; }
+  #map .map__tools button { min-width: 36px; height: 36px; }
+}
+@media (max-width: 720px) and (min-height: 501px) {
+  #map .map__inner { overflow-y: auto; grid-template-rows: auto auto auto auto auto minmax(110px, 1fr) auto; }
+  #map .map__note { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
+  #map .map__dist { text-align: right; }
+}
+/* 低高比以外的短屏（分屏、软键盘）不让横排地名栏挤掉图面。 */
+@media (max-width: 520px) and (max-height: 500px) {
+  #map .map__inner { flex-direction: column; }
+  #map .map__sheet { width: 100%; height: 42%; flex: none; }
+  #map .map__side { width: 100%; min-height: 0; flex: 1; }
+}
+@media (max-width: 600px) {
+  #quest-dialog .quest__festival-grid { grid-template-columns: 1fr; }
+  dialog:is(#journal, #quest-dialog) nav button { flex: 1 1 0; padding-inline: 2px; letter-spacing: 0; }
+  #settings-dialog .settings__row { gap: 6px; }
+  #settings-dialog :is(.settings__seg, .settings__range-wrap) { width: 100%; }
+  #settings-dialog .settings__meta { flex-basis: 150px; }
+  #traveler-guide .tguide__foot { position: static; }
+  dialog#scroll-dialog button { padding-inline: 6px; }
+}

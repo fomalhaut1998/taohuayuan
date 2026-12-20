@@ -3,7 +3,6 @@ import questsConfig from '../data/quests.json' with { type: 'json' };
 import { isModalBusy as sharedIsModalBusy } from './modal-state.js';
 import { getEarnedCommissionSeals } from './scroll-commissions.js';
 
-const SERIF = '"Songti SC", "STSong", "SimSun", "Noto Serif SC", serif';
 const STYLE_ID = 'quest-system-styles';
 const DEFAULT_STORAGE_KEY = questsConfig.storageKey || 'taohua.quests.v1';
 
@@ -14,7 +13,7 @@ const QUEST_CSS = `
   top: 18px;
   z-index: 8;
   padding: 8px 12px;
-  font-family: ${SERIF};
+  font-family: var(--font-serif);
   font-size: 13px;
   line-height: normal;
   letter-spacing: .16em;
@@ -46,7 +45,7 @@ body.is-night #quest-open:hover {
   z-index: 7;
   max-width: 248px;
   padding: 9px 11px 10px;
-  font-family: ${SERIF};
+  font-family: var(--font-serif);
   color: #262018;
   background: rgba(244, 237, 222, .92);
   border: 1px solid rgba(72, 60, 44, .28);
@@ -216,7 +215,7 @@ body.is-night .qtrack__btn.is-active {
   z-index: 30;
   max-width: min(460px, 86vw);
   padding: 7px 18px 8px;
-  font-family: ${SERIF};
+  font-family: var(--font-serif);
   font-size: 13px;
   letter-spacing: .14em;
   color: #221d17;
@@ -250,7 +249,7 @@ body.is-night #quest-toast {
   background: #f3ebda;
   border: 1px solid #a99a81;
   box-shadow: 0 22px 76px rgba(23, 26, 24, .54);
-  font-family: ${SERIF};
+  font-family: var(--font-serif);
   scrollbar-width: thin;
   scrollbar-color: rgba(128, 112, 88, 0.44) transparent;
 }
@@ -1395,10 +1394,10 @@ export function createQuestSystem(options = {}) {
           playSealPluck();
           showToast(`主线终章 · 桃源本传既成 · 得印「${MAIN_QUEST.seal}」`);
         } else {
-          const curStepObj = MAIN_QUEST.steps[nextStep];
           syncWayfinderIfTracking(MAIN_QUEST.id);
           playQuestNote('step');
-          showToast(`本传新章 · ${curStepObj.title}`);
+          // 只落款刚走过的一程。下一步的题目和线索留到玩家展开简册再读。
+          showToast(`行迹 · ${MAIN_QUEST.steps[nextStep - 1].title}`);
         }
       }
       refreshAllUi();
@@ -1417,7 +1416,7 @@ export function createQuestSystem(options = {}) {
       saveStorage();
       syncWayfinderIfTracking(MAIN_QUEST.id);
       playQuestNote('step');
-      showToast('本传新章 · 辞去志之');
+      showToast(`行迹 · ${MAIN_QUEST.steps[4].title}`);
       refreshAllUi();
     }
   }
@@ -1935,6 +1934,14 @@ export function createQuestSystem(options = {}) {
     }
     if (trackerTitleEl) trackerTitleEl.textContent = desc.title;
     if (trackerStepEl) trackerStepEl.textContent = desc.stepTitle;
+    // 题签只报本幕，不提前剧透下一步；追踪支线时主线篇章仍然可见。
+    const chapter = doc.getElementById?.('chapter-name');
+    if (chapter) {
+      const act = MAIN_QUEST.steps[state.mainStep]?.act || '终卷 · 桃源闲居';
+      const [number, name] = act.split(' · ');
+      doc.getElementById('chapter-number').textContent = number;
+      chapter.textContent = name;
+    }
     if (trackerClueEl) trackerClueEl.textContent = desc.clue;
     if (trackerDotsEl) {
       trackerDotsEl.replaceChildren();
@@ -2537,7 +2544,7 @@ export function createQuestSystem(options = {}) {
 
       body.append(trackerStepEl, trackerClueEl, foot);
       trackerEl.append(head, body);
-      doc.body.appendChild(trackerEl);
+      (doc.getElementById?.('hud-books') || doc.body).appendChild(trackerEl);
       createdTracker = true;
     }
 
@@ -2547,7 +2554,7 @@ export function createQuestSystem(options = {}) {
       toastEl.id = 'quest-toast';
       toastEl.setAttribute?.('role', 'status');
       toastEl.setAttribute?.('aria-live', 'polite');
-      doc.body.appendChild(toastEl);
+      (doc.getElementById?.('hud-notices') || doc.body).appendChild(toastEl);
       createdToast = true;
     }
 

@@ -13,7 +13,7 @@ const installed = new WeakMap();
 const BEGIN_VERTEX = '#include <begin_vertex>';
 const OPAQUE_FRAGMENT = '#include <opaque_fragment>';
 
-const TARGET_MESH_RE = /^(terrain|ground-patch|grass|grass-near|grass-approach|village-road|village-fields|village-spurs|houses-roof|houses-tiles|houses-body-\d+|hinterland-paths|hinterland-crown\d*|qianmo-paths-ground|leisure-grove-solid|leisure-grove-foliage|valley-borderlands-ground|valley-borderlands-blossoms|tree-near-\d+|tree-far-\d+|mulberry-core)$/i;
+const TARGET_MESH_RE = /^(terrain|ground-patch|grass|grass-near|grass-approach|village-road|village-fields|village-spurs|houses-roof|houses-tiles|houses-body-\d+|hinterland-paths|hinterland-crown\d*|qianmo-paths-ground|village-routes-ground|leisure-grove-solid|leisure-grove-foliage|valley-borderlands-ground|valley-borderlands-blossoms|tree-near-\d+|tree-far-\d+|mulberry-core)$/i;
 
 const VERT_HEADER_GLSL = /* glsl */`
 varying vec2 vCloudShadowXZ;
@@ -105,7 +105,7 @@ function unwrapRoot(target) {
 }
 
 function weightForMesh(name) {
-  if (/^(terrain|ground-patch|village-road|village-fields|village-spurs|hinterland-paths|qianmo-paths-ground|valley-borderlands-ground)$/i.test(name)) {
+  if (/^(terrain|ground-patch|village-road|village-fields|village-spurs|hinterland-paths|qianmo-paths-ground|village-routes-ground|valley-borderlands-ground)$/i.test(name)) {
     return 1.0;
   }
   if (/^(houses-roof|houses-tiles|houses-body-|leisure-grove-solid)/i.test(name)) {
@@ -114,7 +114,7 @@ function weightForMesh(name) {
   return 0.66;
 }
 
-export function createCloudShadows({ terrain, village, scatter, flora, hinterland, leisureGrove, qianmoPaths, valleyBorderlands, sky } = {}) {
+export function createCloudShadows({ terrain, village, scatter, flora, hinterland, leisureGrove, qianmoPaths, villageRoutes, valleyBorderlands, sky } = {}) {
   let disposed = false;
   let compileCount = 0;
 
@@ -174,6 +174,7 @@ export function createCloudShadows({ terrain, village, scatter, flora, hinterlan
     unwrapRoot(hinterland),
     unwrapRoot(leisureGrove),
     unwrapRoot(qianmoPaths),
+    unwrapRoot(villageRoutes),
     unwrapRoot(valleyBorderlands || leisureGrove?.valleyBorderlands)
   ];
 

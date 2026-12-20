@@ -1,0 +1,155 @@
+{
+  "enabled": true,
+  "seed": 20261215,
+  "species": [
+    {
+      "id": "village-cat",
+      "name": "村中狸奴",
+      "habitat": "village",
+      "mode": "cat",
+      "scale": 1.0,
+      "speed": 1.15,
+      "radius": 5.8,
+      "interactRange": 4.4,
+      "interactVerb": "轻抚乡猫",
+      "soundKind": "catMeow",
+      "petLines": [
+        "檐下乡猫蹭了蹭你的衣角，喉间漾起一串软糯的呼噜声。",
+        "狸奴眯起眼，尾巴弯成柔和的弧度，懒洋洋地喵了一声。",
+        "小猫仰头轻嗅你的指尖，转个身把暖融融的背脊贴了过来。",
+        "花猫伸了个长长的懒腰，轻叫一声，又蜷回日影里打盹。",
+        "村里的老猫识得来客，朝你低低唤了一声，脚步轻得像落在青苔上。"
+      ],
+      "spots": [
+        { "x": 33.4, "z": -55.2, "shelterX": 35.0, "shelterZ": -53.0, "coat": "#E6B47A", "pitch": 1.04, "label": "南口橘猫" },
+        { "x": 12.2, "z": -74.5, "shelterX": 14.0, "shelterZ": -74.0, "coat": "#C8BCA8", "pitch": 0.96, "label": "曲巷狸花" },
+        { "x": 28.0, "z": -116.8, "shelterX": 26.2, "shelterZ": -114.6, "coat": "#DFCBA8", "pitch": 1.08, "label": "石磨三花" },
+        { "x": 49.8, "z": -141.5, "shelterX": 47.6, "shelterZ": -137.4, "coat": "#ECE8DF", "pitch": 1.12, "label": "荷塘雪狸" },
+        { "x": 12.0, "z": -155.8, "shelterX": 13.8, "shelterZ": -154.0, "coat": "#D6B78E", "pitch": 0.94, "label": "竹坞花猫" },
+        { "x": 85.8, "z": -231.2, "shelterX": 83.2, "shelterZ": -234.0, "coat": "#E3BE86", "pitch": 1.02, "label": "茶寮睡猫" },
+        { "x": -14.2, "z": -220.4, "shelterX": -16.4, "shelterZ": -222.8, "coat": "#9EA2A4", "pitch": 0.92, "label": "药庐玄白" }
+      ]
+    },
+    {
+      "id": "mountain-sika-deer",
+      "name": "山阿梅花鹿",
+      "habitat": "mountain",
+      "mode": "deer",
+      "scale": 1.08,
+      "speed": 1.35,
+      "radius": 9.5,
+      "interactRange": 7.5,
+      "interactVerb": "静观山鹿",
+      "soundKind": "stagCall",
+      "observeLines": [
+        "山阿梅花鹿竖起双耳静望片刻，见你无惊扰之意，又垂首轻啃青蕨。",
+        "林荫斑驳落在鹿背梅花斑上，山鹿轻步踏过苔石，悠然回头一瞥。",
+        "远坡一阵松风拂过，梅花鹿昂首清鸣一声，声影溶进半山云气。"
+      ],
+      "spots": [
+        { "x": -108.0, "z": -111.0, "coat": "#D8B48E" },
+        { "x": -94.0, "z": -140.0, "coat": "#CEA67E" },
+        { "x": -80.5, "z": -185.0, "coat": "#DFBF9A" },
+        { "x": -87.5, "z": -212.0, "coat": "#D2AC84" },
+        { "x": 10.5, "z": -237.5, "coat": "#DAB892" },
+        { "x": 116.5, "z": -138.0, "coat": "#D5B189" }
+      ]
+    },
+    {
+      "id": "mountain-macaque",
+      "name": "云岭山猕",
+      "habitat": "mountain",
+      "mode": "macaque",
+      "scale": 1.0,
+      "speed": 1.75,
+      "radius": 7.2,
+      "interactRange": 7.0,
+      "interactVerb": "静观山猕",
+      "soundKind": "monkeyChatter",
+      "observeLines": [
+        "云岭山猕蹲在苔石上歪头打量来客，忽地轻跃两步，卷尾啼叫两声。",
+        "山猕捧着山果东张西望，见你驻足，灵巧地翻过青石，林影随之微晃。",
+        "绝壁松影间传来几声清脆猴啼，小猕攀岩踏枝，野趣盎然。"
+      ],
+      "spots": [
+        { "x": -57.0, "z": -236.5, "coat": "#C7A680" },
+        { "x": -48.5, "z": -241.0, "coat": "#BEA07C" },
+        { "x": 31.0, "z": -247.0, "coat": "#CEAE87" },
+        { "x": 52.5, "z": -280.0, "coat": "#C2A17B" },
+        { "x": 148.5, "z": -160.5, "coat": "#CBA880" },
+        { "x": 139.0, "z": -171.5, "coat": "#C09F7A" }
+      ]
+    },
+    {
+      "id": "mountain-hawk",
+      "name": "盘空苍鹰",
+      "habitat": "mountain",
+      "mode": "hawk",
+      "scale": 1.15,
+      "speed": 6.4,
+      "radius": 24.0,
+      "altMin": 15.5,
+      "altMax": 24.5,
+      "interactRange": 28.0,
+      "interactVerb": "仰望苍鹰",
+      "soundKind": "hawkCry",
+      "observeLines": [
+        "苍鹰借山谷暖气流舒展双翼，在高空划出从容的弧线，清啸远播。",
+        "松峰云隙之上，一对宽翼凝风滑翔，翅影掠过重峦青黛。"
+      ],
+      "spots": [
+        { "x": -86.0, "z": -198.0, "alt": 18.0, "orbit": 24.0, "coat": "#C8B8A2" },
+        { "x": 46.0, "z": -274.0, "alt": 21.0, "orbit": 26.0, "coat": "#BFAEA0" },
+        { "x": 134.0, "z": -214.0, "alt": 19.5, "orbit": 23.0, "coat": "#CEBDA6" },
+        { "x": 152.0, "z": -158.0, "alt": 22.0, "orbit": 25.0, "coat": "#C4B39D" },
+        { "x": 168.0, "z": -114.0, "alt": 17.5, "orbit": 22.0, "coat": "#CBB9A1" }
+      ]
+    },
+    {
+      "id": "mountain-partridge",
+      "name": "竹林山鹧",
+      "habitat": "mountain",
+      "mode": "partridge",
+      "scale": 1.0,
+      "speed": 1.45,
+      "radius": 6.2,
+      "interactRange": 6.2,
+      "interactVerb": "静观山鹧",
+      "soundKind": "cluck",
+      "observeLines": [
+        "竹林山鹧在落叶间细啄草籽，见脚步渐近便振翅轻跃入竹影深处。",
+        "茶垄山坡上几只山鹧结伴穿行，偶发清亮婉转的啼声。"
+      ],
+      "spots": [
+        { "x": -25.5, "z": -228.5, "coat": "#C8A98A" },
+        { "x": 1.0, "z": -233.5, "coat": "#BF9F80" },
+        { "x": 86.5, "z": -238.5, "coat": "#CEAF90" },
+        { "x": 138.0, "z": -96.0, "coat": "#C4A486" },
+        { "x": 170.5, "z": -118.0, "coat": "#D0B293" },
+        { "x": 93.5, "z": -64.0, "coat": "#C2A384" }
+      ]
+    },
+    {
+      "id": "mountain-crane",
+      "name": "涧畔仙鹤",
+      "habitat": "mountain",
+      "mode": "crane",
+      "scale": 1.08,
+      "speed": 0.72,
+      "radius": 5.4,
+      "interactRange": 8.0,
+      "interactVerb": "静观仙鹤",
+      "soundKind": "craneCall",
+      "observeLines": [
+        "白鹤独立清涧浅水，修颈轻俯饮泉，丹顶在青碧山影间格外清雅。",
+        "水雾氤氲中仙鹤缓步踱岸，偶展墨缘雪羽，清唳一声回荡幽谷。"
+      ],
+      "spots": [
+        { "x": 20.4, "z": -241.6, "coat": "#F2EFE8" },
+        { "x": 26.2, "z": -235.8, "coat": "#ECE9E2" },
+        { "x": 57.5, "z": -285.5, "coat": "#F0EDE6" },
+        { "x": 148.2, "z": -123.5, "coat": "#EEEBE4" }
+      ]
+    }
+  ]
+}

@@ -527,7 +527,7 @@ body.curtain-parting .cover-frame {
   border-radius: 999px;
   background: transparent;
   color: rgba(34, 68, 61, 0.76);
-  font-family: "Songti SC", "STSong", "SimSun", "Noto Serif SC", serif;
+  font-family: var(--font-serif);
   font-size: 11.5px;
   letter-spacing: 0.16em;
   cursor: pointer;
@@ -764,7 +764,7 @@ body.curtain-parting .ink-curtain-prompt {
   border: 1px solid rgba(74, 124, 111, 0.36);
   background: linear-gradient(135deg, rgba(255, 253, 248, 0.94) 0%, rgba(252, 243, 236, 0.88) 100%);
   color: #1E3E37;
-  font-family: "Songti SC", "STSong", "SimSun", "Noto Serif SC", serif;
+  font-family: var(--font-serif);
   font-size: 16px;
   font-weight: 600;
   letter-spacing: 0.2em;
@@ -1206,7 +1206,7 @@ body.ink-epilogue-open #quest-toast {
 }
 #veil.ink-epilogue.show { opacity: 1; }
 .ink-epilogue-season {
-  font-family: var(--font-kai, "Kaiti SC", "STKaiti", "KaiTi", serif);
+  font-family: var(--font-kai);
   font-size: 12.5px;
   letter-spacing: 0.28em;
   color: #6d5c48;
@@ -1237,7 +1237,7 @@ body.ink-epilogue-open #quest-toast {
   align-items: center;
   justify-content: center;
   padding: 3px 8px;
-  font-family: var(--font-kai, "Kaiti SC", "STKaiti", "KaiTi", serif);
+  font-family: var(--font-kai);
   font-size: 12px;
   letter-spacing: 0.16em;
   color: #a43a2e;
@@ -1320,7 +1320,7 @@ body.ink-epilogue-open #quest-toast {
   align-items: center;
   gap: 8px;
   padding: 10px 20px;
-  font: 14px "Songti SC", "STSong", "SimSun", "Noto Serif SC", serif;
+  font: 14px var(--font-serif);
   letter-spacing: 0.16em;
   cursor: pointer;
   transition: background-color 0.22s ease, border-color 0.22s ease, transform 0.18s ease;
@@ -1520,7 +1520,7 @@ body.is-night #view:hover { background: rgba(34, 44, 52, 0.94); border-color: rg
   min-width: 17px;
   height: 17px;
   padding: 0 4px;
-  font-family: ui-monospace, Consolas, monospace;
+  font-family: Georgia, serif;
   font-size: 10px;
   line-height: 1;
   letter-spacing: 0;
@@ -1622,7 +1622,7 @@ body.is-night #view .view__fly.is-active {
   min-width: 19px;
   padding: 1px 5px 2px;
   text-align: center;
-  font-family: ui-monospace, Consolas, monospace;
+  font-family: Georgia, serif;
   font-size: 11px;
   letter-spacing: 0;
   line-height: 1.3;
@@ -1668,7 +1668,7 @@ body.is-night #view .view__fly.is-active {
   border-radius: 999px;
   background: rgba(244, 237, 222, 0.78);
   color: #4e4438;
-  font: 14px/1 system-ui, -apple-system, sans-serif;
+  font: 14px/1 var(--font-serif);
   cursor: pointer;
   transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 }
@@ -2036,7 +2036,7 @@ body:not(.touch-active):has(#stats:not([hidden])) .classic {
   width: min(calc(100vw - 380px), 152vh);
   aspect-ratio: 12 / 7;
   background: #f2ead9;
-  border-radius: 3px;
+  border-radius: 12px;
   overflow: hidden;
   box-shadow: 0 18px 60px rgba(0, 0, 0, 0.38), 0 0 0 1px rgba(38, 38, 38, 0.18);
 }
@@ -2045,6 +2045,7 @@ body:not(.touch-active):has(#stats:not([hidden])) .classic {
   position: absolute;
   inset: 7px;
   border: 1px solid rgba(38, 38, 38, 0.1);
+  border-radius: 5px;
   pointer-events: none;
 }
 #map-canvas { display: block; width: 100%; height: 100%; touch-action: none; }
@@ -2432,7 +2433,7 @@ body.ui-hidden .observe, body.map-open .observe, body.talk-replies-open .observe
   min-width: 17px;
   height: 17px;
   padding: 0 4px;
-  font-family: ui-monospace, Consolas, monospace;
+  font-family: Georgia, serif;
   font-size: 10px;
   line-height: 1;
   letter-spacing: 0;
@@ -2945,6 +2946,16 @@ body.is-night .teleport-flash {
   body:not(.touch-active):has(#quest-toast.show) .sky-toast { top: calc(max(118px, var(--hud-quest-bottom, 158px)) + 34px); }
   body:not(.touch-active):has(#toast.show):has(#quest-toast.show) .sky-toast { top: calc(max(118px, var(--hud-quest-bottom, 158px)) + 68px); }
   #hud-footer { left: max(12px, env(safe-area-inset-left, 0px)); grid-template-columns: minmax(0, 1fr); }
+  .quiet-notice {
+    bottom: max(124px, calc(env(safe-area-inset-bottom, 0px) + 116px));
+    padding: 5px 11px;
+    font-size: 11.5px;
+    letter-spacing: .12em;
+    max-width: calc(100vw - 24px);
+  }
+  body:not(.touch-active):has(#quiet-exit:not([hidden])) .quiet-notice {
+    bottom: max(158px, calc(env(safe-area-inset-bottom, 0px) + 150px));
+  }
   #hint { justify-self: start; justify-content: flex-start; gap: 2px 10px; padding: 4px 10px 5px; font-size: 11px; }
   .hint__group--detail { display: none; }
   #view { letter-spacing: 0.08em; }
@@ -3045,7 +3056,8 @@ body.is-night .teleport-flash {
   body:not(.touch-active):has(#quest-toast.show) .sky-toast { top: calc(max(118px, var(--hud-quest-bottom, 158px)) + 34px); }
   body:not(.touch-active):has(#toast.show):has(#quest-toast.show) .sky-toast { top: calc(max(118px, var(--hud-quest-bottom, 158px)) + 68px); }
   .ui-toggle { right: 8px; bottom: 10px; padding: 4px 7px; font-size: 10px; }
-  .quiet-exit { bottom: max(54px, env(safe-area-inset-bottom, 0px) + 46px); padding: 4px 8px; font-size: 10px; }
+  .quiet-exit { bottom: max(122px, calc(env(safe-area-inset-bottom, 0px) + 114px)); padding: 4px 8px; font-size: 10px; }
+  .quiet-notice { bottom: max(128px, calc(env(safe-area-inset-bottom, 0px) + 120px)); }
   .minimap { right: 8px; bottom: max(46px, env(safe-area-inset-bottom, 0px)); width: 76px; border-radius: 9px; }
   .minimap::after { height: calc(76px - 10px); border-radius: 6px; }
   .minimap canvas { width: 76px; height: 76px; }
@@ -3932,3 +3944,63 @@ body.reduced-motion *::after {
   transition-duration: 0.08s !important;
 }
 
+/* 乡邻擦肩微语与邻里闲话浮条（不遮挡对话卡片、提示条与移动端摇杆） */
+.ambient-whisper {
+  position: fixed;
+  left: 50%;
+  bottom: max(92px, calc(env(safe-area-inset-bottom, 0px) + 84px));
+  transform: translate(-50%, 8px);
+  max-width: min(520px, calc(100vw - 44px));
+  padding: 7px 15px 8px;
+  border-radius: 3px;
+  background: rgba(242, 234, 217, 0.88);
+  border: 1px solid rgba(74, 124, 111, 0.28);
+  box-shadow: 0 4px 16px rgba(38, 38, 38, 0.12);
+  color: #262626;
+  font-size: calc(12.5px * var(--ui-font-scale, 1));
+  line-height: 1.55;
+  letter-spacing: 0.06em;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 22;
+  transition: opacity 0.42s ease, transform 0.42s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ambient-whisper.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.ambient-whisper__who {
+  font-size: calc(11px * var(--ui-font-scale, 1));
+  color: #4A7C6F;
+  letter-spacing: 0.12em;
+}
+
+.ambient-whisper__text {
+  color: #2c2a26;
+}
+
+body.ui-hidden .ambient-whisper,
+body.talk-open .ambient-whisper,
+body.map-open .ambient-whisper,
+body.quest-open .ambient-whisper,
+body.field-guide-open .ambient-whisper,
+body.scroll-studio-open .ambient-whisper,
+body.opening-open .ambient-whisper,
+body.epilogue-open .ambient-whisper {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
+@media (max-width: 760px) {
+  .ambient-whisper {
+    bottom: max(166px, calc(env(safe-area-inset-bottom, 0px) + 158px));
+    max-width: calc(100vw - 32px);
+    padding: 6px 12px 7px;
+    font-size: calc(11.5px * var(--ui-font-scale, 1));
+  }
+}

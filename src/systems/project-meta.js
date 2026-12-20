@@ -21,7 +21,7 @@ function extractRepoSlug(repoUrl) {
   }
 }
 
-const version = String(pkg?.version || '1.2.1').trim();
+const version = String(pkg?.version || '1.2.2').trim();
 const repoUrl = normalizeRepoUrl(pkg?.repository);
 const repoSlug = extractRepoSlug(repoUrl);
 const license = String(pkg?.license || 'MIT').trim();

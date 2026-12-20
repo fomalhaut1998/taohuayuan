@@ -2,11 +2,11 @@
 
 import { isModalBusy } from '../systems/modal-state.js';
 
-const SERIF = '"Songti SC", "STSong", "SimSun", "Noto Serif SC", serif';
 const STYLE_ID = 'touch-controls-styles';
 const PENTATONIC_LABELS = ['宫', '商', '角', '徵', '羽'];
 
 const TOUCH_CSS = `
+@layer touch-controls {
 #touch-controls {
   position: fixed;
   inset: 0;
@@ -57,7 +57,7 @@ const TOUCH_CSS = `
   transform: translateX(-50%);
   padding: 1px 7px;
   border-radius: 999px;
-  font-family: ${SERIF};
+  font-family: var(--font-serif);
   font-size: 10px;
   letter-spacing: .16em;
   color: #faf3e4;
@@ -132,7 +132,7 @@ body.touch-active.god-flight #touch-actions {
   width: 46px;
   height: 46px;
   border-radius: 50%;
-  font-family: ${SERIF};
+  font-family: var(--font-serif);
   font-size: 14px;
   letter-spacing: .06em;
   color: #241e18;
@@ -231,7 +231,7 @@ body.is-night .touch-pill.is-pressed {
   border: 1px solid rgba(164, 58, 46, .38);
   background: rgba(252, 246, 234, .94);
   color: #2b231b;
-  font-family: ${SERIF};
+  font-family: var(--font-serif);
   font-size: 14px;
   letter-spacing: 0;
   cursor: pointer;
@@ -1001,6 +1001,7 @@ body.touch-active.ui-hidden #touch-flight-pad .touch-pill.is-pressed,
 body.touch-active.ui-hidden #touch-flight-pad .touch-pill.is-active {
   opacity: 0.96;
 }
+}
 `;
 
 const ACTION_BUTTONS = [
@@ -1075,7 +1076,7 @@ export function createTouchControls({
   const isTouchEnv = Boolean(
     forceEnable ||
     win?.matchMedia?.('(pointer: coarse)')?.matches ||
-    ((win?.navigator?.maxTouchPoints ?? 0) > 0 && (win?.innerWidth ?? 1440) <= 1180)
+    ((win?.navigator?.maxTouchPoints ?? 0) > 0 && (win?.innerWidth ?? 1440) <= 1024)
   );
 
   let disposed = false;
@@ -1528,6 +1529,7 @@ export function createTouchControls({
       doc.getElementById?.('hud-top-dock'),
       doc.getElementById?.('sky'),
       doc.getElementById?.('minimap'),
+      doc.getElementById?.('hud-atlas'),
       doc.getElementById?.('hud-footer'),
       doc.getElementById?.('ui-toggle'),
       doc.getElementById?.('quest-tracker'),
@@ -1551,6 +1553,7 @@ export function createTouchControls({
     const dockR = readHudRect(doc.getElementById?.('hud-top-dock'), vw, vh);
     const skyR = readHudRect(doc.getElementById?.('sky'), vw, vh);
     const minimapR = readHudRect(doc.getElementById?.('minimap'), vw, vh);
+    const atlasR = readHudRect(doc.getElementById?.('hud-atlas'), vw, vh);
     const footerR = readHudRect(doc.getElementById?.('hud-footer'), vw, vh);
     const toggleR = readHudRect(doc.getElementById?.('ui-toggle'), vw, vh);
     const questR = readHudRect(doc.getElementById?.('quest-tracker'), vw, vh);
@@ -1619,9 +1622,13 @@ export function createTouchControls({
     if (vh <= 500) {
       const toastTop = dockR ? Math.ceil(dockR.bottom + 6) : 42;
       setHudVar('--hud-toast-top', `${toastTop}px`);
-    } else if (minimapR || leftBottom > 0) {
-      const base = Math.max(minimapR ? minimapR.bottom + 8 : 0, leftBottom > 0 ? leftBottom + 6 : 0);
-      setHudVar('--hud-toast-top', `${Math.min(Math.ceil(base), Math.floor(vh * 0.44))}px`);
+      setHudVar('--hud-notice-top', `${toastTop}px`);
+    } else if (atlasR || minimapR || leftBottom > 0) {
+      const topBottom = Math.max(atlasR ? atlasR.bottom : 0, minimapR ? minimapR.bottom : 0);
+      const base = Math.max(topBottom > 0 ? topBottom + 8 : 0, leftBottom > 0 ? leftBottom + 6 : 0);
+      const capped = Math.min(Math.ceil(base), Math.floor(vh * 0.44));
+      setHudVar('--hud-toast-top', `${capped}px`);
+      setHudVar('--hud-notice-top', `${capped}px`);
     }
   }
 

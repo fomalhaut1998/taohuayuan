@@ -29,7 +29,44 @@ export function rainStateForIntensity(intensity, wasRaining) {
   return intensity >= (wasRaining ? 0.06 : 0.12);
 }
 
-export function createPeople(cfg, field, houses, road, plots, blockers = []) {
+function buildAlleySampler(points) {
+  if (!Array.isArray(points) || points.length < 2) return null;
+  const segs = [];
+  let acc = 0;
+  for (let i = 1; i < points.length; i++) {
+    const ax = Array.isArray(points[i - 1]) ? points[i - 1][0] : points[i - 1].x;
+    const az = Array.isArray(points[i - 1]) ? points[i - 1][1] : points[i - 1].z;
+    const bx = Array.isArray(points[i]) ? points[i][0] : points[i].x;
+    const bz = Array.isArray(points[i]) ? points[i][1] : points[i].z;
+    const len = Math.hypot(bx - ax, bz - az);
+    if (len < 1e-4) continue;
+    segs.push({ ax, az, dx: bx - ax, dz: bz - az, len, s0: acc, s1: acc + len, nx: -(bz - az) / len, nz: (bx - ax) / len });
+    acc += len;
+  }
+  if (!segs.length || acc < 2) return null;
+  const slots = [{ x: 0, z: 0, nx: 0, nz: 1 }, { x: 0, z: 0, nx: 0, nz: 1 }];
+  let slotIdx = 0;
+  return {
+    total: acc,
+    at(dist) {
+      const d = Math.max(0, Math.min(acc, Number.isFinite(dist) ? dist : 0));
+      let seg = segs[segs.length - 1];
+      for (let i = 0; i < segs.length; i++) {
+        if (d <= segs[i].s1) { seg = segs[i]; break; }
+      }
+      const u = (d - seg.s0) / (seg.len || 1);
+      const out = slots[slotIdx];
+      slotIdx ^= 1;
+      out.x = seg.ax + seg.dx * u;
+      out.z = seg.az + seg.dz * u;
+      out.nx = seg.nx;
+      out.nz = seg.nz;
+      return out;
+    }
+  };
+}
+
+export function createPeople(cfg, field, houses, road, plots, blockers = [], extraOptions = null) {
   const rand = lcg(90117);
   const parts = makePeopleParts(cfg);
   const clothes = cfg.clothes.map(c => new THREE.Color(c));
@@ -98,6 +135,48 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
   for (let i = 0; i < kidN; i++) {
     add({ mode: 'circle', cx: childHouse.doorX, cz: childHouse.doorZ, radius: 3.2 + i * 1.4, ang: rand() * Math.PI * 2, speed: 0.55 + rand() * 0.2, s: 0.62 + rand() * 0.05, role: 'child', hat: false });
   }
+  const alleyRoutes = Array.isArray(extraOptions?.alleyRoutes)
+    ? extraOptions.alleyRoutes
+    : (Array.isArray(road?.alleyRoutes) ? road.alleyRoutes : []);
+  if (alleyRoutes.length) {
+    const alleyRand = lcg(91427);
+    const maxAlleyWalkers = Math.min(2, alleyRoutes.length);
+    for (let i = 0; i < maxAlleyWalkers; i++) {
+      const route = alleyRoutes[i];
+      const sampler = buildAlleySampler(route?.points);
+      if (!sampler) continue;
+      const o = {
+        mode: 'road',
+        customRoad: sampler,
+        laneOffset: 0,
+        alleyId: route.id || `alley-${i}`,
+        alleyName: route.name || '曲巷',
+        at: sampler.total * (0.28 + i * 0.22),
+        dir: i % 2 === 0 ? 1 : -1,
+        speed: 0.78 + alleyRand() * 0.22,
+        lo: sampler.total * 0.08,
+        hi: sampler.total * 0.92,
+        s: 0.95 + alleyRand() * 0.09,
+        role: 'walker',
+        phase: alleyRand() * Math.PI * 2,
+        motion: 0,
+        baseYaw: 0,
+        noticeK: 0,
+        rainRest: 0,
+        greetT: 0,
+        greetMax: 0,
+        greetYaw: 0,
+        nextPause: 14 + alleyRand() * 20,
+        pauseT: 0,
+        encounterReady: 0,
+        body: clothes[(alleyRand() * clothes.length) | 0],
+        legs: pants[(alleyRand() * pants.length) | 0],
+        hat: alleyRand() < 0.45
+      };
+      o.gait = o.phase;
+      list.push(o);
+    }
+  }
 
   const n = list.length;
   const living = cfg.living || {};
@@ -162,8 +241,10 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
         const p = list[i];
         const bucket = p.mode === 'road' ? 2 : (p.mode === 'circle' ? 1 : 0);
         if (bucket !== assignPass) continue;
-        const rx = p.x !== undefined ? p.x : (p.cx !== undefined ? p.cx : road.at(p.at || 0).x);
-        const rz = p.z !== undefined ? p.z : (p.cz !== undefined ? p.cz : road.at(p.at || 0).z);
+        const pRoadInit = p.customRoad || road;
+        const initPt = (p.x === undefined && p.cx === undefined) ? pRoadInit.at(p.at || 0) : null;
+        const rx = p.x !== undefined ? p.x : (p.cx !== undefined ? p.cx : initPt.x);
+        const rz = p.z !== undefined ? p.z : (p.cz !== undefined ? p.cz : initPt.z);
         let nearestIdx = i % houses.length;
         let nearestH = houses[nearestIdx];
         let bestD = Infinity;
@@ -572,14 +653,16 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
 
   function computeRoadLaneYield(p, idx, px, pz, context) {
     let goal = p.pauseT > 0 ? (p.yieldGoal || 0) : 0;
-    const ra = road.at(p.at);
-    const lx = ra.x - ra.nx * 0.9, lz = ra.z - ra.nz * 0.9;
+    const pRoad = p.customRoad || road;
+    const pLaneOff = p.customRoad ? (p.laneOffset ?? 0) : 0.9;
+    const ra = pRoad.at(p.at);
+    const lx = ra.x - ra.nx * pLaneOff, lz = ra.z - ra.nz * pLaneOff;
     let hasOncoming = false, oncomingEnv = 0;
     let samePeer = null, sameIdx = -1, sameEnv = 0;
     for (let j = 0; j < n; j++) {
       if (j === idx) continue;
       const q = list[j];
-      if (q.mode === 'road' && !q.shelter && !q.delivery) {
+      if (q.mode === 'road' && !q.shelter && !q.delivery && (q.customRoad || road) === pRoad) {
         const dAt = Math.abs((q.at || 0) - p.at);
         if (dAt < 3.6) {
           const env = Math.min(1, (3.6 - dAt) / 1.5);
@@ -1491,32 +1574,35 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
           p.activity = 'rest';
         }
       } else if (p.mode === 'road') {
+        const pRoad = p.customRoad || road;
+        const pTotal = pRoad.total;
+        const pLaneOff = p.customRoad ? (p.laneOffset ?? 0) : 0.9;
         if (precip && !p.shelter && !p.delivery && p.x !== undefined && greetK < 0.01 && elapsed >= (p.shelterRetry || 0)) {
           p.shelterRetry = elapsed + 1;
           const target = findShelter(p, context);
           if (target) p.shelter = { x: p.x, z: p.z, target, phase: target.houseIdx !== undefined ? 'to-outer' : 'out' };
         }
         if (p.greetT > 0 && p.poseReady) {
-          const a = road.at(p.at);
-          const b = road.at(Math.min(total, Math.max(0, p.at + p.dir * 0.6)));
+          const a = pRoad.at(p.at);
+          const b = pRoad.at(Math.min(pTotal, Math.max(0, p.at + p.dir * 0.6)));
           x = p.x; z = p.z;
           yaw = Math.atan2(b.x - a.x, b.z - a.z);
         } else {
           if (!p.shelter && !p.delivery) {
             const yieldTarget = computeRoadLaneYield(p, i, px, pz, context);
             const nextYield = p.yieldOffset + (yieldTarget - p.yieldOffset) * Math.min(1, dt * 4.2);
-            const ra0 = road.at(p.at);
-            const candLx = ra0.x - ra0.nx * (0.9 + nextYield);
-            const candLz = ra0.z - ra0.nz * (0.9 + nextYield);
+            const ra0 = pRoad.at(p.at);
+            const candLx = ra0.x - ra0.nx * (pLaneOff + nextYield);
+            const candLz = ra0.z - ra0.nz * (pLaneOff + nextYield);
             if (!p.poseReady || personClearMove(p.x, p.z, candLx + p.avoidX, candLz + p.avoidZ, context)) {
               p.yieldOffset = nextYield;
             }
           }
-          const a0 = road.at(p.at);
-          const b0 = road.at(Math.min(total, Math.max(0, p.at + p.dir * 0.6)));
+          const a0 = pRoad.at(p.at);
+          const b0 = pRoad.at(Math.min(pTotal, Math.max(0, p.at + p.dir * 0.6)));
           const fdx = b0.x - a0.x, fdz = b0.z - a0.z, fdl = Math.hypot(fdx, fdz) || 1;
-          const base0X = a0.x - a0.nx * (0.9 + p.yieldOffset);
-          const base0Z = a0.z - a0.nz * (0.9 + p.yieldOffset);
+          const base0X = a0.x - a0.nx * (pLaneOff + p.yieldOffset);
+          const base0Z = a0.z - a0.nz * (pLaneOff + p.yieldOffset);
           let speedScale = 1;
           if (!p.shelter && !p.delivery && !p.nightReturning) {
             speedScale = updateParametricAvoidance(p, i, base0X, base0Z, fdx / fdl, fdz / fdl, p.speed, dt, px, pz, context);
@@ -1527,10 +1613,10 @@ export function createPeople(cfg, field, houses, road, plots, blockers = []) {
             if (p.at > p.hi) { p.at = p.hi; p.dir = -1; }
             if (p.at < p.lo) { p.at = p.lo; p.dir = 1; }
           }
-          const a = road.at(p.at);
-          const b = road.at(Math.min(total, Math.max(0, p.at + p.dir * 0.6)));
-          const laneX = a.x - a.nx * (0.9 + p.yieldOffset);
-          const laneZ = a.z - a.nz * (0.9 + p.yieldOffset);
+          const a = pRoad.at(p.at);
+          const b = pRoad.at(Math.min(pTotal, Math.max(0, p.at + p.dir * 0.6)));
+          const laneX = a.x - a.nx * (pLaneOff + p.yieldOffset);
+          const laneZ = a.z - a.nz * (pLaneOff + p.yieldOffset);
           const dLane = Math.hypot(laneX - x, laneZ - z);
           if (p.nightReturning && p.greetT <= 0 && dLane > 0.25 && !p.shelter && !p.delivery) {
             const step = Math.min(dLane, (p.speed || 0.9) * dt);

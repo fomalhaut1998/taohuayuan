@@ -613,6 +613,7 @@ export function createPoeticInteractions(options = {}) {
         ctx.sound?.fouTone?.(spot.x, spot.z, idx);
       } else {
         ctx.sound?.guqinPluck?.(spot.x, spot.z, idx);
+        ctx.onGuqinPlayed?.();
       }
     } catch (_) { /* noop */ }
 

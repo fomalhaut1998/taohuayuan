@@ -1,7 +1,8 @@
-// 3 个可采对话点：靠近自动触发，触发后不再重复。
+// 触发、入册和显示分开：遮挡期间仍记录所经之处，原文与译文共用阅读时长。
 export function createDialogue(script, onTrigger, initialFired = []) {
   const classicEl = document.getElementById('classic');
   const plainEl = document.getElementById('plain');
+  const opening = document.getElementById('subtitle');
   const points = script.points || [];
   const fired = Object.create(null);
   for (const id of initialFired) if (typeof id === 'string' && id) fired[id] = true;
@@ -27,7 +28,10 @@ export function createDialogue(script, onTrigger, initialFired = []) {
 
   function update(pos, dt) {
     if (document.hidden || document.body.classList.contains('ui-hidden')) return null;
-    if (visible) {
+    const classes = document.body.classList;
+    const paused = classes.contains('talk-open') || classes.contains('hud-reading') ||
+      classes.contains('cruise-active') || opening?.classList?.contains?.('show');
+    if (visible && !paused) {
       timer -= dt;
       if (timer <= 0) hide();
     }

@@ -117,7 +117,26 @@ export const CATALOGUE = Object.freeze({
   'indoor-hearth': entry('life', '土灶火塘', '屋内掘地围石为塘，松枝炭火常年不熄，三脚木架上悬着灰陶瓦釜温茶煮粟。', 'indoor-hearth'),
   'bamboo-slips-desk': entry('life', '简牍书案', '低矮木案上摊开韦编竹简与青石砚台，透过直棂木窗可见阡陌良田，乃山中记岁诵诗之处。', 'slips'),
   'apothecary-cabinet': entry('life', '百草药柜', '山阴药庐北墙立着杉木百草柜，分层贮藏晒干的紫苏、艾叶、甘菊与菖蒲，满室药香清苦。', 'apothecary-cabinet'),
-  'lacquer-ear-cup': entry('life', '秦汉漆耳杯', '胎轻漆润，外黑内朱，双耳如羽翼，陈列在村家低矮食案上，正是设酒款客的汉晋古器。', 'ear-cup')
+  'lacquer-ear-cup': entry('life', '秦汉漆耳杯', '胎轻漆润，外黑内朱，双耳如羽翼，陈列在村家低矮食案上，正是设酒款客的汉晋古器。', 'ear-cup'),
+  'spring-oriole': entry('animals', '桃林黄鹂', '春深时节方临谷中，一身金黄羽衣配墨翅，穿飞于夹岸桃枝与桑荫之间，清啼宛转。', 'bird'),
+  'spring-mandarin-duck': entry('animals', '春池鸳鸯', '仲春暖日成双浮游美池之上，雄羽竖起橙红翅帆、颈带青翠冠羽，划开细澜相伴不离。', 'bird'),
+  'spring-butterfly': entry('animals', '寻芳粉蝶', '春风初暖时翩跹于桃林陌上与村巷花丛，粉白双翼沾染浅金，遇雨便敛翅栖入叶底。', 'butterfly'),
+  'summer-kingfisher': entry('animals', '荷塘翠鸟', '入夏方见于莲池与水碓清渠，石绿翠羽配暖赭胸腹，常低掠水面悬停窥鱼。', 'bird'),
+  'summer-frog': entry('animals', '荷畔青蛙', '盛夏伏于池畔青苔与溪石湿处，雨后或暮色将合时鼓喉清鸣，受惊便纵身跃入水草。', 'frog'),
+  'summer-damselfly': entry('animals', '碧翼豆娘', '夏初水岸荷柄间常见其纤长碧影，四片淡青薄翼轻颤点水，与莲叶清风相映成趣。', 'dragonfly'),
+  'autumn-pheasant': entry('animals', '禾田山雉', '秋熟谷垂之时出没于金粟田埂与东皋草坡，青颈白环、铜褐锦羽拖着修长花尾。', 'bird'),
+  'autumn-squirrel': entry('animals', '栗林松鼠', '秋风落栗时活跃在西畴果林与老桑树下，赤褐蓬尾高高卷起，抱果轻跃灵动可爱。', 'animal'),
+  'autumn-waxwing': entry('animals', '霜林秋雀', '深秋霜降后随凉风入谷，头顶俏丽羽冠、翅梢缀着一点朱红，三五成群栖于丹枫枝头。', 'bird'),
+  'winter-hare': entry('animals', '踏雪白兔', '冬寂薄雪覆径时出没村郊竹畔，通体素白唯两耳尖染墨，踏雪轻跃留下一串梅花足印。', 'animal'),
+  'winter-fox': entry('animals', '雪岭赤狐', '寒冬素雪间偶见一抹朱赭灵影，白尖蓬尾轻扫雪面，常于林缘驻足回眸旋即没入松坡。', 'animal'),
+  'winter-magpie': entry('animals', '寒枝喜鹊', '冬日晴寒时偏爱在村舍茅檐与苍松寒枝间跳飞，素腹墨背、尾羽泛青，晴晓报喜不绝。', 'bird'),
+  'village-cat': entry('animals', '村中狸奴', '桃源农家所养乡猫，晴日爱卧柴门石阶晒暖，见客行近便竖尾轻喵、凑前呼噜相迎，风雨暮夜则蜷身归檐。', 'animal'),
+  'mountain-sika-deer': entry('animals', '山阿梅花鹿', '群栖西岭松坡与北麓林缘，赭背点缀浅白梅花斑，见人只竖耳遥望片刻，松风起处偶闻清亮鹿鸣。', 'stag'),
+  'mountain-macaque': entry('animals', '云岭山猕', '灵巧山猕结伴栖于飞瀑崖石与云樵松岭之间，卷尾轻跃、歪头窥客，空山间偶有清脆啼声相和。', 'animal'),
+  'mountain-hawk': entry('animals', '盘空苍鹰', '宽翼苍鹰借群峰暖流盘旋于重峦云隙之上，长风舒翅少拍而行，偶发清啸荡开山谷辽阔之意。', 'bird'),
+  'mountain-partridge': entry('animals', '竹林山鹧', '身圆羽褐的山鹧鸪喜在药庐竹坞与茶坡落叶间觅籽，闻脚步近便扑棱振翅跃入翠竹深处。', 'bird'),
+  'mountain-crane': entry('animals', '涧畔仙鹤', '丹顶白鹤涉立北涧飞潭与冷泉浅水之间，霜羽墨尾、修颈俯饮清泉，举步从容如画。', 'crane'),
+  'village-alleys': entry('landforms', '桃源曲巷', '干道之外复辟西厢曲巷、穿院横径与四山盘道，石阶绕竹、青石指津，步移景异皆通幽处。', 'qianmo')
 });
 export function catalogueEntry(id) {
   return Object.prototype.hasOwnProperty.call(CATALOGUE, id) ? CATALOGUE[id] : null;

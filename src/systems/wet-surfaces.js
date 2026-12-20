@@ -16,7 +16,7 @@ const BEGIN_VERTEX = '#include <begin_vertex>';
 const OPAQUE_FRAGMENT = '#include <opaque_fragment>';
 
 const TARGET_ROOF_RE = /^(houses-tiles|houses-roof)$/i;
-const TARGET_STONE_RE = /^(lane-stones|village-road|village-spurs|qianmo-paths-ground|hinterland-paths|leisure-grove-solid|valley-borderlands-ground|qin-han-completion-static)$/i;
+const TARGET_STONE_RE = /^(lane-stones|village-road|village-spurs|qianmo-paths-ground|village-routes-ground|hinterland-paths|leisure-grove-solid|valley-borderlands-ground|qin-han-completion-static)$/i;
 const TARGET_GROUND_RE = /^(terrain|ground-patch)$/i;
 
 const VERT_HEADER_GLSL = /* glsl */`
@@ -162,7 +162,7 @@ function roleForMesh(name) {
   return 0;
 }
 
-export function createWetSurfaces({ terrain, village, scatter, hinterland, qianmoPaths, leisureGrove, valleyBorderlands, qinHanCompletion, sky } = {}) {
+export function createWetSurfaces({ terrain, village, scatter, hinterland, qianmoPaths, villageRoutes, leisureGrove, valleyBorderlands, qinHanCompletion, sky } = {}) {
   let disposed = false;
   let compileCount = 0;
   let wetness = 0;
@@ -224,6 +224,7 @@ export function createWetSurfaces({ terrain, village, scatter, hinterland, qianm
     unwrapRoot(scatter),
     unwrapRoot(hinterland),
     unwrapRoot(qianmoPaths),
+    unwrapRoot(villageRoutes),
     unwrapRoot(leisureGrove),
     unwrapRoot(valleyBorderlands || leisureGrove?.valleyBorderlands),
     unwrapRoot(qinHanCompletion)

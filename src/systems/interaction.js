@@ -41,6 +41,9 @@ export function createInteraction(cfg, script, people, fauna, field, player, sou
   let talkRepliesEl = null;
   let talkCloseBtn = null;
   let dialogueDirector = null;
+  let seasonalFauna = null;
+  let mountainVillageFauna = null;
+  let onAnimalObserved = null;
 
   function closeTalk() {
     talkTimer = 0;
@@ -95,6 +98,18 @@ export function createInteraction(cfg, script, people, fauna, field, player, sou
   let disposed = false;
 
   function infoFor(kind, ref) {
+    if (kind === 'seasonal_fauna') {
+      return {
+        name: ref?.name || '时令生灵',
+        lines: ref?.lines || []
+      };
+    }
+    if (kind === 'mv_fauna') {
+      return {
+        name: ref?.name || '桃源生灵',
+        lines: []
+      };
+    }
     const isHuman = kind === 'person' || kind === 'community';
     const cacheKey = isHuman ? 'r:' + (ref.role || 'villager') : 'a:' + kind;
     let info = infoCache.get(cacheKey);
@@ -163,7 +178,12 @@ export function createInteraction(cfg, script, people, fauna, field, player, sou
 
   let lastCamera = null;
   function pickTarget(camera) {
-    if (disposed || player?.state?.godFlight || !interactionAllowed(null)) return null;
+    // 提示按钮本身获得键盘焦点时仍应保留候选与提示；键盘用户需要
+    // Tab 到「近观」再按回车。其余控件焦点仍按 interactionAllowed 暂停交互。
+    const promptFocused = document.activeElement === promptEl;
+    if (disposed || player?.state?.godFlight ||
+        (!promptFocused && !interactionAllowed(null)) ||
+        (promptFocused && mysteryUiPaused(document))) return null;
     const st = player.state;
     // 第一人称沿用相机眼位；第三人称相机在角色身后，近观判定必须回到角色身上
     const third = st.view === 'third';
@@ -240,6 +260,30 @@ export function createInteraction(cfg, script, people, fauna, field, player, sou
         consider(a.kind, a, i, a.x, a.z, a.y, h, keyOfAnimal(a));
       }
     }
+    if (seasonalFauna && seasonalFauna.group?.visible !== false) {
+      const sfList = seasonalFauna.getActiveActors?.() || [];
+      const sfRangeSq = Math.max(rangeSq, 36);
+      for (let i = 0; i < sfList.length; i++) {
+        const a = sfList[i];
+        if (a.zone === 'interior' && seasonalFauna.interiorGroup?.visible === false) continue;
+        if (a.zone === 'exterior' && seasonalFauna.exteriorGroup?.visible === false) continue;
+        const dx = a.x - eyeX;
+        const dz = a.z - eyeZ;
+        if (dx * dx + dz * dz > sfRangeSq) continue;
+        consider('seasonal_fauna', a, i, a.x, a.z, a.y, a.height || 0.4, a.key);
+      }
+    }
+    if (mountainVillageFauna && mountainVillageFauna.group?.visible !== false) {
+      const mvList = mountainVillageFauna.getActiveActors?.() || [];
+      const mvRangeSq = Math.max(rangeSq, 36);
+      for (let i = 0; i < mvList.length; i++) {
+        const a = mvList[i];
+        const dx = a.x - eyeX;
+        const dz = a.z - eyeZ;
+        if (dx * dx + dz * dz > mvRangeSq) continue;
+        consider('mv_fauna', a, i, a.x, a.z, a.y, a.height || 0.4, a.key);
+      }
+    }
     const extra = mysteries?.pickTarget(camera, cfg);
     // One ranked candidate, one transaction. NPC wins exact ties.
     if (extra && (!best || extra.score < best.score)) best = extra;
@@ -248,38 +292,50 @@ export function createInteraction(cfg, script, people, fauna, field, player, sou
 
   function showPrompt(target) {
     if (!target) {
-      promptEl.classList.remove('show');
-      reticleEl.classList.remove('near');
+      if (promptEl.classList.contains('show')) promptEl.classList.remove('show');
+      if (reticleEl.classList.contains('near')) reticleEl.classList.remove('near');
       return;
     }
     const isHuman = target.kind === 'person' || target.kind === 'community';
+    // 文案未变时勿重建文本节点，否则逐帧 childList 变动会反复唤醒 HUD，令闲置不生效。
+    const setPromptText = text => {
+      if (promptTextEl.textContent !== text) promptTextEl.textContent = text;
+    };
     if (target.prompt) {
-      promptTextEl.textContent = target.prompt;
+      setPromptText(target.prompt);
     } else if (isHuman && dialogueDirector) {
       const cont = dialogueDirector.isOpenFor?.(target.key);
       const hint = cont ? null : dialogueDirector.getPromptHint?.(target);
-      promptTextEl.textContent = (cont ? '续谈 · ' : '交谈 · ') + target.label + (hint?.tag ? ' · ' + hint.tag : '');
+      setPromptText((cont ? '续谈 · ' : '交谈 · ') + target.label + (hint?.tag ? ' · ' + hint.tag : ''));
     } else if (target.kind === 'dog') {
-      promptTextEl.textContent = '轻抚唤犬 · ' + target.label;
+      setPromptText('轻抚唤犬 · ' + target.label);
     } else if (target.kind === 'ox') {
-      promptTextEl.textContent = '抚牛添草 · ' + target.label;
+      setPromptText('抚牛添草 · ' + target.label);
     } else if (target.kind === 'chicken') {
-      promptTextEl.textContent = '撒谷唤鸡 · ' + target.label;
+      setPromptText('撒谷唤鸡 · ' + target.label);
     } else if (target.kind === 'duck') {
-      promptTextEl.textContent = '临水看鸭 · ' + target.label;
+      setPromptText('临水看鸭 · ' + target.label);
     } else if (target.kind === 'bird') {
-      promptTextEl.textContent = '静看山雀 · ' + target.label;
+      setPromptText('静看山雀 · ' + target.label);
+    } else if (target.kind === 'seasonal_fauna') {
+      setPromptText('静观时令生灵 · ' + target.label);
+    } else if (target.kind === 'mv_fauna') {
+      const verb = target.ref?.verb || (target.ref?.mode === 'cat' ? '轻抚乡猫' : '静观山灵');
+      setPromptText(verb + ' · ' + target.label);
     } else {
-      promptTextEl.textContent = '近观 · ' + target.label;
+      setPromptText('近观 · ' + target.label);
     }
-    promptEl.classList.add('show');
-    reticleEl.classList.add('near');
+    if (!promptEl.classList.contains('show')) promptEl.classList.add('show');
+    if (!reticleEl.classList.contains('near')) reticleEl.classList.add('near');
   }
 
   function clearTalkUi() {
-    talkEl.classList.remove('show');
-    talkEl.classList.remove('has-replies');
-    document.body?.classList?.remove?.('talk-open', 'talk-replies-open');
+    if (talkEl.classList.contains('show')) talkEl.classList.remove('show');
+    if (talkEl.classList.contains('has-replies')) talkEl.classList.remove('has-replies');
+    const bodyClasses = document.body?.classList;
+    if (bodyClasses?.contains?.('talk-open') || bodyClasses?.contains?.('talk-replies-open')) {
+      bodyClasses.remove?.('talk-open', 'talk-replies-open');
+    }
     if (talkCloseBtn) talkCloseBtn.hidden = true;
     if (talkMetaEl) {
       talkMetaEl.textContent = '';
@@ -331,11 +387,12 @@ export function createInteraction(cfg, script, people, fauna, field, player, sou
         }
       }
     }
-    if (hasReplies) talkEl.classList.add('has-replies');
-    else talkEl.classList.remove('has-replies');
-    talkEl.classList.add('show');
-    document.body?.classList?.add?.('talk-open');
-    document.body?.classList?.toggle?.('talk-replies-open', hasReplies);
+    if (hasReplies && !talkEl.classList.contains('has-replies')) talkEl.classList.add('has-replies');
+    else if (!hasReplies && talkEl.classList.contains('has-replies')) talkEl.classList.remove('has-replies');
+    if (!talkEl.classList.contains('show')) talkEl.classList.add('show');
+    const bodyClasses = document.body?.classList;
+    if (bodyClasses && !bodyClasses.contains('talk-open')) bodyClasses.add('talk-open');
+    if (bodyClasses && bodyClasses.contains('talk-replies-open') !== hasReplies) bodyClasses.toggle?.('talk-replies-open', hasReplies);
     const baseSec = Math.max(4.2, (cfg.talkDuration || 5200) / 1000);
     const readSec = Math.min(12.5, Math.max(baseSec, 2.6 + String(line || '').length * 0.18));
     talkTimer = hasReplies ? 28 : readSec;
@@ -392,6 +449,43 @@ export function createInteraction(cfg, script, people, fauna, field, player, sou
       }
     }
 
+    if (target.kind === 'seasonal_fauna' && seasonalFauna) {
+      const res = seasonalFauna.react?.(target.key, player.state.x, player.state.z);
+      if (res) {
+        cooldowns.set(target.key, cfg.cooldown);
+        showTalk(res.name, res.line);
+        pushT = cfg.camera.duration;
+        talkCount += 1;
+        lastTalk = { key: target.key, name: res.name, line: res.line };
+        if (typeof onAnimalObserved === 'function') {
+          try { onAnimalObserved(res); } catch (_) {}
+        }
+        return lastTalk;
+      }
+    }
+
+    if (target.kind === 'mv_fauna' && mountainVillageFauna) {
+      const res = mountainVillageFauna.interactAt?.(player.state.x, player.state.z, target.ref?.speciesId);
+      if (res) {
+        cooldowns.set(target.key, cfg.cooldown);
+        showTalk(res.name, res.caption);
+        pushT = cfg.camera.duration;
+        talkCount += 1;
+        lastTalk = { key: target.key, name: res.name, line: res.caption };
+        if (typeof onAnimalObserved === 'function') {
+          try {
+            onAnimalObserved({
+              id: res.id,
+              name: res.name,
+              line: res.caption,
+              mode: res.mode
+            });
+          } catch (_) {}
+        }
+        return lastTalk;
+      }
+    }
+
     if (!target.lines.length) return null;
     const n = cursors.get(target.key) || 0;
     const line = target.lines[n % target.lines.length];
@@ -413,6 +507,15 @@ export function createInteraction(cfg, script, people, fauna, field, player, sou
   function onKeyDown(e) {
     if (disposed) return;
     const epilogueOpen = Boolean(document.body?.classList?.contains?.('epilogue-open'));
+    const focusInTalk = Boolean(talkEl?.contains?.(document.activeElement));
+    const talkCloseAllowed = focusInTalk
+      ? !mysteryUiPaused(document) && !document.body?.classList?.contains?.('god-flight')
+      : interactionAllowed(null);
+    if (e.code === 'Escape' && !epilogueOpen && talkEl?.classList?.contains?.('show') && talkCloseAllowed) {
+      e.preventDefault();
+      closeTalk();
+      return;
+    }
     if (dialogueDirector && talkEl.classList.contains('show') && !epilogueOpen) {
       const sess = dialogueDirector.getActiveSession?.();
       if (sess && sess.hasMore && sess.replies?.length && interactionAllowed(e)) {
@@ -442,10 +545,15 @@ export function createInteraction(cfg, script, people, fauna, field, player, sou
     interact(candidate);
   }
   function onPromptClick(e) {
-    if (disposed || player?.state?.godFlight || !interactionAllowed(null) || !promptEl?.classList?.contains?.('show')) return;
+    const fromPromptFocus = document.activeElement === promptEl &&
+      !mysteryUiPaused(document) && !document.body?.classList?.contains?.('god-flight');
+    if (disposed || player?.state?.godFlight || (!fromPromptFocus && !interactionAllowed(null)) || !promptEl?.classList?.contains?.('show')) return;
     e?.preventDefault?.();
     e?.stopPropagation?.();
     sound?.unlock?.();
+    // 键盘回车激活提示时，先把焦点交还漫游，再进入交互事务；
+    // 否则 interact() 内部的 interactionAllowed(null) 仍会因按钮持有焦点而拒绝。
+    if (fromPromptFocus) promptEl.blur?.();
     const candidate = (lastCamera ? pickTarget(lastCamera) : null) || focus;
     if (candidate) interact(candidate);
   }
@@ -497,7 +605,7 @@ export function createInteraction(cfg, script, people, fauna, field, player, sou
     if (disposed) return;
     lastCamera = camera;
     if (mysteryUiPaused()) { suspend(); return; }
-    if (talkTimer > 0) talkEl.classList.add('show');
+    if (talkTimer > 0 && !talkEl.classList.contains('show')) talkEl.classList.add('show');
     if (cooldowns.size) {
       for (const entry of cooldowns) {
         const left = entry[1] - dt;
@@ -585,6 +693,9 @@ export function createInteraction(cfg, script, people, fauna, field, player, sou
     applyCamera: applyCamera,
     interact: interact,
     setDialogueDirector: function (dir) { dialogueDirector = dir || null; },
+    setSeasonalFauna: function (sf) { seasonalFauna = sf || null; },
+    setMountainVillageFauna: function (mv) { mountainVillageFauna = mv || null; },
+    setOnAnimalObserved: function (cb) { onAnimalObserved = typeof cb === 'function' ? cb : null; },
     resetDialogue: function () { cursors.clear(); cooldowns.clear(); clearTalkUi(); dialogueDirector?.reset?.(); },
     getFocus: getFocus,
     getStats: getStats,

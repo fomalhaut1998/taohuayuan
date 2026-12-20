@@ -1,0 +1,387 @@
+{
+  "enabled": true,
+  "seed": 20261213,
+  "seasons": {
+    "spring": {
+      "label": "春深生灵",
+      "species": [
+        {
+          "id": "spring-oriole",
+          "name": "桃林黄鹂",
+          "locomotion": "fly_perch",
+          "sound": "chirp",
+          "scale": 1.12,
+          "speed": 2.4,
+          "height": 0.42,
+          "altitude": [2.2, 4.6],
+          "orbitRadius": [3.8, 7.2],
+          "palette": {
+            "body": "#E6BD42",
+            "belly": "#F5DF8A",
+            "wing": "#3A3F3B",
+            "accent": "#343935",
+            "beak": "#C97E4A"
+          },
+          "lines": [
+            "桃枝间一只金羽黄鹂斜掠而过，清啭两声又隐入粉白花影深处。",
+            "黄鹂见人驻足并不惊飞，只歪头轻抖墨羽，啼声如碎玉落溪。"
+          ],
+          "homes": [
+            { "x": 28, "z": -56, "zone": "interior" },
+            { "x": 38, "z": -98, "zone": "interior" },
+            { "x": 24, "z": -142, "zone": "interior" },
+            { "x": -14, "z": -128, "zone": "interior" },
+            { "x": 54, "z": -132, "zone": "interior" },
+            { "x": 34, "z": -186, "zone": "interior" },
+            { "x": 18, "z": 168, "zone": "exterior" },
+            { "x": 12, "z": 122, "zone": "exterior" },
+            { "x": 20, "z": 66, "zone": "exterior" }
+          ]
+        },
+        {
+          "id": "spring-mandarin-duck",
+          "name": "春池鸳鸯",
+          "locomotion": "swim_pair",
+          "sound": "quack",
+          "scale": 1.08,
+          "speed": 0.58,
+          "height": 0.34,
+          "orbitRadius": [2.4, 5.2],
+          "palette": {
+            "body": "#C97C42",
+            "belly": "#F0E8D8",
+            "wing": "#E0974A",
+            "accent": "#467669",
+            "crest": "#7C4552",
+            "beak": "#C75C46"
+          },
+          "lines": [
+            "暖池春水里一对鸳鸯并肩浮游，彩羽在水波间映出细碎金影。",
+            "沙暖水清，鸳鸯闻声轻拍橙红翅帆，双双划开两道柔和涟漪游向浅湾。"
+          ],
+          "homes": [
+            { "x": 64.2, "z": -148.4, "zone": "interior", "pairRole": 0 },
+            { "x": 65.4, "z": -147.8, "zone": "interior", "pairRole": 1 },
+            { "x": 72.0, "z": -155.2, "zone": "interior", "pairRole": 0 },
+            { "x": 73.1, "z": -154.5, "zone": "interior", "pairRole": 1 }
+          ]
+        },
+        {
+          "id": "spring-butterfly",
+          "name": "寻芳粉蝶",
+          "locomotion": "flutter",
+          "sound": null,
+          "scale": 1.15,
+          "speed": 1.15,
+          "height": 0.45,
+          "altitude": [0.65, 2.05],
+          "orbitRadius": [2.2, 4.4],
+          "palette": {
+            "body": "#48453E",
+            "wing": "#F0B0BC",
+            "wingLow": "#F6E7CA",
+            "accent": "#DFAD52"
+          },
+          "lines": [
+            "一对粉白蛱蝶绕着落英芳草翩跹起伏，翼尖仿佛沾了桃花淡粉。",
+            "轻风拂过巷口花丛，彩蝶收翅微歇片刻，又顺着暖风飘向田埂。"
+          ],
+          "homes": [
+            { "x": 27, "z": -66, "zone": "interior" },
+            { "x": 35, "z": -110, "zone": "interior" },
+            { "x": 14, "z": -108, "zone": "interior" },
+            { "x": -18, "z": -134, "zone": "interior" },
+            { "x": 51, "z": -118, "zone": "interior" },
+            { "x": 58, "z": -138, "zone": "interior" },
+            { "x": 25, "z": -168, "zone": "interior" },
+            { "x": 86, "z": -150, "zone": "interior" },
+            { "x": 22, "z": 182, "zone": "exterior" },
+            { "x": 14, "z": 142, "zone": "exterior" },
+            { "x": 18, "z": 92, "zone": "exterior" },
+            { "x": 24, "z": 36, "zone": "exterior" }
+          ]
+        }
+      ]
+    },
+    "summer": {
+      "label": "夏初生灵",
+      "species": [
+        {
+          "id": "summer-kingfisher",
+          "name": "荷塘翠鸟",
+          "locomotion": "skim_hover",
+          "sound": "chirp",
+          "scale": 1.16,
+          "speed": 2.9,
+          "height": 0.36,
+          "altitude": [0.95, 2.55],
+          "orbitRadius": [3.5, 6.8],
+          "palette": {
+            "body": "#2F8A7D",
+            "belly": "#CF703E",
+            "wing": "#4BA8A0",
+            "accent": "#F0E8D4",
+            "beak": "#3C3834"
+          },
+          "lines": [
+            "翠鸟如一抹石绿流光掠过荷盖，在清潭上空振翅悬停片刻，似在窥鱼。",
+            "长喙翠羽映着夏日天光，它轻鸣一声便贴水疾掠，直飞向水碓清渠。"
+          ],
+          "homes": [
+            { "x": 63, "z": -146, "zone": "interior" },
+            { "x": 74, "z": -156, "zone": "interior" },
+            { "x": 60, "z": -155, "zone": "interior" },
+            { "x": 108, "z": -84, "zone": "interior" },
+            { "x": 146, "z": -123, "zone": "interior" }
+          ]
+        },
+        {
+          "id": "summer-frog",
+          "name": "荷畔青蛙",
+          "locomotion": "hop_shore",
+          "sound": "frog",
+          "scale": 1.18,
+          "speed": 0.92,
+          "height": 0.24,
+          "orbitRadius": [1.8, 3.2],
+          "palette": {
+            "body": "#578C4A",
+            "belly": "#E4DFC4",
+            "wing": "#3F6D39",
+            "accent": "#D4AE4A"
+          },
+          "lines": [
+            "池边青苔上伏着一只翠绿雨蛙，见你行近鼓起喉囊呱呱两声，纵身一跃。",
+            "夏荷田田，浅岸青蛙趁着凉荫一跳一停，溅起细小水声便隐入草际。"
+          ],
+          "homes": [
+            { "x": 58.6, "z": -146.5, "zone": "interior" },
+            { "x": 62.0, "z": -160.8, "zone": "interior" },
+            { "x": 76.2, "z": -144.2, "zone": "interior" },
+            { "x": 77.6, "z": -157.8, "zone": "interior" },
+            { "x": 108.5, "z": -80.2, "zone": "interior" },
+            { "x": 27.2, "z": -220.4, "zone": "interior" }
+          ]
+        },
+        {
+          "id": "summer-damselfly",
+          "name": "碧翼豆娘",
+          "locomotion": "flutter",
+          "sound": null,
+          "scale": 1.2,
+          "speed": 1.45,
+          "height": 0.40,
+          "altitude": [0.42, 1.45],
+          "orbitRadius": [2.0, 4.2],
+          "palette": {
+            "body": "#42968B",
+            "wing": "#C4E4DC",
+            "wingLow": "#9FD0C7",
+            "accent": "#2E6A65"
+          },
+          "lines": [
+            "纤细的碧青豆娘舒展四翼，轻盈悬停在夏荷与蒲草梢头，微微点水。",
+            "蝉声悠长，水岸边几只碧翼豆娘穿行于清荫之间，似夏日池塘的细笔点翠。"
+          ],
+          "homes": [
+            { "x": 60, "z": -149, "zone": "interior" },
+            { "x": 69, "z": -142, "zone": "interior" },
+            { "x": 76, "z": -151, "zone": "interior" },
+            { "x": 67, "z": -161, "zone": "interior" },
+            { "x": 110, "z": -86, "zone": "interior" },
+            { "x": 54, "z": -131, "zone": "interior" },
+            { "x": 26, "z": -224, "zone": "interior" },
+            { "x": 148, "z": -124, "zone": "interior" },
+            { "x": 11, "z": 170, "zone": "exterior" },
+            { "x": 14, "z": 102, "zone": "exterior" }
+          ]
+        }
+      ]
+    },
+    "autumn": {
+      "label": "秋熟生灵",
+      "species": [
+        {
+          "id": "autumn-pheasant",
+          "name": "禾田山雉",
+          "locomotion": "ground_strut",
+          "sound": "cluck",
+          "scale": 1.12,
+          "speed": 1.05,
+          "height": 0.44,
+          "orbitRadius": [4.0, 6.8],
+          "palette": {
+            "body": "#B86038",
+            "belly": "#8D4D2E",
+            "wing": "#C9944E",
+            "neck": "#3A644F",
+            "collar": "#F0EADB",
+            "cheek": "#C84B3A",
+            "tail": "#A67C46"
+          },
+          "lines": [
+            "金粟田埂旁一只长尾山雉昂首踱步，铜红锦羽在秋阳里分外明艳。",
+            "山雉啄了几粒散落稻穗，见客行近便拖着修长花尾轻快窜入秋草深处。"
+          ],
+          "homes": [
+            { "x": 49.5, "z": -84, "zone": "interior" },
+            { "x": 69, "z": -114, "zone": "interior" },
+            { "x": 88, "z": -150, "zone": "interior" },
+            { "x": 52, "z": -190, "zone": "interior" },
+            { "x": 96, "z": -176, "zone": "interior" }
+          ]
+        },
+        {
+          "id": "autumn-squirrel",
+          "name": "栗林松鼠",
+          "locomotion": "ground_hop",
+          "sound": null,
+          "scale": 1.14,
+          "speed": 1.55,
+          "height": 0.34,
+          "orbitRadius": [3.6, 6.2],
+          "palette": {
+            "body": "#A85D35",
+            "belly": "#EADAC0",
+            "tail": "#C57846",
+            "accent": "#5A3B28"
+          },
+          "lines": [
+            "蓬松大尾的赤毛松鼠捧着秋栗轻跳两步，见你走近立起身子机灵张望。",
+            "秋风摇落板栗，林下松鼠拖着卷翘尾巴沿老树根与篱墙敏捷蹿行。"
+          ],
+          "homes": [
+            { "x": -16, "z": -126, "zone": "interior" },
+            { "x": -26, "z": -146, "zone": "interior" },
+            { "x": 12, "z": -98, "zone": "interior" },
+            { "x": 10, "z": -146, "zone": "interior" },
+            { "x": -22, "z": -180, "zone": "interior" },
+            { "x": 38, "z": -198, "zone": "interior" }
+          ]
+        },
+        {
+          "id": "autumn-waxwing",
+          "name": "霜林秋雀",
+          "locomotion": "fly_perch",
+          "sound": "chirp",
+          "scale": 1.12,
+          "speed": 2.25,
+          "height": 0.38,
+          "altitude": [2.0, 4.4],
+          "orbitRadius": [3.5, 6.6],
+          "palette": {
+            "body": "#C79468",
+            "belly": "#EADCC7",
+            "wing": "#5A504A",
+            "accent": "#CC5844",
+            "beak": "#D8AD4C"
+          },
+          "lines": [
+            "几只顶着俏丽羽冠的秋雀栖在红枫霜枝间，翅尖一点朱色随风轻颤。",
+            "秋高气爽，霜林秋雀结伴掠过屋檐与柿树，留下几声清细鸣啭。"
+          ],
+          "homes": [
+            { "x": 32, "z": -74, "zone": "interior" },
+            { "x": -10, "z": -138, "zone": "interior" },
+            { "x": 45, "z": -128, "zone": "interior" },
+            { "x": 86, "z": -166, "zone": "interior" },
+            { "x": 20, "z": -196, "zone": "interior" },
+            { "x": 18, "z": 152, "zone": "exterior" },
+            { "x": 16, "z": 86, "zone": "exterior" }
+          ]
+        }
+      ]
+    },
+    "winter": {
+      "label": "冬寂生灵",
+      "species": [
+        {
+          "id": "winter-hare",
+          "name": "踏雪白兔",
+          "locomotion": "ground_hop",
+          "sound": null,
+          "scale": 1.12,
+          "speed": 1.38,
+          "height": 0.38,
+          "orbitRadius": [3.8, 6.6],
+          "palette": {
+            "body": "#F0EDE5",
+            "belly": "#D9D2C5",
+            "accent": "#46433F",
+            "nose": "#D8A4A0"
+          },
+          "lines": [
+            "雪地上几步梅花轻印，一只墨尖长耳的白兔竖起双耳打量你片刻，又轻跃入竹丛。",
+            "冬寂素雪间白兔毛色浑然如雪，只露一对乌亮圆眼与微微抖动的长耳。"
+          ],
+          "homes": [
+            { "x": 12, "z": -86, "zone": "interior" },
+            { "x": -14, "z": -132, "zone": "interior" },
+            { "x": 50, "z": -118, "zone": "interior" },
+            { "x": 28, "z": -166, "zone": "interior" },
+            { "x": 82, "z": -160, "zone": "interior" },
+            { "x": -22, "z": -176, "zone": "interior" }
+          ]
+        },
+        {
+          "id": "winter-fox",
+          "name": "雪岭赤狐",
+          "locomotion": "ground_trot",
+          "sound": null,
+          "scale": 1.08,
+          "speed": 1.65,
+          "height": 0.56,
+          "orbitRadius": [5.5, 9.2],
+          "palette": {
+            "body": "#C75E34",
+            "belly": "#F1EAE0",
+            "tailTip": "#F4F1EA",
+            "accent": "#433C37"
+          },
+          "lines": [
+            "素雪枯竹之间忽现一抹朱赭身影——赤狐缓步回眸，蓬松白尖长尾在雪面轻扫。",
+            "寒岭赤狐性子机敏却并不惧人，隔着几步驻足凝望，旋即踏雪轻快隐入松坡。"
+          ],
+          "homes": [
+            { "x": -24, "z": -116, "zone": "interior" },
+            { "x": -34, "z": -172, "zone": "interior" },
+            { "x": 96, "z": -144, "zone": "interior" },
+            { "x": 38, "z": -210, "zone": "interior" }
+          ]
+        },
+        {
+          "id": "winter-magpie",
+          "name": "寒枝喜鹊",
+          "locomotion": "fly_perch",
+          "sound": "chirp",
+          "scale": 1.15,
+          "speed": 2.15,
+          "height": 0.42,
+          "altitude": [1.8, 4.2],
+          "orbitRadius": [3.8, 7.0],
+          "palette": {
+            "body": "#3D434B",
+            "belly": "#F2EFE8",
+            "wing": "#3D556A",
+            "accent": "#ECE9E0",
+            "beak": "#4A4844"
+          },
+          "lines": [
+            "雪后晴光里一只黑白喜鹊翘着修长墨尾跃上寒枝，喳喳报晴，衬得冬村愈发清朗。",
+            "寒枝喜鹊扑棱棱掠过覆雪茅檐，腹羽素白、尾泛青蓝，给寂静冬日平添几分生气。"
+          ],
+          "homes": [
+            { "x": 29, "z": -64, "zone": "interior" },
+            { "x": 34, "z": -112, "zone": "interior" },
+            { "x": 24, "z": -148, "zone": "interior" },
+            { "x": 42, "z": -178, "zone": "interior" },
+            { "x": 14, "z": -192, "zone": "interior" },
+            { "x": 64, "z": -132, "zone": "interior" },
+            { "x": 20, "z": 162, "zone": "exterior" },
+            { "x": 16, "z": 98, "zone": "exterior" }
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,286 @@
+{
+  "enabled": true,
+  "seed": 20261214,
+  "palette": {
+    "alleyRoad": "#C2B18C",
+    "alleyVerge": "#819956",
+    "flagstone": "#9BA093",
+    "flagstoneDark": "#798075",
+    "flagstoneVerge": "#7A9454",
+    "mountainRoad": "#BDAE89",
+    "mountainVerge": "#748E50",
+    "waystone": "#8D9388",
+    "waystoneDark": "#686E65",
+    "moss": "#6A8652",
+    "timber": "#846848",
+    "timberDark": "#614B33"
+  },
+  "routes": [
+    {
+      "id": "alley-west-spine",
+      "name": "西厢曲巷",
+      "tier": "alley",
+      "kind": "earth",
+      "width": 1.38,
+      "points": [
+        [18.2, -55.0],
+        [10.2, -64.5],
+        [10.2, -80.0],
+        [10.8, -97.0],
+        [10.4, -114.0],
+        [9.4, -135.0],
+        [8.4, -155.0],
+        [6.8, -174.5],
+        [6.2, -193.0],
+        [13.8, -208.0],
+        [22.0, -212.0]
+      ]
+    },
+    {
+      "id": "lane-south-entry-west",
+      "name": "南口西巷",
+      "tier": "alley",
+      "kind": "flagstone",
+      "width": 1.32,
+      "points": [
+        [25.6, -46.0],
+        [17.5, -53.5],
+        [9.2, -57.5],
+        [-1.0, -64.0],
+        [-10.5, -74.0],
+        [-19.5, -83.0],
+        [-25.0, -89.0]
+      ]
+    },
+    {
+      "id": "lane-mid-south-cross",
+      "name": "桑荫横巷",
+      "tier": "alley",
+      "kind": "earth",
+      "width": 1.24,
+      "points": [
+        [32.4, -84.0],
+        [23.0, -83.5],
+        [11.0, -84.5],
+        [1.5, -92.5],
+        [-12.0, -96.5],
+        [-26.0, -102.0]
+      ]
+    },
+    {
+      "id": "lane-mill-orchard-cross",
+      "name": "石磨果林径",
+      "tier": "alley",
+      "kind": "flagstone",
+      "width": 1.24,
+      "points": [
+        [32.0, -126.0],
+        [22.5, -125.5],
+        [10.2, -124.5],
+        [8.5, -128.8],
+        [1.5, -129.0],
+        [-5.2, -123.5],
+        [-11.5, -114.0],
+        [-28.0, -118.0]
+      ]
+    },
+    {
+      "id": "lane-north-bamboo-cross",
+      "name": "北村竹坞横径",
+      "tier": "alley",
+      "kind": "earth",
+      "width": 1.24,
+      "points": [
+        [28.4, -166.5],
+        [18.8, -166.5],
+        [9.0, -164.5],
+        [-5.5, -161.5],
+        [-18.5, -159.5],
+        [-30.0, -158.0]
+      ]
+    },
+    {
+      "id": "lane-north-west-courtyard",
+      "name": "北舍穿竹巷",
+      "tier": "alley",
+      "kind": "flagstone",
+      "width": 1.20,
+      "points": [
+        [25.0, -185.5],
+        [16.0, -185.5],
+        [6.8, -185.0],
+        [-4.0, -182.0]
+      ]
+    },
+    {
+      "id": "orchard-diagonal-wander",
+      "name": "西畴梨雪斜径",
+      "tier": "orchard",
+      "kind": "earth",
+      "width": 1.18,
+      "points": [
+        [-4.0, -90.0],
+        [-11.5, -104.5],
+        [-14.5, -120.0],
+        [-15.5, -138.0],
+        [-15.5, -154.0],
+        [-10.5, -171.0],
+        [-4.0, -182.0]
+      ]
+    },
+    {
+      "id": "sw-south-altar-loop",
+      "name": "西南溪麓古道",
+      "tier": "mountain",
+      "kind": "earth",
+      "width": 1.32,
+      "points": [
+        [-25.0, -89.0],
+        [-44.0, -90.0],
+        [-70.0, -96.5],
+        [-94.5, -104.0],
+        [-114.5, -111.5]
+      ]
+    },
+    {
+      "id": "west-orchard-herbal-shortcut",
+      "name": "果林药庐幽径",
+      "tier": "mountain",
+      "kind": "flagstone",
+      "width": 1.22,
+      "points": [
+        [-30.0, -158.0],
+        [-32.5, -175.0],
+        [-32.0, -195.0],
+        [-27.5, -211.0],
+        [-21.0, -218.0]
+      ]
+    },
+    {
+      "id": "nw-deer-woodcutter-ridge",
+      "name": "西岭云松盘道",
+      "tier": "mountain",
+      "kind": "earth",
+      "width": 1.24,
+      "points": [
+        [-84.5, -181.5],
+        [-91.5, -195.5],
+        [-91.0, -214.0],
+        [-80.5, -228.5],
+        [-72.0, -234.5]
+      ]
+    },
+    {
+      "id": "se-bamboo-waterworks-trail",
+      "name": "南隅竹径通水碓",
+      "tier": "foothill",
+      "kind": "earth",
+      "width": 1.34,
+      "points": [
+        [27.5, -42.5],
+        [49.0, -45.5],
+        [74.0, -51.0],
+        [95.0, -61.5],
+        [105.5, -72.0],
+        [110.5, -79.5]
+      ]
+    },
+    {
+      "id": "east-waterworks-bridge-trail",
+      "name": "水碓东涧山径",
+      "tier": "mountain",
+      "kind": "flagstone",
+      "width": 1.28,
+      "points": [
+        [114.5, -83.5],
+        [123.5, -93.5],
+        [126.2, -104.5],
+        [132.5, -114.0],
+        [142.5, -119.5],
+        [147.2, -122.2]
+      ]
+    },
+    {
+      "id": "east-waterworks-stele-climb",
+      "name": "水碓盘坡古碑径",
+      "tier": "mountain",
+      "kind": "earth",
+      "width": 1.22,
+      "points": [
+        [116.5, -86.5],
+        [123.5, -106.5],
+        [124.5, -126.5],
+        [125.0, -141.5],
+        [126.2, -148.5]
+      ]
+    },
+    {
+      "id": "se-foothill-tea-bypass",
+      "name": "东南松岭茶道",
+      "tier": "mountain",
+      "kind": "earth",
+      "width": 1.24,
+      "points": [
+        [136.5, -105.5],
+        [152.5, -99.0],
+        [168.5, -103.5],
+        [180.5, -111.5]
+      ]
+    },
+    {
+      "id": "north-terrace-contour-walk",
+      "name": "层梯观水石径",
+      "tier": "mountain",
+      "kind": "flagstone",
+      "width": 1.24,
+      "points": [
+        [27.5, -221.5],
+        [41.0, -219.5],
+        [56.0, -220.5],
+        [70.0, -227.5],
+        [79.5, -234.0]
+      ]
+    },
+    {
+      "id": "north-cascade-herbal-gorge",
+      "name": "飞瀑药庐竹涧径",
+      "tier": "mountain",
+      "kind": "flagstone",
+      "width": 1.22,
+      "points": [
+        [17.5, -239.5],
+        [7.5, -238.5],
+        [-4.5, -233.5],
+        [-14.0, -225.5]
+      ]
+    },
+    {
+      "id": "north-high-ridge-kiln-trail",
+      "name": "北岭冷泉古窑高道",
+      "tier": "mountain",
+      "kind": "earth",
+      "width": 1.26,
+      "points": [
+        [65.5, -292.5],
+        [88.5, -279.0],
+        [111.5, -259.5],
+        [126.5, -241.5],
+        [134.8, -224.0]
+      ]
+    },
+    {
+      "id": "nw-woodcutter-study-traverse",
+      "name": "西北松岭通幽道",
+      "tier": "mountain",
+      "kind": "earth",
+      "width": 1.26,
+      "points": [
+        [-62.5, -237.5],
+        [-40.5, -251.5],
+        [-10.5, -264.0],
+        [22.0, -276.0],
+        [52.0, -291.0]
+      ]
+    }
+  ]
+}

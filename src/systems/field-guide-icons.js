@@ -1122,6 +1122,205 @@ const ENTRY_ICONS = {
     '<ellipse cx="80" cy="66" rx="36" ry="15" fill="url(#g-slate)"/>' +
     '<ellipse cx="80" cy="66" rx="29" ry="10.5" fill="url(#g-lacquer)"/>' +
     '<path d="M32 64C36 60 42 62 46 66M128 64C124 60 118 62 114 66" stroke="#e4b870" stroke-width="1.2" opacity=".82"/>'
+  ],
+  'spring-oriole': ['blossom',
+    '<path d="M20 112C54 102 98 92 142 82" stroke="#7d5838" stroke-width="2.2"/>' +
+    '<circle cx="126" cy="80" r="6" fill="url(#g-petal)"/><circle cx="38" cy="102" r="5" fill="url(#g-petal)"/>' +
+    '<path fill="url(#g-slate)" d="M52 80L22 92L26 98L59 88Z"/>' +
+    '<path fill="url(#g-gold)" d="M52 78C55 60 72 47 93 48C105 49 112 56 110 66C108 81 92 92 73 90C62 89 52 84 52 78Z"/>' +
+    '<path fill="url(#g-slate)" d="M58 75C68 65 84 62 96 67C91 77 75 82 58 75Z"/>' +
+    '<path d="M94 55C99 54 105 55 109 57" stroke="#2f3531" stroke-width="2.2"/>' +
+    '<path fill="url(#g-clay)" d="M109 54L122 57L109 61Z"/>' +
+    '<circle cx="101" cy="54" r="2.2" fill="#252c27" stroke="none"/>' +
+    '<path d="M77 90L75 102M86 88L88 100" stroke="#5b4432" stroke-width="1.35"/>'
+  ],
+  'spring-mandarin-duck': ['water',
+    '<path d="M18 112C52 106 96 116 142 108M34 122C66 118 102 124 130 119" stroke="#6aa5a0" stroke-width="1.2" opacity=".6"/>' +
+    '<path fill="url(#g-fur)" d="M36 96C34 80 48 70 72 70C92 70 108 78 114 90C110 100 94 106 72 106C50 106 38 102 36 96Z"/>' +
+    '<path fill="url(#g-gold)" d="M56 76L66 44L82 56L76 84Z"/>' +
+    '<path fill="url(#g-lacquer)" d="M90 74C98 76 108 82 114 90C106 95 96 96 88 92Z"/>' +
+    '<path fill="url(#g-pine)" d="M94 74C94 56 102 44 114 44C122 44 126 50 124 58C121 66 114 74 106 78Z"/>' +
+    '<path fill="url(#g-ivory)" stroke="none" d="M105 49C112 48 118 50 122 53C118 56 111 55 105 53Z"/>' +
+    '<path fill="url(#g-lacquer)" d="M122 54L135 58L122 61Z"/>' +
+    '<circle cx="115" cy="52" r="2.1" fill="#252b27" stroke="none"/>'
+  ],
+  'spring-butterfly': ['blossom',
+    '<path fill="url(#g-petal)" d="M77 68C58 40 30 30 22 46C16 58 34 74 58 76C67 77 73 75 77 72Z"/>' +
+    '<path fill="url(#g-petal)" d="M83 68C102 40 130 30 138 46C144 58 126 74 102 76C93 77 87 75 83 72Z"/>' +
+    '<path fill="url(#g-ivory)" d="M77 75C58 76 38 86 42 100C46 112 64 108 75 90Z"/>' +
+    '<path fill="url(#g-ivory)" d="M83 75C102 76 122 86 118 100C114 112 96 108 85 90Z"/>' +
+    '<circle cx="46" cy="56" r="5" fill="url(#g-gold)" stroke="none" opacity=".82"/>' +
+    '<circle cx="114" cy="56" r="5" fill="url(#g-gold)" stroke="none" opacity=".82"/>' +
+    '<path fill="url(#g-slate)" d="M77 56C77 52 83 52 83 56L82 96C82 99 78 99 78 96Z"/>' +
+    '<path d="M78 54C74 44 68 38 64 38M82 54C86 44 92 38 96 38" stroke-width="1.2"/>'
+  ],
+  'summer-kingfisher': ['water',
+    '<path d="M22 114C56 106 100 98 136 92" stroke="#6c5238" stroke-width="2.1"/>' +
+    '<path fill="url(#g-water)" d="M54 84L34 94L38 99L60 90Z"/>' +
+    '<path fill="url(#g-clay)" d="M58 86C62 72 78 64 96 68C104 70 106 82 98 90C86 96 68 95 58 86Z"/>' +
+    '<path fill="url(#g-indigo)" d="M54 83C58 62 76 46 98 48C107 49 112 56 108 65C97 65 86 70 76 76C68 81 60 84 54 83Z"/>' +
+    '<path fill="url(#g-water)" d="M62 79C72 68 86 64 96 68C90 77 76 82 62 79Z"/>' +
+    '<path fill="url(#g-slate)" d="M108 54L138 60L107 62Z"/>' +
+    '<circle cx="100" cy="54" r="2.2" fill="#232a26" stroke="none"/>' +
+    '<path d="M78 92L76 104M86 91L88 102" stroke="#a65239" stroke-width="1.45"/>'
+  ],
+  'summer-frog': ['green',
+    '<ellipse cx="80" cy="112" rx="50" ry="15" fill="url(#g-leaf)"/>' +
+    '<path d="M80 112L126 107" stroke="#48724e" stroke-width="1.1" opacity=".7"/>' +
+    '<path fill="url(#g-leaf)" d="M46 96C44 74 62 58 86 58C106 58 118 70 116 86C114 98 98 106 76 106C58 106 47 102 46 96Z"/>' +
+    '<path fill="url(#g-ivory)" stroke="none" opacity=".82" d="M64 98C78 104 98 102 110 92C102 91 84 91 64 98Z"/>' +
+    '<path fill="url(#g-pine)" d="M44 96C34 88 38 74 52 76C58 77 62 88 54 102L38 106Z"/>' +
+    '<circle cx="94" cy="59" r="6.5" fill="url(#g-gold)"/>' +
+    '<circle cx="107" cy="61" r="6.5" fill="url(#g-gold)"/>' +
+    '<circle cx="95" cy="58.5" r="2.6" fill="#252c27" stroke="none"/>' +
+    '<circle cx="108" cy="60.5" r="2.6" fill="#252c27" stroke="none"/>'
+  ],
+  'summer-damselfly': ['water',
+    '<path d="M26 122C36 100 50 86 64 76" stroke="#5a8052" stroke-width="1.7"/>' +
+    '<path fill="url(#g-water)" fill-opacity=".68" d="M78 60C58 46 34 40 24 46C20 50 32 60 54 64C64 66 72 65 78 63Z"/>' +
+    '<path fill="url(#g-water)" fill-opacity=".68" d="M82 60C102 46 126 40 136 46C140 50 128 60 106 64C96 66 88 65 82 63Z"/>' +
+    '<path fill="url(#g-water)" fill-opacity=".52" d="M78 66C60 64 40 68 34 74C32 78 44 82 60 76C68 73 74 70 78 68Z"/>' +
+    '<path fill="url(#g-water)" fill-opacity=".52" d="M82 66C100 64 120 68 126 74C128 78 116 82 100 76C92 73 86 70 82 68Z"/>' +
+    '<path fill="url(#g-indigo)" d="M77 48C77 44 83 44 83 48L81.5 118C81.2 121 78.8 121 78.5 118Z"/>' +
+    '<circle cx="76.5" cy="43" r="4" fill="url(#g-water)"/><circle cx="83.5" cy="43" r="4" fill="url(#g-water)"/>'
+  ],
+  'autumn-pheasant': ['gold',
+    SHADOW +
+    '<path fill="url(#g-fur)" d="M58 84L14 102L18 109L68 92Z"/>' +
+    '<path fill="url(#g-clay)" d="M56 84C56 66 72 56 94 58C108 60 116 70 112 82C108 94 92 98 72 95C62 94 56 90 56 84Z"/>' +
+    '<path fill="url(#g-gold)" d="M64 82C74 71 90 68 102 74C96 84 80 88 64 82Z"/>' +
+    '<path fill="url(#g-pine)" d="M100 64C102 48 110 38 120 40C128 41 131 48 128 55C124 62 114 68 106 70Z"/>' +
+    '<path d="M101 58C107 59 113 58 118 56" stroke="#f5f0e2" stroke-width="2.6"/>' +
+    '<ellipse cx="122" cy="48" rx="4.5" ry="3.2" fill="url(#g-lacquer)" stroke="none"/>' +
+    '<path fill="url(#g-gold)" d="M128 47L140 50L128 53Z"/>' +
+    '<circle cx="123" cy="47" r="1.9" fill="#252c27" stroke="none"/>' +
+    '<path d="M80 95L78 116M92 94L94 116M72 116H85M88 116H100" stroke="#6c5842" stroke-width="1.6"/>'
+  ],
+  'autumn-squirrel': ['ochre',
+    SHADOW +
+    '<path fill="url(#g-clay)" d="M58 94C32 90 22 66 32 44C40 28 58 26 66 36C72 44 66 56 58 58C50 60 50 74 62 84Z"/>' +
+    '<path fill="url(#g-clay)" d="M58 98C56 78 70 64 88 64C102 64 112 74 112 88C112 102 98 112 78 112C66 112 58 106 58 98Z"/>' +
+    '<path fill="url(#g-fur-l)" stroke="none" d="M88 76C98 78 106 86 106 98C98 104 86 104 80 96C80 86 84 80 88 76Z"/>' +
+    '<path fill="url(#g-clay)" d="M90 66C90 52 102 44 114 48C124 51 128 58 124 65C118 72 104 74 92 70Z"/>' +
+    '<path fill="url(#g-clay)" d="M98 48L96 36L106 46Z"/>' +
+    '<circle cx="114" cy="56" r="2.3" fill="#262c27" stroke="none"/>' +
+    '<circle cx="125" cy="60" r="2" fill="#262c27" stroke="none"/>' +
+    '<path d="M104 78L114 82L108 88" stroke="#6e4429" stroke-width="1.6"/>'
+  ],
+  'autumn-waxwing': ['gold',
+    '<path d="M20 112C54 102 98 92 142 82" stroke="#785236" stroke-width="2.1"/>' +
+    '<path fill="url(#g-lacquer)" d="M122 86C128 74 139 71 146 76C140 86 130 89 122 86Z"/>' +
+    '<path fill="url(#g-slate)" d="M52 80L24 92L28 97L59 88Z"/>' +
+    '<path d="M24 92L28 97" stroke="#dfad44" stroke-width="3.2"/>' +
+    '<path fill="url(#g-fur)" d="M54 78C57 60 73 48 93 49C105 50 112 57 110 67C108 81 93 92 74 90C63 89 54 84 54 78Z"/>' +
+    '<path fill="url(#g-fur)" d="M95 49L82 34L103 46Z"/>' +
+    '<path fill="url(#g-slate)" d="M62 75C72 65 86 63 97 68C91 77 77 82 62 75Z"/>' +
+    '<circle cx="72" cy="76" r="3" fill="url(#g-lacquer)" stroke="none"/>' +
+    '<path fill="url(#g-slate)" d="M109 55L120 58L109 61Z"/>' +
+    '<circle cx="101" cy="54" r="2.2" fill="#252c27" stroke="none"/>' +
+    '<path d="M77 90L75 102M86 89L88 100" stroke="#5b4432" stroke-width="1.35"/>'
+  ],
+  'winter-hare': ['stone',
+    SHADOW +
+    '<circle cx="42" cy="96" r="8" fill="url(#g-ivory)"/>' +
+    '<path fill="url(#g-ivory)" d="M44 96C42 74 60 58 84 60C102 62 114 72 116 88C118 102 104 114 82 114C60 114 45 108 44 96Z"/>' +
+    '<path fill="url(#g-ivory)" d="M92 66C92 52 104 44 116 48C126 52 130 62 124 70C118 76 104 76 94 72Z"/>' +
+    '<path fill="url(#g-ivory)" d="M98 49C92 32 88 20 94 18C100 16 106 28 108 46Z"/>' +
+    '<path fill="url(#g-ivory)" d="M106 49C106 32 108 20 114 20C120 20 120 34 115 48Z"/>' +
+    '<path fill="url(#g-slate)" stroke="none" d="M91 25C91 20 93 18 96 19C98 20 99 24 100 28Z"/>' +
+    '<path fill="url(#g-slate)" stroke="none" d="M109 26C110 21 113 20 116 21C118 22 118 26 117 30Z"/>' +
+    '<circle cx="115" cy="57" r="2.5" fill="#252c27" stroke="none"/>' +
+    '<circle cx="126" cy="63" r="2.1" fill="#d99a98" stroke="none"/>'
+  ],
+  'winter-fox': ['stone',
+    SHADOW +
+    '<path fill="url(#g-lacquer)" d="M44 90C24 88 14 72 22 58C28 48 40 52 44 64C48 74 52 84 56 88Z"/>' +
+    '<path fill="url(#g-ivory)" stroke="none" d="M18 68C16 61 20 55 26 54C30 56 30 64 25 70Z"/>' +
+    '<path fill="url(#g-lacquer)" d="M48 92C48 72 64 62 88 64C102 65 112 62 118 54C122 48 130 50 138 56C140 58 138 62 132 64C124 68 118 76 114 86L112 116H104L102 92C90 94 74 94 64 92L58 116H50Z"/>' +
+    '<path fill="url(#g-ivory)" stroke="none" d="M96 74C104 72 112 72 116 78C112 86 104 92 94 90Z"/>' +
+    '<path fill="url(#g-lacquer)" d="M112 54L110 34L120 48Z"/><path fill="url(#g-lacquer)" d="M118 52L122 34L128 50Z"/>' +
+    '<path fill="url(#g-slate)" stroke="none" d="M110 40L110 34L115 41ZM121 40L122 34L125 41Z"/>' +
+    '<circle cx="125" cy="56" r="2.1" fill="#252c27" stroke="none"/>' +
+    '<circle cx="138" cy="58" r="2.1" fill="#252c27" stroke="none"/>'
+  ],
+  'winter-magpie': ['stone',
+    '<path d="M18 114C52 104 96 96 142 86" stroke="#6c5a4a" stroke-width="2.1"/>' +
+    '<path fill="url(#g-indigo)" d="M54 84L14 104L19 110L62 91Z"/>' +
+    '<path fill="url(#g-slate)" d="M54 80C56 62 72 48 94 49C106 50 113 57 110 67C107 82 92 92 73 90C62 89 54 85 54 80Z"/>' +
+    '<path fill="url(#g-ivory)" stroke="none" d="M64 80C74 74 88 73 98 78C94 87 80 91 66 87Z"/>' +
+    '<path fill="url(#g-ivory)" d="M72 66C82 62 92 62 98 66C92 71 80 72 72 66Z"/>' +
+    '<path fill="url(#g-slate)" d="M109 55L122 58L109 62Z"/>' +
+    '<circle cx="101" cy="54" r="2.2" fill="#f5f3ec" stroke="none"/>' +
+    '<circle cx="101" cy="54" r="1.3" fill="#232825" stroke="none"/>' +
+    '<path d="M78 90L76 104M87 89L89 102" stroke="#3c4246" stroke-width="1.45"/>'
+  ],
+  'village-cat': ['ochre',
+    SHADOW +
+    '<path d="M40 94C24 88 18 68 26 52C30 44 38 42 41 48" stroke="#8a643d" stroke-width="4.2" fill="none"/>' +
+    '<path fill="url(#g-fur)" d="M40 94C40 72 56 60 80 62C96 63 108 68 114 82C118 94 114 112 104 115H94L92 98C80 100 66 100 56 98L52 115H44C41 112 40 104 40 94Z"/>' +
+    '<path fill="url(#g-ivory)" stroke="none" d="M84 74C96 72 108 76 110 90C106 98 94 102 82 98Z"/>' +
+    '<path fill="url(#g-fur)" d="M88 64C88 46 102 36 118 40C130 43 136 55 130 66C124 76 106 78 92 72Z"/>' +
+    '<path fill="url(#g-fur)" d="M94 46L90 26L106 39Z"/><path fill="url(#g-fur)" d="M114 40L124 25L128 46Z"/>' +
+    '<path fill="url(#g-ivory)" stroke="none" d="M108 58C116 56 124 58 126 64C122 69 112 70 106 66Z"/>' +
+    '<circle cx="110" cy="53" r="2.2" fill="#252c27" stroke="none"/><circle cx="123" cy="54" r="2.2" fill="#252c27" stroke="none"/>' +
+    '<circle cx="117" cy="60" r="2.0" fill="#d98b82" stroke="none"/>' +
+    '<path d="M100 60L88 58M100 64L89 65M128 60L140 58M128 64L139 65" stroke="#5c4734" stroke-width="1.05"/>'
+  ],
+  'mountain-sika-deer': ['ochre',
+    SHADOW +
+    '<path fill="url(#g-fur)" d="M40 88C40 70 54 62 78 63C92 64 102 62 108 50L116 32C122 30 128 32 134 38C136 42 133 46 126 48L114 68C112 78 108 86 104 88L106 118H99L95 89C82 91 66 91 56 88L50 118H43L46 88Z"/>' +
+    '<path fill="url(#g-ivory)" stroke="none" d="M56 84C68 88 82 88 94 85C84 80 68 80 56 84Z"/>' +
+    '<circle cx="62" cy="72" r="2.6" fill="url(#g-ivory)" stroke="none"/><circle cx="74" cy="70" r="2.6" fill="url(#g-ivory)" stroke="none"/><circle cx="85" cy="73" r="2.4" fill="url(#g-ivory)" stroke="none"/><circle cx="68" cy="78" r="2.1" fill="url(#g-ivory)" stroke="none"/>' +
+    '<path d="M114 34C108 22 104 16 100 12M110 24L102 22M120 33C124 21 128 15 134 12M124 23L132 22" stroke="#7c6348" stroke-width="1.9"/>' +
+    '<path fill="url(#g-fur)" d="M110 38L102 30L112 34Z"/>' +
+    '<circle cx="123" cy="39" r="2.0" fill="#252c27" stroke="none"/>'
+  ],
+  'mountain-macaque': ['green',
+    SHADOW +
+    '<path d="M44 92C24 88 18 66 28 52C36 42 46 48 44 60" stroke="#7d5c3d" stroke-width="3.4" fill="none"/>' +
+    '<path fill="url(#g-fur)" d="M44 94C44 74 58 58 80 56C96 55 108 64 112 78C114 90 110 108 104 116H94L92 94C80 96 66 96 58 94L54 116H46Z"/>' +
+    '<path fill="url(#g-fur)" d="M84 54C84 38 98 30 112 34C124 38 128 50 122 60C114 70 96 70 86 62Z"/>' +
+    '<path fill="url(#g-peach)" stroke="none" opacity=".82" d="M98 44C106 40 118 42 121 52C120 60 110 64 100 60Z"/>' +
+    '<circle cx="106" cy="49" r="2.1" fill="#252c27" stroke="none"/><circle cx="116" cy="50" r="2.1" fill="#252c27" stroke="none"/>' +
+    '<path d="M108 57C111 59 114 59 116 57" stroke="#6d4c34" stroke-width="1.2"/>'
+  ],
+  'mountain-hawk': ['gold',
+    '<path fill="url(#g-slate)" d="M18 52C44 46 66 52 80 64C94 52 116 46 142 52C130 68 112 78 90 80L80 96L70 80C48 78 30 68 18 52Z"/>' +
+    '<path fill="url(#g-fur)" d="M30 56C50 54 66 60 80 70C94 60 110 54 130 56C120 66 106 73 90 74L80 86L70 74C54 73 40 66 30 56Z"/>' +
+    '<path fill="url(#g-fur)" d="M68 80L60 112L80 104L100 112L92 80Z"/>' +
+    '<path fill="url(#g-ivory)" d="M72 62C76 54 84 54 88 62C86 72 74 72 72 62Z"/>' +
+    '<path fill="url(#g-gold)" d="M77 56L80 46L83 56Z"/>' +
+    '<circle cx="77" cy="60" r="1.7" fill="#252c27" stroke="none"/><circle cx="83" cy="60" r="1.7" fill="#252c27" stroke="none"/>'
+  ],
+  'mountain-partridge': ['green',
+    SHADOW +
+    '<path fill="url(#g-fur)" d="M38 88C40 66 58 52 84 54C102 55 114 64 114 80C114 96 98 106 76 104C54 103 38 98 38 88Z"/>' +
+    '<path fill="url(#g-ivory)" stroke="none" opacity=".82" d="M84 64C96 62 108 66 110 78C104 88 92 92 80 88Z"/>' +
+    '<path fill="url(#g-fur)" d="M38 84L20 74L28 92L42 94Z"/>' +
+    '<path fill="url(#g-fur)" d="M92 56C94 42 106 36 118 40C126 44 126 54 118 60C110 64 98 64 92 56Z"/>' +
+    '<path fill="url(#g-gold)" d="M124 47L136 51L123 54Z"/>' +
+    '<circle cx="115" cy="47" r="2.1" fill="#252c27" stroke="none"/>' +
+    '<path d="M74 104L70 118M86 104L90 118M64 118H76M84 118H96" stroke="#85653d" stroke-width="1.6"/>'
+  ],
+  'mountain-crane': ['water',
+    SHADOW +
+    '<path d="M74 88L70 120M86 88L90 120M64 120H76M84 120H96" stroke="#424a4c" stroke-width="1.7"/>' +
+    '<path fill="url(#g-ivory)" d="M44 74C52 56 76 52 98 62C108 66 112 78 102 86C88 94 60 92 44 82Z"/>' +
+    '<path fill="url(#g-slate)" d="M44 74C34 78 26 86 24 94C36 92 48 88 58 84Z"/>' +
+    '<path d="M98 64C106 48 102 34 112 26" stroke="#3c4446" stroke-width="6.5" fill="none"/>' +
+    '<circle cx="114" cy="26" r="7.5" fill="url(#g-ivory)"/>' +
+    '<path fill="url(#g-lacquer)" stroke="none" d="M108 21C112 17 118 17 120 22C116 23 111 23 108 21Z"/>' +
+    '<path fill="url(#g-gold)" d="M121 25L142 29L120 31Z"/>' +
+    '<circle cx="116" cy="26" r="1.7" fill="#252c27" stroke="none"/>'
+  ],
+  'village-alleys': ['stone',
+    SHADOW +
+    '<path fill="url(#g-stone)" d="M22 118C44 96 62 82 78 66C92 52 108 42 136 34L142 42C116 52 102 64 90 78C76 94 60 108 44 122Z"/>' +
+    '<path fill="url(#g-thatch)" d="M68 78C54 68 38 62 20 58L24 50C44 54 62 62 76 72Z"/>' +
+    '<path fill="url(#g-thatch)" d="M88 74C104 82 120 92 138 104L132 112C114 98 98 88 82 80Z"/>' +
+    '<path fill="url(#g-stone)" d="M72 48H86V70H72Z"/>' +
+    '<path d="M40 108L56 94M64 86L76 74M98 58L116 46" stroke="#626a5e" stroke-width="1.1" opacity=".75"/>' +
+    '<path d="M112 72C116 62 122 56 128 54M118 76C124 68 130 64 136 62" stroke="#5a8052" stroke-width="1.6"/>'
   ]
 };
 

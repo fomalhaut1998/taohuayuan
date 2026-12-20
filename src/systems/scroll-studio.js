@@ -8,6 +8,7 @@ import {
 } from './scroll-colophons.js';
 import { isModalBusy, isEditableTarget, isVeilBlocking as sharedIsVeilBlocking } from './modal-state.js';
 import { SCROLL_COMMISSIONS, evaluateAllCommissions, getEarnedCommissionSeals } from './scroll-commissions.js';
+import { SERIF_FALLBACK, fontStack } from './ui-fonts.js';
 import wildsEggsCfg from '../data/wilds-easter-eggs.json' with { type: 'json' };
 
 export { CLASSICAL_COLOPHONS };
@@ -21,7 +22,6 @@ const MAX_EXPORT_SCALE = 2.5;
 const PREVIEW_THUMB_WIDTH = 800;
 const PREVIEW_THUMB_QUALITY = 0.86;
 const MAX_PANORAMIC_WIDTH = 12000;
-const SERIF_FONT = '"Songti SC", "STSong", "SimSun", "Noto Serif SC", serif';
 
 const HANDSCROLL_SIZE = { width: 1360, height: 820, heartX: 68, heartY: 50, heartW: 1224, heartH: 590 };
 const HANGING_SIZE = { width: 1280, height: 860, heartX: 72, heartY: 110, heartW: 940, heartH: 640 };
@@ -61,7 +61,7 @@ const STUDIO_CSS = `
   top: 18px;
   z-index: 8;
   padding: 8px 12px;
-  font-family: ${SERIF_FONT};
+  font-family: var(--font-serif);
   font-size: 13px;
   line-height: normal;
   letter-spacing: .18em;
@@ -130,7 +130,7 @@ body:has(#veil.ink-epilogue) #scroll-open {
   background: #f2ead9;
   border: 1px solid #a99a81;
   box-shadow: 0 22px 84px rgba(23, 26, 24, .56);
-  font-family: ${SERIF_FONT};
+  font-family: var(--font-serif);
   scrollbar-width: thin;
   scrollbar-color: rgba(128, 112, 88, 0.44) transparent;
 }
@@ -265,7 +265,7 @@ body:has(#veil.ink-epilogue) #scroll-open {
   letter-spacing: .1em;
 }
 .scroll-dialog__custom input {
-  font-family: ${SERIF_FONT};
+  font-family: var(--font-serif);
   font-size: 12.5px;
   letter-spacing: .08em;
   color: #2b251f;
@@ -301,7 +301,7 @@ body:has(#veil.ink-epilogue) #scroll-open {
   margin-right: 2px;
 }
 .scroll-quest-seal {
-  font-family: ${SERIF_FONT};
+  font-family: var(--font-serif);
   font-size: 11.5px;
   letter-spacing: .12em;
   padding: 3px 9px;
@@ -343,7 +343,7 @@ body:has(#veil.ink-epilogue) #scroll-open {
   margin-right: 2px;
 }
 .scroll-comm-pill {
-  font-family: ${SERIF_FONT};
+  font-family: var(--font-serif);
   font-size: 11.5px;
   letter-spacing: .1em;
   padding: 3px 9px;
@@ -673,7 +673,7 @@ function fallbackCanvas2DContext(cv) {
     strokeStyle: '#302c27',
     lineWidth: 1,
     globalAlpha: 1,
-    font: '16px serif',
+    font: '16px ' + SERIF_FALLBACK,
     textAlign: 'left',
     textBaseline: 'alphabetic',
     save() {},
@@ -945,13 +945,13 @@ function drawCinnabarSeal(ctx, x, y, size, sealText, paperBg, seed, sealStyle = 
   if (chars.length === 2) {
     // 二字闲章：竖列居中舒展排布
     const fontSize = Math.round(size * 0.36);
-    ctx.font = '600 ' + fontSize + 'px ' + SERIF_FONT;
+    ctx.font = '600 ' + fontSize + 'px ' + fontStack();
     ctx.fillText?.(chars[0], x + size * 0.50, y + size * 0.31);
     ctx.fillText?.(chars[1], x + size * 0.50, y + size * 0.70);
   } else {
     // 2x2 古印排字（右起竖读：右上0、右下1、左上2、左下3）
     const fontSize = Math.round(size * 0.31);
-    ctx.font = '600 ' + fontSize + 'px ' + SERIF_FONT;
+    ctx.font = '600 ' + fontSize + 'px ' + fontStack();
     const cRight = x + size * 0.70;
     const cLeft = x + size * 0.30;
     const rTop = y + size * 0.31;
@@ -1030,13 +1030,13 @@ function drawHandscrollMount(ctx, source, meta, scaleX = 1, scaleY = 1) {
   ctx.lineWidth = 1.1;
   ctx.strokeRect?.(heartX + 2, colY + 20, 12, 22);
   ctx.fillStyle = '#a8382b';
-  ctx.font = '10px ' + SERIF_FONT;
+  ctx.font = '10px ' + fontStack();
   ctx.textAlign = 'center';
   ctx.fillText?.('记', heartX + 8, colY + 31);
 
   ctx.textAlign = 'left';
   ctx.fillStyle = '#6a5946';
-  ctx.font = '15px ' + SERIF_FONT;
+  ctx.font = '15px ' + fontStack();
   ctx.fillText?.(meta.title, heartX + 24, colY + 31);
 
   const sealSize = 68;
@@ -1046,18 +1046,18 @@ function drawHandscrollMount(ctx, source, meta, scaleX = 1, scaleY = 1) {
   if (timeStamp) {
     ctx.textAlign = 'right';
     ctx.fillStyle = '#7c6b56';
-    ctx.font = '13px ' + SERIF_FONT;
+    ctx.font = '13px ' + fontStack();
     ctx.fillText?.(timeStamp, heartX + heartW - sealSize - 22, colY + 31);
     ctx.textAlign = 'left';
   }
 
   ctx.fillStyle = '#2b2621';
-  ctx.font = '23px ' + SERIF_FONT;
+  ctx.font = '23px ' + fontStack();
   ctx.fillText?.(meta.verse, heartX + 2, colY + 74);
 
   if (meta.solarTerm && meta.solarWhisper) {
     ctx.fillStyle = '#7c6a55';
-    ctx.font = '13.5px ' + SERIF_FONT;
+    ctx.font = '13.5px ' + fontStack();
     ctx.fillText?.(`时维${meta.solarTerm} · ${meta.solarWhisper}`, heartX + 2, colY + 108);
   }
   ctx.restore?.();
@@ -1145,12 +1145,12 @@ function drawHangingMount(ctx, source, meta, scaleX = 1, scaleY = 1) {
 
   const rightHeaderX = W - 76;
   ctx.fillStyle = '#6c5a47';
-  ctx.font = '14px ' + SERIF_FONT;
+  ctx.font = '14px ' + fontStack();
   drawVerticalString(ctx, meta.title, rightHeaderX, heartY + 14, 21, heartY + heartH - 88);
 
   const clauses = splitVerticalClauses(meta.verse);
   ctx.fillStyle = '#28231e';
-  ctx.font = '21px ' + SERIF_FONT;
+  ctx.font = '21px ' + fontStack();
 
   const colStartX = rightHeaderX - 40;
   const colSpacing = 32;
@@ -1175,7 +1175,7 @@ function drawHangingMount(ctx, source, meta, scaleX = 1, scaleY = 1) {
   if (hangingTimeStamp || (meta.solarTerm && meta.solarWhisper)) {
     ctx.save?.();
     ctx.textBaseline = 'middle';
-    ctx.font = '13px ' + SERIF_FONT;
+    ctx.font = '13px ' + fontStack();
     if (meta.solarTerm && meta.solarWhisper) {
       ctx.textAlign = 'left';
       ctx.fillStyle = '#7c6a55';
@@ -2577,7 +2577,7 @@ export function createScrollStudio({
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#2c2620';
-    ctx.font = '32px ' + SERIF_FONT;
+    ctx.font = '32px ' + fontStack();
     drawVerticalString(ctx, '桃源四时行旅图卷', matX + 108, matY + 92, 46, matY + matH - 130);
     drawCinnabarSeal(ctx, matX + 76, matY + matH - 116, 64, '武陵清赏', '#efe4cd', 0x31a7);
     ctx.restore?.();
@@ -2622,10 +2622,10 @@ export function createScrollStudio({
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = '#6a5946';
-      ctx.font = '14px ' + SERIF_FONT;
+      ctx.font = '14px ' + fontStack();
       ctx.fillText?.('其' + (i + 1) + ' · ' + (it.title || '桃源行纪'), px + 4, py + ph + 32);
       ctx.fillStyle = '#2b2621';
-      ctx.font = '20px ' + SERIF_FONT;
+      ctx.font = '20px ' + fontStack();
       ctx.fillText?.(it.verse || '', px + 4, py + ph + 72);
       ctx.restore?.();
       drawCinnabarSeal(ctx, px + pw - 62, py + ph + 24, 56, it.seal || '怡然自乐', '#efe4cd', 0x5100 + i);
@@ -2651,7 +2651,7 @@ export function createScrollStudio({
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#5c4e3d';
-    ctx.font = '15px ' + SERIF_FONT;
+    ctx.font = '15px ' + fontStack();
     drawVerticalString(ctx, '右合装桃源丹青凡' + list.length + '幅', tx0 + 62, matY + 96, 26, matY + matH - 130);
     drawCinnabarSeal(ctx, tx0 + 34, matY + matH - 112, 56, '桃源岁月', '#efe4cd', 0x89c2);
     ctx.restore?.();

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { createGodFlight } from '../src/systems/god-flight.js';
 import { createAudioHud } from '../src/systems/audio-hud.js';
+import { createOnboardingHints } from '../src/systems/onboarding-hints.js';
 import { createSky } from '../src/systems/sky.js';
 import { createWorldClock } from '../src/systems/world-clock.js';
 import { createPhenologySystem } from '../src/systems/phenology-mist.js';
@@ -326,11 +327,19 @@ assert.ok(
   /@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*?body:not\(\.touch-active\)\s*\.subtitle\s*\{[^}]*--hud-sky-bottom/s.test(styleCss),
   '<= 720px non-touch .subtitle clears desktop #sky below --hud-sky-bottom'
 );
-const onboardingSrc = readFileSync(new URL('../src/systems/onboarding-hints.js', import.meta.url), 'utf8');
-assert.ok(
-  onboardingSrc.includes("['talk', 'plain', 'mystery-note']") && onboardingSrc.includes("classList?.contains?.('show')"),
-  'onboarding-hints defers when #talk, #plain, or #mystery-note is visible'
-);
+// 验证行为而非源码数组的顺序；每种字幕都要独立让轻引推迟，而非吞掉。
+for (const id of ['talk', 'plain', 'mystery-note', 'subtitle', 'ambient-whisper']) {
+  let shown = true;
+  const blocker = { classList: { contains: name => shown && name === 'show' } };
+  const doc = { getElementById: key => key === id ? blocker : null };
+  const hints = createOnboardingHints({ doc, win: null });
+  hints.update(5, { curtainOpen: true, inValley: true });
+  assert.deepEqual(hints.getSeen(), [], `onboarding waits for #${id}`);
+  shown = false;
+  hints.update(1, { curtainOpen: true, inValley: true });
+  assert.deepEqual(hints.getSeen(), ['valley'], `onboarding resumes after #${id}`);
+  hints.dispose();
+}
 const discoverySrc = readFileSync(new URL('../src/systems/discovery.js', import.meta.url), 'utf8');
 assert.ok(
   discoverySrc.includes("'talk-replies-open'") && discoverySrc.includes('topPad = isTouch ?'),

@@ -100,7 +100,8 @@ export function createSound(deps) {
     plowScrapes: 0, oxLows: 0,
     stoneSkips: 0, canopyRains: 0, goStoneClicks: 0, kilnCrackles: 0, portalBlooms: 0,
     raftKnocks: 0, netRustles: 0, snowSteps: 0, springDrips: 0,
-    thatchPatters: 0, hearthCrackles: 0, doorSwings: 0, teaSips: 0, lastDoorProfile: 'standard'
+    thatchPatters: 0, hearthCrackles: 0, doorSwings: 0, teaSips: 0, lastDoorProfile: 'standard',
+    catMeows: 0, catPurrs: 0, hawkCries: 0, monkeyChatters: 0
   };
   const syncState = {
     laundryTimer: 1.4, lastWheelHalf: null, frogHush: 0, frogPlopCooldown: 0, shelter: 0, indoor: 0, eaveDripTimer: 0.35,
@@ -2262,6 +2263,228 @@ export function createSound(deps) {
   }
 
 
+  // 村中狸猫温软轻喵：共振峰滑音（“呜—喵—”口腔开合过渡）+ 鼻腔微气声，柔和亲人绝不刺耳
+  function catMeow(x, z, opts = {}) {
+    if (!canPlayProcedural()) return false;
+    try {
+      const sx = Number.isFinite(x) ? x : listener.x;
+      const sz = Number.isFinite(z) ? z : listener.z;
+      const maxDist = Number.isFinite(opts.maxDist) ? opts.maxDist : 28;
+      if (hasListener && Number.isFinite(x) && Number.isFinite(z) && Math.hypot(sx - listener.x, sz - listener.z) > maxDist) {
+        return false;
+      }
+      const mood = opts.mood || 'greet';
+      const pitchMul = clamp(Number.isFinite(opts.pitch) ? opts.pitch : rand(0.92, 1.12), 0.78, 1.32);
+      const clarity = 1 + 0.16 * syncState.quietBlend;
+      const baseGain = (mood === 'pet' ? 0.24 : (mood === 'soft' ? 0.16 : 0.21)) * clarity;
+      const dur = mood === 'pet' ? rand(0.48, 0.62) : (mood === 'soft' ? rand(0.30, 0.40) : rand(0.36, 0.50));
+      const out = spatialOut(sx, sz, baseGain, { falloff: 11.5, life: dur + 0.55 });
+      const t0 = now() + 0.012;
+      const tMid = t0 + dur * (mood === 'greet' ? 0.42 : 0.34);
+      const tEnd = t0 + dur;
+
+      // 喉源：锯齿波+三角波微叠，先软抬再轻落（greet 尾音略扬）
+      const fStart = 455 * pitchMul;
+      const fPeak = (mood === 'pet' ? 685 : 735) * pitchMul;
+      const fEnd = (mood === 'greet' ? 565 : 415) * pitchMul;
+
+      const osc1 = ctx.createOscillator();
+      osc1.type = 'sawtooth';
+      osc1.frequency.setValueAtTime(fStart, t0);
+      osc1.frequency.exponentialRampToValueAtTime(fPeak, tMid);
+      osc1.frequency.exponentialRampToValueAtTime(fEnd, tEnd);
+
+      const osc2 = ctx.createOscillator();
+      osc2.type = 'triangle';
+      osc2.frequency.setValueAtTime(fStart * 0.502, t0);
+      osc2.frequency.exponentialRampToValueAtTime(fPeak * 0.502, tMid);
+      osc2.frequency.exponentialRampToValueAtTime(fEnd * 0.502, tEnd);
+
+      const mix = ctx.createGain();
+      mix.gain.setValueAtTime(0.0001, t0);
+      mix.gain.linearRampToValueAtTime(0.24, t0 + Math.min(0.065, dur * 0.18));
+      mix.gain.linearRampToValueAtTime(0.20, t0 + dur * 0.68);
+      mix.gain.exponentialRampToValueAtTime(0.0001, tEnd);
+
+      const subGain = ctx.createGain();
+      subGain.gain.value = 0.42;
+
+      // 双口腔共振峰（m -> i -> a -> o 的平滑滑移）
+      const f1 = ctx.createBiquadFilter();
+      f1.type = 'bandpass';
+      f1.Q.value = 3.2;
+      f1.frequency.setValueAtTime(760 * pitchMul, t0);
+      f1.frequency.exponentialRampToValueAtTime(1180 * pitchMul, tMid);
+      f1.frequency.exponentialRampToValueAtTime(640 * pitchMul, tEnd);
+
+      const f2 = ctx.createBiquadFilter();
+      f2.type = 'bandpass';
+      f2.Q.value = 4.4;
+      f2.frequency.setValueAtTime(1680 * pitchMul, t0);
+      f2.frequency.exponentialRampToValueAtTime(2460 * pitchMul, tMid);
+      f2.frequency.exponentialRampToValueAtTime(1420 * pitchMul, tEnd);
+
+      const f2Gain = ctx.createGain();
+      f2Gain.gain.value = 0.58;
+
+      const warmLp = ctx.createBiquadFilter();
+      warmLp.type = 'lowpass';
+      warmLp.frequency.value = 3400;
+      warmLp.Q.value = 0.55;
+
+      osc1.connect(mix);
+      osc2.connect(subGain);
+      subGain.connect(mix);
+      mix.connect(f1);
+      mix.connect(f2);
+      f1.connect(warmLp);
+      f2.connect(f2Gain);
+      f2Gain.connect(warmLp);
+      warmLp.connect(out);
+
+      osc1.start(t0);
+      osc2.start(t0);
+      osc1.stop(tEnd + 0.03);
+      osc2.stop(tEnd + 0.03);
+
+      // 开口一瞬的轻柔鼻息声
+      noiseBurst(out, t0, Math.min(0.09, dur * 0.24), 0.014, 'bandpass', 1850 * pitchMul, 2.2, { pink: true, attack: 0.012 });
+
+      autoDisconnect([osc1, osc2, subGain, mix, f1, f2, f2Gain, warmLp], dur + 0.25, osc1);
+      worldSync.catMeows++;
+      return true;
+    } catch (_) { return false; }
+  }
+
+
+  // 近身猫呼噜（仅近距离 <= 7.5m 可闻：~26Hz 胸腔低频节律微震 + 温软呼吸）
+  function catPurr(x, z, opts = {}) {
+    if (!canPlayProcedural()) return false;
+    try {
+      const sx = Number.isFinite(x) ? x : listener.x;
+      const sz = Number.isFinite(z) ? z : listener.z;
+      const maxDist = Number.isFinite(opts.maxDist) ? opts.maxDist : 7.5;
+      if (hasListener && Number.isFinite(x) && Number.isFinite(z) && Math.hypot(sx - listener.x, sz - listener.z) > maxDist) {
+        return false;
+      }
+      const dur = clamp(Number.isFinite(opts.duration) ? opts.duration : rand(0.95, 1.25), 0.45, 1.8);
+      const clarity = 1 + 0.18 * syncState.quietBlend;
+      const out = spatialOut(sx, sz, 0.22 * clarity, { falloff: 4.2, dry: true, life: dur + 0.35 });
+      const t0 = now() + 0.01;
+      const tEnd = t0 + dur;
+
+      // 低频胸腔振膜 + 26Hz 呼噜调幅（模拟一呼一吸的轻颤）
+      const carrier = ctx.createOscillator();
+      carrier.type = 'triangle';
+      carrier.frequency.setValueAtTime(54 + rand(-3, 4), t0);
+      carrier.frequency.linearRampToValueAtTime(51, tEnd);
+
+      const harm = ctx.createOscillator();
+      harm.type = 'sine';
+      harm.frequency.setValueAtTime(108 + rand(-6, 6), t0);
+
+      const harmGain = ctx.createGain();
+      harmGain.gain.value = 0.36;
+
+      const lfo = ctx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(25.5 + rand(-1.5, 2.0), t0);
+
+      const lfoDepth = ctx.createGain();
+      lfoDepth.gain.value = 0.11;
+
+      const modGain = ctx.createGain();
+      modGain.gain.value = 0.13;
+
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, t0);
+      env.gain.linearRampToValueAtTime(0.55, t0 + dur * 0.22);
+      env.gain.linearRampToValueAtTime(0.32, t0 + dur * 0.54);
+      env.gain.linearRampToValueAtTime(0.62, t0 + dur * 0.78);
+      env.gain.exponentialRampToValueAtTime(0.0001, tEnd);
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 260;
+      lp.Q.value = 1.2;
+
+      carrier.connect(modGain);
+      harm.connect(harmGain);
+      harmGain.connect(modGain);
+      lfo.connect(lfoDepth);
+      lfoDepth.connect(modGain.gain);
+      modGain.connect(lp);
+      lp.connect(env);
+      env.connect(out);
+
+      carrier.start(t0);
+      harm.start(t0);
+      lfo.start(t0);
+      carrier.stop(tEnd + 0.03);
+      harm.stop(tEnd + 0.03);
+      lfo.stop(tEnd + 0.03);
+
+      // 极轻喉间呼吸风噪
+      noiseBurst(out, t0 + 0.04, dur * 0.85, 0.016, 'bandpass', 340, 1.8, { pink: true, attack: 0.12 });
+
+      autoDisconnect([carrier, harm, harmGain, lfo, lfoDepth, modGain, lp, env], dur + 0.2, carrier);
+      worldSync.catPurrs++;
+      return true;
+    } catch (_) { return false; }
+  }
+
+
+  // 远山盘空苍鹰长啸：高空稀疏滑降鸣声，借山谷混响显辽阔，绝不尖刺
+  function hawkCry(x, z) {
+    if (!canPlayProcedural()) return false;
+    try {
+      const sx = Number.isFinite(x) ? x : listener.x;
+      const sz = Number.isFinite(z) ? z : listener.z;
+      const clarity = 1 + 0.22 * syncState.quietBlend;
+      const out = spatialOut(sx, sz, 0.105 * clarity, { falloff: 68, life: 1.55 });
+      const t0 = now() + 0.015;
+      const fHi = 2120 + rand(-110, 140);
+      tone(out, 'triangle', fHi, fHi * 0.68, t0, 0.56, 0.030, {
+        fMid: fHi * 1.04, fMidAt: 0.14, bp: 1720, q: 2.1, lp: 3100, env: 'swell', attack: 0.045, sustain: 0.62
+      });
+      tone(out, 'sine', fHi * 0.502, fHi * 0.34, t0 + 0.01, 0.50, 0.016, {
+        lp: 1650, env: 'swell', attack: 0.05, sustain: 0.55
+      });
+      noiseBurst(out, t0 + 0.02, 0.32, 0.008, 'bandpass', 2400, 2.6, { pink: true, attack: 0.04, freqEnd: 1600 });
+      worldSync.hawkCries++;
+      stats.chirps++;
+      return true;
+    } catch (_) { return false; }
+  }
+
+
+  // 云岭山猕轻啼：两三声灵动短促的林间应和，低通柔和
+  function monkeyChatter(x, z) {
+    if (!canPlayProcedural()) return false;
+    try {
+      const sx = Number.isFinite(x) ? x : listener.x;
+      const sz = Number.isFinite(z) ? z : listener.z;
+      if (hasListener && Number.isFinite(x) && Number.isFinite(z) && Math.hypot(sx - listener.x, sz - listener.z) > 68) {
+        return false;
+      }
+      const clarity = 1 + 0.18 * syncState.quietBlend;
+      const out = spatialOut(sx, sz, 0.115 * clarity, { falloff: 32, life: 1.15 });
+      const t0 = now() + 0.012;
+      const calls = 2 + (Math.random() < 0.45 ? 1 : 0);
+      for (let i = 0; i < calls; i++) {
+        const tc = t0 + i * (0.145 + rand(0, 0.035));
+        const f0 = 540 + i * 48 + rand(-25, 35);
+        tone(out, 'triangle', f0, f0 * 0.86, tc, 0.105, 0.028 * (1 - i * 0.12), {
+          fMid: f0 * 1.34, fMidAt: 0.36, bp: 1180, q: 2.0, lp: 2600, env: 'swell', attack: 0.016, sustain: 0.66
+        });
+      }
+      worldSync.monkeyChatters++;
+      stats.chirps++;
+      return true;
+    } catch (_) { return false; }
+  }
+
+
   // 西坞山泉竹炉与碧涧茶坞泥灶：微沸蒸汽、蟹眼水泡与可选松柴余烬轻响
   function teaSimmer(x, z, opts) {
     if (!canPlayProcedural()) return false;
@@ -3783,6 +4006,10 @@ export function createSound(deps) {
     cascadeSplash: cascadeSplash,
     craneCall: craneCall,
     goatBleat: goatBleat,
+    catMeow: catMeow,
+    catPurr: catPurr,
+    hawkCry: hawkCry,
+    monkeyChatter: monkeyChatter,
     teaSimmer: teaSimmer,
     bambooSpring: bambooSpring,
     plowScrape: plowScrape,

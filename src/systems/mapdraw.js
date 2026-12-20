@@ -3352,6 +3352,65 @@ function drawRound6Landmarks(ctx, proj, cfg, src, world) {
   ctx.restore();
 }
 
+function drawVillageRoutes(ctx, proj, cfg, src) {
+  const vr = (src.leisureGrove && src.leisureGrove.villageRoutes) || src.villageRoutes;
+  if (!vr || !vr.enabled || !Array.isArray(vr.routes) || !vr.routes.length) return;
+  const u = (proj.w / cfg.design) * 1.55;
+  const pal = cfg.palette;
+
+  ctx.save?.();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  const tracePts = (pts) => {
+    ctx.beginPath();
+    ctx.moveTo(proj.px(pts[0][0], pts[0][1]), proj.py(pts[0][0], pts[0][1]));
+    for (let i = 1; i < pts.length; i++) {
+      ctx.lineTo(proj.px(pts[i][0], pts[i][1]), proj.py(pts[i][0], pts[i][1]));
+    }
+  };
+
+  for (const r of vr.routes) {
+    if (!r.points || r.points.length < 2) continue;
+    const isAlley = r.tier === 'alley';
+    const isFlagstone = r.kind === 'flagstone';
+    const lw = Math.max((isAlley ? 1.25 : 1.05) * u, (r.width || 1.24) * proj.sx * (isAlley ? 0.85 : 0.78));
+
+    // Soft paper-tinted road halo
+    tracePts(r.points);
+    ctx.strokeStyle = mixRgba(pal.road, pal.paper, 0.28, isAlley ? 0.52 : 0.44);
+    ctx.lineWidth = lw + 1.4 * u;
+    ctx.stroke();
+
+    // Road core fill
+    tracePts(r.points);
+    ctx.strokeStyle = isFlagstone
+      ? mixRgba('#989F92', pal.road, 0.35, 0.82)
+      : rgba(pal.road, isAlley ? 0.82 : 0.74);
+    ctx.lineWidth = lw;
+    ctx.stroke();
+
+    // Fine ink edge or mountain trail dash
+    tracePts(r.points);
+    if (!isAlley) ctx.setLineDash([2.4 * u, 2.6 * u]);
+    ctx.strokeStyle = rgba(pal.ink, isAlley ? 0.26 : 0.24);
+    ctx.lineWidth = (isAlley ? 0.46 : 0.44) * u;
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Subtle fork waystone dots
+  for (const ws of vr.waystones || []) {
+    const px = proj.px(ws.x, ws.z);
+    const py = proj.py(ws.x, ws.z);
+    ctx.beginPath();
+    ctx.arc(px, py, 0.85 * u, 0, TAU);
+    ctx.fillStyle = rgba(pal.ink, 0.36);
+    ctx.fill();
+  }
+  ctx.restore?.();
+}
+
 // 把整张底图画出来（一次）
 // ---------- 阡陌交通：田间三级路网（阡陌干道 + 田头支径 + 畦间小路 + 涵桥） ----------
 function drawQianmoPaths(ctx, proj, cfg, src) {
@@ -3810,6 +3869,7 @@ export function paintBase(ctx, proj, cfg, world, src) {
   drawPond(ctx, proj, cfg, world, src);
   drawFields(ctx, proj, cfg, world);
   drawQianmoPaths(ctx, proj, cfg, src);
+  drawVillageRoutes(ctx, proj, cfg, src);
   drawRoad(ctx, proj, cfg, world);
   drawVillageGround(ctx, proj, cfg, world, src.houseInfo, src.marks);
   drawYards(ctx, proj, cfg, src.marks, src.houseInfo);

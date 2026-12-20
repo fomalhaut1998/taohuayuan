@@ -147,7 +147,15 @@ export function createPondLife(options){
   for(const b of blockers)layout.reservations.push({...b});
   let triangles=0,drawCalls=0;group.traverse(o=>{if(o.isMesh){drawCalls++;triangles+=(o.geometry.index?.count||o.geometry.attributes.position.count)/3*(o.isInstancedMesh?o.count:1);}});
   const polygonArea=complete?village.pond.rim.reduce((sum,r,i)=>sum+r*village.pond.rim[(i+1)%village.pond.rim.length]*Math.sin(TAU/village.pond.rim.length)/2,0):1;
-  return {group,blockers,targets,stations,layout,
+  let currentPhenology='spring';
+  function setPhenology(id){
+    currentPhenology=(id==='summer'||id==='autumn'||id==='winter')?id:'spring';
+    const showFlies=currentPhenology!=='winter';
+    if(flyMesh)flyMesh.visible=showFlies;
+    if(wingMesh)wingMesh.visible=showFlies;
+    if(rippleMesh)rippleMesh.visible=showFlies;
+  }
+  return {group,blockers,targets,stations,layout,setPhenology,
     update(dt,elapsed,sky){if(disposed||!Number.isFinite(dt)||dt<=0)return;const step=Math.min(dt,.05);time+=step;animate(step,sky?.getAppearanceState?.()||sky?.getAppearance?.()||sky);},
     getStats:()=>({counts:{...counts},triangles,drawCalls,surfaceCoverage:surfaceArea/polygonArea,time,touches,disposed,degraded:!complete,limits:{triangles:9000,drawCalls:14}}),
     dispose(){if(disposed)return;disposed=true;for(const resource of owned)resource.dispose();group.removeFromParent();}

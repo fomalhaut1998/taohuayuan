@@ -1,0 +1,323 @@
+/* 入画：边角题签用淡墨衬字，展开才铺绢。系统仍掌管各自的命令与数据。 */
+/* 马善政题字（OFL）子集已覆盖当前题字、识物题名与大字字幕的用字，避免同一行内回退楷体。 */
+@font-face {
+  font-family: "Taoyuan Inscription";
+  src: url("/fonts/inscription.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+:root {
+  --font-inscription: "Taoyuan Inscription", var(--font-kai);
+  --hud-inset: clamp(16px, 2.2vw, 40px);
+  --hud-top: max(var(--hud-inset), env(safe-area-inset-top));
+  --hud-left: max(var(--hud-inset), env(safe-area-inset-left));
+  --hud-right: max(var(--hud-inset), env(safe-area-inset-right));
+  --hud-base: max(18px, env(safe-area-inset-bottom));
+  --ivory: #fffae9;
+  --gilt: #f2d49a;
+  --brush: url("/ui/ink-sweep.svg") center / 100% 100% no-repeat;
+}
+.ink-title { font-family: var(--font-inscription); font-weight: 400; }
+.ink-symbol {
+  width: 21px; height: 21px; flex: none; fill: none; stroke: currentColor;
+  stroke-width: 1.45; stroke-linejoin: round; stroke-linecap: round; pointer-events: none;
+}
+:is(.hud-edge, #hud-captions, #hud-footer) button:focus-visible, #ui-toggle:focus-visible {
+  outline: 2px solid var(--gilt); outline-offset: 2px;
+}
+body:is(.map-open,.ui-hidden,.cruise-active,.ink-epilogue-open) :is(.hud-edge,#hud-captions,#hud-notices),
+body:has(dialog[open], #veil.on, #veil.ink-transition, #veil.ink-epilogue) :is(.hud-edge,#hud-captions,#hud-notices,#hud-footer,#ui-toggle),
+body:not(.curtain-open):has(#veil:not(.curtain-gone):not([hidden])) :is(.hud-edge,#hud-captions,#hud-notices,#hud-footer,#ui-toggle),
+#hud-ink [hidden], #hud-almanac [hidden], #hud-atlas [hidden] { display: none !important; }
+
+/* 两处题签。手写幕名与地名，宋体给细小的功能字。 */
+.hud-edge { position: fixed; z-index: 18; color: var(--ivory); }
+#hud-ink, #hud-almanac { top: var(--hud-top); z-index: 25; }
+#hud-ink { left: var(--hud-left); }
+#hud-almanac { right: var(--hud-right); }
+.hud-sign, #atlas-fold, #view-switch, #view #view-fly, body #ui-toggle {
+  background: none; border: 0; border-radius: 0; color: var(--ivory); cursor: pointer;
+  padding: 0; margin: 0; display: inline-flex; align-items: center; justify-content: center;
+  font: 400 14px/1.25 var(--font-serif); letter-spacing: .1em; white-space: nowrap;
+  box-shadow: none; text-shadow: 0 2px 4px #122522a6; min-height: 40px; touch-action: manipulation;
+}
+.hud-sign { position: relative; height: 54px; gap: 12px; }
+.hud-sign::before, #atlas-fold::before, #view::before, #ui-toggle::before, #hud-captions::before, #hud-notices > div::before {
+  content: ""; position: absolute; z-index: -1; pointer-events: none; background: var(--brush);
+  inset: -9px -38px; opacity: .94;
+}
+#books-toggle::after, #atlas-fold::after, #almanac-toggle::after {
+  content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1px 1px 0;
+  transform: translateY(-2px) rotate(45deg); transition: transform .25s; color: var(--gilt);
+}
+#books-toggle[aria-expanded="true"]::after, #atlas-fold[aria-expanded="false"]::after,
+#almanac-toggle[aria-expanded="true"]::after { transform: translateY(2px) rotate(225deg); }
+.chapter-seal { width: 44px; transform: rotate(-3deg); filter: drop-shadow(0 2px 3px #13292542); }
+#chapter-name { font: 400 calc(27px * var(--ui-font-scale))/1 var(--font-inscription); letter-spacing: .09em; }
+#chapter-number, #season-sign { font-size: calc(13px * var(--ui-font-scale)); color: var(--gilt); }
+#almanac-toggle { flex-direction: row-reverse; }
+#almanac-toggle::before { transform: rotate(180deg); }
+#season-sign { display: inline-flex; gap: 5px; align-items: center; }
+#season-sign .ink-symbol { width: 17px; }
+#hour-sign { font: 400 calc(23px * var(--ui-font-scale))/1 var(--font-inscription); }
+.hour-dial { width: 50px; fill: none; stroke: var(--gilt); stroke-width: 1.2; stroke-linecap: round; }
+.dial-sun, .dial-moon { fill: var(--gilt); stroke: none; }
+.dial-cloud { fill: #24433d; }
+#almanac-toggle:not(.is-moon) .dial-moon, #almanac-toggle.is-moon .dial-sun,
+#almanac-toggle:not(.is-cloudy) .dial-cloud { display: none; }
+.hud-sign:is(:hover,[aria-expanded="true"]) .chapter-seal { transform: rotate(0); }
+.hud-sign:is(:hover,[aria-expanded="true"])::before, #atlas-fold:hover::before { opacity: 1; }
+.hud-sign:is(:hover,[aria-expanded="true"]) #chapter-name, #atlas-fold:hover { color: var(--gilt); }
+
+/* 书页归拢。导航内仍是各系统原生插入的五个按钮。 */
+.hud-edge { --leaf: #f5efde; --pine-ink: #193d36; --vermilion: #9b392c; --thread: #ac885458; }
+.is-night .hud-edge { --leaf: #182e2d; --pine-ink: #f1ead9; --vermilion: #f3a48d; --thread: #d8b17678; }
+#hud-ink #hud-books, #hud-almanac #sky {
+  position: absolute; top: calc(100% + 8px); left: 0; right: auto; max-width: calc(100vw - var(--hud-left) - var(--hud-right));
+  width: 340px; min-width: 0; display: block; padding: 12px 16px; margin: 0; color: var(--pine-ink);
+  background: repeating-linear-gradient(0deg,#97703e05 0 1px,transparent 1px 4px),var(--leaf);
+  border: 1px solid var(--thread); outline: 1px solid var(--thread); outline-offset: -6px; border-radius: 2px;
+  box-shadow: 0 10px 36px #081e1c44, inset 0 0 32px #936d3714; pointer-events: auto;
+  max-height: calc(100dvh - var(--hud-top) - 86px - env(safe-area-inset-bottom)); overflow: auto;
+  overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--thread) transparent;
+  animation: unfurl .24s cubic-bezier(.16,1,.3,1);
+}
+@keyframes unfurl { from { clip-path: inset(0 0 62% 0); opacity: .66; } to { clip-path: inset(0); opacity: 1; } }
+#hud-books #hud-top-dock, #hud-books #quest-tracker {
+  position: static; width: 100%; max-width: none; max-height: none; overflow: visible;
+  margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: inherit;
+}
+#hud-books #hud-top-dock { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 0; }
+#hud-books #hud-top-dock > button[id], #hud-almanac #sky button {
+  display: flex; align-items: center; gap: 6px; padding: 9px 0; margin: 0; width: 100%; min-width: 0;
+  flex-direction: column; border: 0; border-radius: 0; box-shadow: none; background: transparent;
+  color: inherit; font: 400 calc(14px * var(--ui-font-scale))/1.35 var(--font-serif); letter-spacing: .08em;
+  cursor: pointer; pointer-events: auto; transition: background .2s, color .2s;
+}
+#hud-books #hud-top-dock > button[id]:hover, #hud-almanac #sky button:hover { background: #ae925226; color: var(--vermilion); }
+#hud-books #hud-top-dock .ink-symbol { width: 25px; height: 25px; stroke-width: 1.2; }
+#hud-books #hud-top-dock button span, #hud-almanac #sky .key {
+  font: 12px/1.25 Georgia,serif; color: var(--vermilion); opacity: 1; border: 0; background: none;
+}
+#hud-books #quest-tracker { border-top: 3px double var(--thread); padding: 12px 5px 5px; margin-top: 6px; font-family: var(--font-serif); }
+#hud-books #quest-tracker :is(.qtrack__title,.qtrack__clue), #hud-almanac #sky .sky__v { color: inherit; font-size: calc(14px * var(--ui-font-scale)); }
+#hud-books #quest-tracker .qtrack__step { font-size: calc(14px * var(--ui-font-scale)); color: var(--vermilion); margin: 10px 0 5px; }
+#hud-books #quest-tracker .qtrack__clue { line-height: 1.75; }
+#hud-books #quest-tracker button { font-size: 13px; min-height: 32px; padding: 4px 8px; }
+#hud-books #quest-tracker .qtrack__foot { flex-wrap: wrap; gap: 8px; }
+#hud-almanac #sky { left: auto; right: 0; width: 282px; }
+#hud-almanac #sky button { flex-direction: row; gap: 10px; padding-inline: 8px; min-height: 44px; }
+#hud-almanac #sky .sky__modern { justify-content: center; font-size: 13px; letter-spacing: .025em; border-bottom: 3px double var(--thread); font-variant-numeric: tabular-nums; }
+#hud-almanac #sky .sky__k { color: inherit; opacity: 1; margin-right: auto; }
+#hud-almanac #sky .ink-symbol { color: var(--vermilion); }
+.hud-edge .ink-leaf button:focus-visible { outline-color: var(--vermilion); outline-offset: -2px; }
+
+/* 小图仍使用原始投影和朝向热区，地名题签作折叠柄。 */
+#hud-atlas {
+  --sheet: clamp(114px, 9.6vw, 148px); right: var(--hud-right); bottom: var(--hud-base);
+  --atlas-radius: clamp(8px, calc(var(--sheet) * 0.095), 14px);
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+}
+#hud-atlas #minimap {
+  position: relative; inset: auto; width: var(--sheet); height: var(--sheet); padding: 0;
+  border: 1px solid #c8ae79; border-radius: var(--atlas-radius); box-shadow: 0 6px 14px #1126203d;
+  opacity: .9; touch-action: manipulation;
+}
+#hud-atlas #minimap:hover { opacity: 1; }
+#hud-atlas #minimap::after { inset: 4px; height: auto; border-radius: calc(var(--atlas-radius) - 4px); border: 1px solid var(--map-line); }
+#hud-atlas #minimap canvas { display: block; width: 100%; height: 100%; }
+#atlas-fold { position: relative; gap: 8px; padding-inline: 10px; font: 400 18px/1.25 var(--font-inscription); }
+#atlas-fold::before { inset: -3px -18px; }
+#atlas-fold .ink-symbol { width: 17px; color: var(--gilt); }
+#atlas-fold::after { margin-left: 2px; }
+
+/* 左下以一个眼形印恢复界面，视角切换和飞览是两个独立的按键。 */
+body #hud-footer { left: calc(var(--hud-left) + 46px); bottom: var(--hud-base); right: auto; }
+body #hud-footer #view {
+  position: relative; color: var(--ivory); gap: 0; padding: 0; border: 0; border-radius: 0;
+  box-shadow: none; background: transparent;
+}
+#view::before { inset: -4px -34px -4px -80px; }
+body #view #view-switch, body #view #view-fly { font-size: 13px; gap: 7px; padding: 0 10px; }
+#view .ink-symbol { color: var(--gilt); width: 19px; }
+body #view .view__key, body #view .view__fly-key {
+  font: 12px Georgia,serif; padding: 0; width: auto; min-width: 0; color: var(--gilt); background: none; border: 0;
+}
+body #view #view-name { color: inherit; letter-spacing: .06em; }
+body #view button:hover, body #view #view-fly.is-active { color: var(--gilt); }
+body #view #view-alt { color: var(--ivory); background: none; border: 0; }
+body #ui-toggle { right: auto; left: var(--hud-left); bottom: var(--hud-base); width: 40px; z-index: 19; }
+body #ui-toggle:hover { color: var(--gilt); background: transparent; }
+body.ui-hidden #ui-toggle { opacity: .38; }
+body.ui-hidden #ui-toggle:is(:focus-visible,:hover) { opacity: 1; }
+body.ui-hidden #ui-toggle::before { inset: -3px -10px; }
+body:not(.ui-hidden) #ui-toggle::before { display: none; }
+body.ui-hidden #ui-toggle::after { content: ""; position: absolute; width: 24px; height: 1px; transform: rotate(-45deg); background: currentColor; }
+body:not(.god-flight) #hint { display: none; }
+body.god-flight #hint { max-width: max(260px, calc(100vw - 640px)); }
+
+/* 到访、时节和进度共同排成一列，换行后也不用猜上一条的高度。 */
+#hud-notices {
+  position: fixed; top: calc(var(--hud-top) + 8px); left: 50%; transform: translateX(-50%);
+  width: min(560px, 42vw); display: flex; flex-direction: column; gap: 5px; align-items: center;
+  pointer-events: none; z-index: 20;
+}
+#hud-notices > div[id] {
+  position: relative; inset: auto; transform: none; max-width: 100%; padding: 8px 18px; text-align: center;
+  background: none; border: none; color: var(--ivory); box-shadow: none; font: 14px/1.6 var(--font-serif); letter-spacing: .11em;
+}
+#hud-notices > div::before { inset: -3px -34px; }
+#hud-notices > div:not(.show) { display: none; }
+#hud-notices .toast__k { color: var(--gilt); }
+
+/* 一个文流，非绝对定位的字幕层。交谈 > 开篇 > 原译 > 题记 > 问候 > 轻引。
+   当前可操作的提示留独立一行；欢迎语已含登岸/近观，故不再重复。 */
+#hud-captions {
+  position: fixed; bottom: max(6.5vh, 62px); left: 50%; transform: translateX(-50%); z-index: 21;
+  width: max-content; max-width: min(830px, calc(100vw - 380px)); display: flex; flex-direction: column;
+  align-items: center; gap: 8px; color: var(--ivory); text-align: center; text-wrap: balance;
+  text-shadow: 0 2px 4px #061814ba; pointer-events: none;
+}
+#hud-captions::before { inset: -23% -16%; opacity: 1; }
+#hud-captions:not(:has(.show)), #hud-captions:has(#talk.show)::before,
+#hud-captions > :not(.show,#verse,#quiet-exit), #hud-captions > [hidden],
+#verse:not(:has(.show)), #verse > :not(.show), #verse:has(#subtitle.show) :is(#classic,#plain),
+#hud-captions:has(#talk.show) > :not(#talk),
+#hud-captions:has(#verse .show) :is(#mystery-note,#ambient-whisper,#onboarding-toast,#quiet-notice),
+#hud-captions:has(#mystery-note.show) :is(#ambient-whisper,#entry-welcome-guide,#onboarding-toast,#quiet-notice),
+#hud-captions:has(#ambient-whisper.show) :is(#entry-welcome-guide,#onboarding-toast,#quiet-notice),
+#hud-captions:has(#entry-welcome-guide.show) :is(#onboarding-toast,#prompt,#quiet-notice),
+#hud-captions:has(#onboarding-toast.show) #quiet-notice,
+body.hud-reading #hud-captions, body.hud-reading #discovery-label { display: none !important; }
+#hud-captions :is(#subtitle,#classic,#plain,#mystery-note,#entry-welcome-guide,#ambient-whisper,#onboarding-toast,#quiet-notice,#prompt,#quiet-exit,#talk) {
+  position: relative; inset: auto; width: auto; max-width: 100%; max-height: none; transform: none;
+  padding: 0; margin: 0; color: inherit; box-shadow: none; border: none; border-radius: 0; background: none;
+  white-space: normal; overflow: visible; letter-spacing: .075em; line-height: 1.65; writing-mode: horizontal-tb;
+  text-shadow: inherit; backdrop-filter: none; -webkit-backdrop-filter: none; opacity: 1;
+  font-size: max(13px, calc(15px * var(--ui-font-scale)));
+}
+#hud-captions #verse { max-width: 100%; padding: 6px 10px; }
+#hud-captions #verse :is(#subtitle,#classic) {
+  font: 400 calc(clamp(23px, 2.1vw, 34px) * var(--ui-font-scale))/1.48 var(--font-inscription);
+  letter-spacing: .11em; color: var(--ivory);
+}
+#hud-captions #verse #plain { margin-top: 4px; font-size: calc(clamp(14px, 1.15vw, 17px) * var(--ui-font-scale)); color: #fbebc8; }
+#hud-captions #ambient-whisper .ambient-whisper__text { color: inherit; }
+#hud-captions #ambient-whisper .ambient-whisper__who { color: var(--gilt); font-size: .91em; }
+#hud-captions #ambient-whisper { order: -1; padding-block: 6px; }
+#hud-captions :is(#entry-welcome-guide,#onboarding-toast,#quiet-notice) { font-size: max(13px,calc(14px * var(--ui-font-scale))); padding: 5px 8px; }
+#hud-captions .entry-welcome-dot { border-radius: 0; transform: rotate(45deg); background: var(--gilt); }
+#hud-captions :is(#prompt.show,#quiet-exit:not([hidden])) {
+  order: 2; padding: 4px 12px; min-height: 38px; color: var(--ivory); pointer-events: auto; cursor: pointer;
+  font-family: var(--font-serif);
+}
+#hud-captions #prompt .key { color: var(--ivory); font: bold 14px/1.45 Georgia,serif; border: 1px solid #f5dbad; background: #963527; }
+#hud-captions #prompt:hover, #hud-captions #quiet-exit:hover { color: var(--gilt); }
+#hud-captions #talk {
+  width: min(620px,100%); padding: 18px 26px; color: #193d36; text-align: left; text-shadow: none;
+  background: #f5efdefa; border: 1px solid #ab8853; outline: 1px solid #ab885356; outline-offset: -6px;
+  max-height: min(56dvh,480px); overflow-y: auto; pointer-events: auto; overscroll-behavior: contain;
+  box-shadow: 0 8px 30px #081e1c40;
+}
+body.is-night #hud-captions #talk { color: #f1ead9; background: #182e2df7; }
+#hud-captions #talk-who { font: 400 20px/1.45 var(--font-kai); color: #963527; }
+body.is-night #hud-captions #talk-who { color: #f3a48d; }
+#hud-captions #talk-line { font-size: calc(16px * var(--ui-font-scale)); color: inherit; }
+#hud-captions .talk-reply { min-height: 36px; font-size: calc(14px * var(--ui-font-scale)); }
+
+/* 收墨不禁用键位。靠近新目标、触碰或聚焦即唤醒；主动对白不随闲置消失。 */
+.hud-edge, #ui-toggle, #view, #reticle, #touch-stick, #touch-actions { transition: opacity .24s ease; }
+body.hud-idle :is(.hud-edge,#hud-footer #view,#ui-toggle,#reticle,#touch-stick,#touch-actions):not(:focus-within):not(:hover) {
+  opacity: .14; transition: opacity 1.2s ease;
+}
+body.hud-idle #hud-atlas:not(:focus-within):not(:hover) #minimap { visibility: hidden; opacity: 0; }
+body.hud-idle #hud-captions:not(:focus-within):not(:hover):not(:has(#verse .show,#talk.show,#mystery-note.show,#ambient-whisper.show,#onboarding-toast.show,#entry-welcome-guide.show,#quiet-exit:not([hidden]))) {
+  opacity: .12; transition: opacity 1.2s ease;
+}
+body.hud-idle.god-flight #hint { opacity: 0; }
+@media (max-width: 960px) {
+  #hud-captions { bottom: max(70px, 9vh); max-width: calc(100vw - 302px); }
+  #hud-atlas { --sheet: 102px; }
+  #hud-notices { width: calc(100vw - 520px); }
+}
+@media (max-width: 760px), (max-height: 500px) {
+  :root { --hud-inset: 12px; --hud-base: max(8px,env(safe-area-inset-bottom)); }
+  .hud-sign { height: 44px; gap: 6px; }
+  .chapter-seal, .hour-dial { width: 38px; }
+  #chapter-name, #hour-sign { font-size: calc(20px * var(--ui-font-scale)); }
+  #chapter-number, #season-sign { font-size: 12px; }
+  #hud-notices { top: calc(var(--hud-top) + 56px); width: min(65vw,400px); }
+  #hud-notices > div[id] { font-size: 12px; padding: 4px 12px; }
+  #hud-atlas { --sheet: 84px; }
+  #hud-captions { max-width: calc(100vw - 244px); }
+  #hud-captions #verse :is(#subtitle,#classic) { font-size: calc(20px * var(--ui-font-scale)); letter-spacing: .06em; }
+  #hud-captions #verse #plain { font-size: calc(13px * var(--ui-font-scale)); letter-spacing: .04em; }
+  #hud-captions #talk { padding: 12px 16px; }
+  #hud-captions #talk-line { font-size: calc(14px * var(--ui-font-scale)); }
+  #hud-captions #talk.has-replies { max-height: 66dvh; }
+  body.talk-replies-open #hud-captions { max-width: calc(100vw - 24px); bottom: var(--hud-base); }
+  body.talk-replies-open :is(#hud-footer,#ui-toggle,#hud-atlas) { display: none; }
+  #hud-captions::before { inset: -20% -21%; }
+  #hud-almanac #sky button { min-height: 40px; }
+}
+@media (max-width: 620px) {
+  #chapter-number, #season-sign .ink-symbol { display: none; }
+  #hud-almanac #almanac-toggle { display: grid; grid-template-columns: auto 40px; gap: 0 6px; text-align: right; }
+  #hour-sign { grid-row: 1; }
+  #almanac-toggle .hour-dial { grid-column: 2; grid-row: 1 / span 2; }
+  #almanac-toggle::after { display: none; }
+  #hud-atlas { --sheet: 84px; top: calc(var(--hud-top) + 55px); bottom: auto; }
+  #hud-notices { top: var(--hud-notice-top, calc(var(--hud-top) + 112px)); width: calc(100vw - 152px); left: 12px; transform: none; }
+  #hud-captions { max-width: calc(100vw - 28px); }
+  #atlas-fold { font-size: 15px; padding-inline: 1px; gap: 3px; }
+  #atlas-fold .ink-symbol { display: none; }
+  #hud-captions #verse { padding: 2px; }
+  body.god-flight #hint { display: none; }
+  body #hud-footer #view { flex-wrap: nowrap; }
+  body #view #view-switch, body #view #view-fly { padding-inline: 5px; }
+  body.god-flight #view #view-switch { font-size: 0; gap: 0; }
+  #hud-books #quest-tracker button { min-height: 38px; }
+}
+@media (max-width: 359px) {
+  #chapter-name { font-size: 17px; }
+  #hud-ink #hud-books { padding-inline: 10px; }
+  #hud-books #hud-top-dock > button[id] { font-size: 13px; }
+}
+body.touch-active #hud-footer { left: calc(var(--hud-left) + 40px); top: calc(var(--hud-top) + 50px); bottom: auto; max-width: none; }
+/* 触屏顶栏：帧率另起一行，飞览海拔也独立成行，避免挤进右上的小图。 */
+body.touch-active #hud-footer { z-index: 19; }
+body.touch-active .hud-footer__meta { flex-direction: column; align-items: flex-start; gap: 6px; }
+body.touch-active #fps { margin-top: 0; }
+body.touch-active #view #view-alt {
+  position: absolute; left: 0; top: calc(100% + 4px); margin: 0; padding: 0;
+  font-size: 11px; line-height: 1.35; letter-spacing: .04em; white-space: nowrap;
+  color: var(--ivory); background: none; border: 0; pointer-events: none;
+  text-shadow: 0 1px 3px #081e1cd6, 0 0 8px #081e1c99;
+}
+body.touch-active.god-flight #view #view-switch { font-size: 0; gap: 0; }
+body.touch-active.god-flight #view #view-switch #view-name { display: none; }
+body.touch-active.god-flight #fps { margin-top: 24px; }
+body.touch-active:not(.ui-hidden) #ui-toggle { left: var(--hud-left); top: calc(var(--hud-top) + 50px); bottom: auto; }
+body.touch-active #hud-footer #view { gap: 0; padding: 0; }
+body.touch-active #view :is(#view-switch,#view-fly) { font-size: 12px; gap: 4px; padding-inline: 5px; }
+body.touch-active #hud-atlas { top: calc(var(--hud-top) + 56px); bottom: auto; --sheet: 88px; }
+body.touch-active #hud-captions { bottom: var(--hud-controls-top,160px); max-width: min(680px,calc(100vw - 32px)); }
+body.touch-active:has(#touch-pentatonic:not([hidden])) #hud-captions { bottom: calc(var(--hud-controls-top,160px) + 56px); }
+body.touch-active.talk-replies-open #hud-captions { bottom: var(--hud-base); }
+body.touch-active #hud-captions .talk-reply { min-height: 42px; }
+body.touch-active #hud-captions #talk { max-height: 45dvh; }
+body.touch-active #hud-captions #talk.has-replies { max-height: 66dvh; }
+body.touch-active #hud-books #quest-tracker:not(.is-collapsed) .qtrack__body { display: block; }
+body.hud-reading :is(#hud-footer,#ui-toggle,#hud-atlas) { visibility: hidden; }
+@media (max-height: 500px) and (min-width: 521px) {
+  body.touch-active:not(.talk-replies-open) #hud-captions { bottom: var(--hud-base); max-width: calc(100vw - 334px); }
+  body.touch-active #hud-atlas { --sheet: 70px; }
+  #hud-notices { top: var(--hud-top); width: calc(100vw - 414px); left: 50%; transform: translateX(-50%); }
+  #hud-notices > div[id] { font-size: 12px; }
+  #hud-captions #verse :is(#subtitle,#classic) { font-size: calc(18px * var(--ui-font-scale)); }
+  #hud-captions #verse #plain { font-size: calc(12px * var(--ui-font-scale)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  body :is(.hud-edge,.ink-leaf,#minimap,#ui-toggle,#view,#reticle,#hud-captions,#touch-stick,#touch-actions),
+  .hud-sign::after, #atlas-fold::after { animation: none !important; transition: none !important; }
+}

@@ -338,7 +338,7 @@ export function attachGroundSurface(field, initial = {}) {
   }
 
   function register(layers = {}) {
-    const { world, village, props, exterior, leisureGrove, oxPlowing, qianmoPaths, valleyBorderlands, outerWilds, deepHollows, wulingOutskirts } = layers;
+    const { world, village, props, exterior, leisureGrove, oxPlowing, qianmoPaths, villageRoutes, valleyBorderlands, outerWilds, deepHollows, wulingOutskirts } = layers;
 
     if (world?.village?.road?.points) {
       addOnce('village-road', () => {
@@ -577,6 +577,24 @@ export function attachGroundSurface(field, initial = {}) {
             minZ: c.z - rad,
             maxZ: c.z + rad
           });
+        }
+      });
+    }
+
+    if (villageRoutes?.layout?.enabled) {
+      addOnce('village-routes', () => {
+        for (const r of villageRoutes.layout.routes || []) {
+          const entry = buildRibbonEntry(r.points, {
+            halfWidth: (r.width || 1.24) * 0.5,
+            vergeWidth: r.tier === 'alley' ? 0.24 : 0.28,
+            lift: 0.018,
+            camber: r.kind === 'flagstone' ? 0.010 : 0.015,
+            sampleStep: r.tier === 'alley' ? 0.95 : 1.45,
+            smoothPasses: 1,
+            useHighTread: true,
+            material: r.kind === 'flagstone' ? 'stone' : 'dirt'
+          });
+          if (entry) ribbons.push(entry);
         }
       });
     }

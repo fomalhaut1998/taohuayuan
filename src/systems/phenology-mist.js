@@ -192,6 +192,7 @@ export function createPhenologySystem(options = {}) {
     reeds,
     scatter,
     pondLife,
+    qinHanHomestead,
     qinHanCompletion,
     valleyBorderlands: vbOpt,
     leisureGrove,
@@ -203,6 +204,9 @@ export function createPhenologySystem(options = {}) {
     villageLife,
     exterior,
     qianmoPaths,
+    villageRoutes,
+    seasonalFauna,
+    mountainVillageFauna,
     inkAtmosphere,
     floraWind,
     outerWilds,
@@ -261,6 +265,8 @@ export function createPhenologySystem(options = {}) {
   const villageSpurSnap = { geo: null, colors: null };
   const laneStoneSnap = { mesh: null, colors: null };
   const qianmoGroundSnap = { geo: null, colors: null };
+  const villageRoutesGroundSnap = { geo: null, colors: null };
+  const villageRoutesSolidSnap = { geo: null, colors: null };
   const hinterlandRoadSnap = { geo: null, colors: null };
   const exteriorRoadSnap = { geo: null, colors: null };
   const propsSnap = { geo: null, colors: null };
@@ -526,6 +532,10 @@ export function createPhenologySystem(options = {}) {
     }
     const qg = snapshotGeo(qianmoPaths?.groundMesh || qianmoPaths?.group?.getObjectByName?.('qianmo-paths-ground'));
     if (qg) { qianmoGroundSnap.geo = qg.geo; qianmoGroundSnap.colors = qg.colors; }
+    const vrg = snapshotGeo(villageRoutes?.groundMesh || villageRoutes?.group?.getObjectByName?.('village-routes-ground'));
+    if (vrg) { villageRoutesGroundSnap.geo = vrg.geo; villageRoutesGroundSnap.colors = vrg.colors; }
+    const vrs = snapshotGeo(villageRoutes?.solidMesh || villageRoutes?.group?.getObjectByName?.('village-routes-solid'));
+    if (vrs) { villageRoutesSolidSnap.geo = vrs.geo; villageRoutesSolidSnap.colors = vrs.colors; }
     const hr = snapshotGeo(smoothHinterlandPaths || hinterland?.group?.getObjectByName?.('hinterland-paths-smooth'));
     if (hr) { hinterlandRoadSnap.geo = hr.geo; hinterlandRoadSnap.colors = hr.colors; }
     const er = snapshotGeo(exterior?.group?.getObjectByName?.('exterior-exploration-ground'));
@@ -736,7 +746,7 @@ export function createPhenologySystem(options = {}) {
   const _dressCol = new THREE.Color();
   let dressingRoadMap = null;
   function buildDressingRoadMap() {
-    const snaps = [villageRoadSnap, villageSpurSnap, qianmoGroundSnap, hinterlandRoadSnap, exteriorRoadSnap]
+    const snaps = [villageRoadSnap, villageSpurSnap, qianmoGroundSnap, villageRoutesGroundSnap, hinterlandRoadSnap, exteriorRoadSnap]
       .filter((s) => s.geo?.attributes?.position?.array && s.geo?.attributes?.color?.array);
     if (!snaps.length) return null;
     const cell = 1.5;
@@ -875,6 +885,14 @@ export function createPhenologySystem(options = {}) {
     if (qianmoGroundSnap.geo && qianmoGroundSnap.colors) {
       qianmoGroundSnap.geo.attributes.color.array.set(qianmoGroundSnap.colors);
       qianmoGroundSnap.geo.attributes.color.needsUpdate = true;
+    }
+    if (villageRoutesGroundSnap.geo && villageRoutesGroundSnap.colors) {
+      villageRoutesGroundSnap.geo.attributes.color.array.set(villageRoutesGroundSnap.colors);
+      villageRoutesGroundSnap.geo.attributes.color.needsUpdate = true;
+    }
+    if (villageRoutesSolidSnap.geo && villageRoutesSolidSnap.colors) {
+      villageRoutesSolidSnap.geo.attributes.color.array.set(villageRoutesSolidSnap.colors);
+      villageRoutesSolidSnap.geo.attributes.color.needsUpdate = true;
     }
     if (hinterlandRoadSnap.geo && hinterlandRoadSnap.colors) {
       hinterlandRoadSnap.geo.attributes.color.array.set(hinterlandRoadSnap.colors);
@@ -1093,6 +1111,30 @@ export function createPhenologySystem(options = {}) {
     applySeasonalRoadVertexColors(villageRoadSnap, id, { strongTracks: true });
     applySeasonalRoadVertexColors(villageSpurSnap, id, { strongTracks: false });
     applySeasonalRoadVertexColors(qianmoGroundSnap, id, { strongTracks: true });
+    applySeasonalRoadVertexColors(villageRoutesGroundSnap, id, { strongTracks: false });
+    if (villageRoutesSolidSnap.geo && villageRoutesSolidSnap.colors) {
+      const dst = villageRoutesSolidSnap.geo.attributes.color.array;
+      const src = villageRoutesSolidSnap.colors;
+      const nor = villageRoutesSolidSnap.geo.attributes.normal?.array;
+      for (let i = 0; i < src.length; i += 3) {
+        if (id === 'winter') {
+          const up = nor ? clamp(nor[i + 1], 0.12, 1) : 0.7;
+          const sf = 0.58 * up;
+          dst[i] = lerp(src[i], SNOW_GROUND.r, sf);
+          dst[i + 1] = lerp(src[i + 1], SNOW_GROUND.g, sf);
+          dst[i + 2] = lerp(src[i + 2], SNOW_GROUND.b, sf);
+        } else if (id === 'autumn') {
+          dst[i] = clamp(src[i] * 1.05, 0, 1);
+          dst[i + 1] = clamp(src[i + 1] * 0.96, 0, 1);
+          dst[i + 2] = clamp(src[i + 2] * 0.88, 0, 1);
+        } else {
+          dst[i] = clamp(src[i] * 0.94, 0, 1);
+          dst[i + 1] = clamp(src[i + 1] * 1.04, 0, 1);
+          dst[i + 2] = clamp(src[i + 2] * 0.95, 0, 1);
+        }
+      }
+      villageRoutesSolidSnap.geo.attributes.color.needsUpdate = true;
+    }
     applySeasonalRoadVertexColors(hinterlandRoadSnap, id, { strongTracks: false });
     applySeasonalRoadVertexColors(exteriorRoadSnap, id, { strongTracks: false });
 
@@ -2010,6 +2052,10 @@ export function createPhenologySystem(options = {}) {
     wulingOutskirts?.setPhenology?.(id);
     oxPlowing?.setPhenology?.(id);
     seasonalCycle?.setPhenology?.(id);
+    seasonalFauna?.setPhenology?.(id);
+    mountainVillageFauna?.setPhenology?.(id);
+    qinHanHomestead?.setPhenology?.(id);
+    pondLife?.setPhenology?.(id);
 
     if (id === 'spring') {
       restoreAllToSpring();

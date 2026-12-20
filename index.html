@@ -597,7 +597,7 @@
             <span class="cover-oss-repo">fomalhaut1998/taohuayuan</span>
           </a>
           <span class="cover-oss-sep" aria-hidden="true"></span>
-          <a class="cover-oss-ver" id="cover-version-link" href="https://github.com/fomalhaut1998/taohuayuan/releases" target="_blank" rel="noopener noreferrer" title="查看版本发布记录"><span data-app-version>v1.2.1</span></a>
+          <a class="cover-oss-ver" id="cover-version-link" href="https://github.com/fomalhaut1998/taohuayuan/releases" target="_blank" rel="noopener noreferrer" title="查看版本发布记录"><span data-app-version>v1.2.2</span></a>
           <span class="cover-oss-dot" aria-hidden="true">·</span>
           <a class="cover-oss-lic" href="https://github.com/fomalhaut1998/taohuayuan/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" title="查看 MIT 开源许可">MIT</a>
         </div>
@@ -677,7 +677,7 @@
           <button id="epilogue-replay" class="ink-btn ink-btn--primary" type="button">重开行迹 · 再访桃源 <span>2</span></button>
         </div>
         <div class="ink-epilogue-colophon">
-          <span>桃花源记 <span data-app-version>v1.2.1</span> · MIT 开源项目</span>
+          <span>桃花源记 <span data-app-version>v1.2.2</span> · MIT 开源项目</span>
           <a id="epilogue-repo-link" href="https://github.com/fomalhaut1998/taohuayuan" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
         </div>
       </div>
@@ -685,35 +685,65 @@
   </div>
   <div id="gloom"></div>
 
-  <div id="subtitle" class="subtitle" aria-live="polite"></div>
-  <div id="classic" class="classic" aria-live="polite"></div>
-  <div id="plain" class="plain" aria-live="polite"></div>
-
-
-
   <div id="reticle" aria-hidden="true"></div>
-  <div id="prompt" aria-hidden="true"><span class="key">E</span><span id="prompt-text">近观</span></div>
   <div id="observe" class="observe" aria-live="polite"></div>
-  <div id="mystery-note" role="status" aria-live="polite" aria-atomic="true"></div>
-  <div id="talk" aria-live="polite">
-    <div id="talk-who"></div>
-    <div id="talk-line"></div>
+  <div id="hud-captions">
+    <div id="verse" aria-live="polite" aria-atomic="true">
+      <div id="subtitle" class="subtitle"></div>
+      <div id="classic" class="classic"></div>
+      <div id="plain" class="plain"></div>
+    </div>
+    <div id="talk" aria-live="polite">
+      <div id="talk-who"></div>
+      <div id="talk-line"></div>
+    </div>
+    <div id="mystery-note" role="status" aria-live="polite" aria-atomic="true"></div>
+    <div id="entry-welcome-guide" class="entry-welcome-guide" role="status" aria-live="polite" hidden>
+      <span class="entry-welcome-dot" aria-hidden="true"></span>
+      <span id="entry-welcome-text">轻点画面环顾溪山 · W/S 撑篙 · E 舍船登岸</span>
+    </div>
+    <div id="onboarding-toast" class="onboarding-toast" role="status" aria-live="polite" hidden>
+      <span class="entry-welcome-dot" aria-hidden="true"></span>
+      <span id="onboarding-toast-text"></span>
+    </div>
+    <div id="quiet-notice" class="quiet-notice" aria-live="polite"></div>
+    <button id="quiet-exit" class="quiet-exit" type="button" hidden>离开静听</button>
+    <button id="prompt" type="button" aria-keyshortcuts="E"><span class="key">E</span><span id="prompt-text">近观</span></button>
   </div>
 
-  <div id="minimap" class="minimap" title="M 展开舆图">
-    <canvas id="minimap-canvas"></canvas>
-    <div class="minimap__cap"><span id="minimap-region">武陵溪</span><span class="minimap__key">M 舆图</span></div>
+  <div id="hud-atlas" class="hud-edge">
+    <button id="minimap" class="minimap" type="button" aria-keyshortcuts="M" aria-label="展开舆图" title="M 展开舆图 · 点左上角切换朝向">
+      <canvas id="minimap-canvas"></canvas>
+    </button>
+    <button id="atlas-fold" type="button" aria-controls="minimap" aria-expanded="true" title="收起小图">
+      <span id="minimap-region">武陵溪</span>
+    </button>
   </div>
 
-  <div id="sky" class="sky" aria-live="polite">
-    <div class="sky__modern" id="sky-modern-time">公元386年04月06日 09时30分</div>
-    <div class="sky__row" id="sky-time-row"><span class="sky__k">天时</span><span class="sky__v" id="sky-time">昼</span><span class="key">T</span></div>
-    <div class="sky__row" id="sky-weather-row"><span class="sky__k">天气</span><span class="sky__v" id="sky-weather">晴</span><span class="key">R</span></div>
+  <div id="hud-almanac" class="hud-edge">
+    <button id="almanac-toggle" class="hud-sign" type="button" aria-expanded="false" aria-controls="sky" title="时令与雅音">
+      <span id="season-sign"></span><span id="hour-sign"></span>
+      <svg viewBox="0 0 54 54" class="hour-dial" aria-hidden="true">
+        <circle cx="27" cy="27" r="23" stroke-dasharray="1.3 4.72"/>
+        <path d="M9 34a19 19 0 1 1 36 0M3 35h17l3-3h9l2 3h12M12 39h16m4 0h8"/>
+        <path class="dial-moon" d="M33 28a9 9 0 0 1-9-13 9 9 0 1 0 9 13Z"/>
+        <circle class="dial-sun" cx="27" cy="22" r="6.5"/>
+        <path class="dial-cloud" d="M11 28h8a4 4 0 0 1 5-4 6 6 0 0 1 11 1h2a3 3 0 0 1 0 6h-8"/>
+      </svg>
+    </button>
+    <div id="sky" class="sky ink-leaf" hidden>
+      <button type="button" class="sky__modern" id="sky-modern-time">公元386年04月06日 09时30分</button>
+      <button type="button" class="sky__row" id="sky-time-row" aria-keyshortcuts="T"><span class="sky__k">天时</span><span class="sky__v" id="sky-time">昼</span><span class="key">T</span></button>
+      <button type="button" class="sky__row" id="sky-weather-row" aria-keyshortcuts="R"><span class="sky__k">天气</span><span class="sky__v" id="sky-weather">晴</span><span class="key">R</span></button>
+      <button type="button" class="sky__row" id="sky-phenology-row" aria-keyshortcuts="K"><span class="sky__k">物候</span><span class="sky__v" id="sky-phenology">春深</span><span class="key">K</span></button>
+      <button type="button" class="sky__row" id="sky-audio-row" aria-keyshortcuts="N"><span class="sky__k">雅音</span><span class="sky__v" id="sky-audio">轻音</span><span class="key">N</span></button>
+    </div>
   </div>
 
-  <div id="sky-toast" class="sky-toast" aria-live="polite"></div>
-
-  <div id="toast" class="toast" aria-live="polite"><span class="toast__k" id="toast-k">已至</span><span id="toast-name"></span></div>
+  <div id="hud-notices">
+    <div id="sky-toast" class="sky-toast" aria-live="polite"></div>
+    <div id="toast" class="toast" aria-live="polite"><span class="toast__k" id="toast-k">已至</span><span id="toast-name"></span></div>
+  </div>
 
   <div id="map" class="map" aria-hidden="true">
     <div class="map__inner">
@@ -741,9 +771,24 @@
     </div>
   </div>
 
-  <nav id="hud-top-dock" class="hud-top-dock" aria-label="卷册与功能入口">
-    <button id="journal-open" class="journal-open" type="button" aria-keyshortcuts="J">游记 <span>J</span></button>
-  </nav>
+  <div id="hud-ink" class="hud-edge">
+    <button id="books-toggle" class="hud-sign" type="button" aria-expanded="false" aria-controls="hud-books" title="展开卷册与指引">
+      <svg class="chapter-seal" viewBox="0 0 48 48" aria-hidden="true">
+        <path fill="#a33728" d="M3 3 19 2l5 1 20-1 2 3-1 18 1 4-1 17-14 2-16-1-11 1-2-5 1-15-1-11Z"/>
+        <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <path stroke-width="1.2" d="m7 6 34-.5.5 12-.6 18 .4 5-23 .6L6 41l.4-20L6 6"/>
+          <path stroke-width="2" d="M10 27q5-2 9-14l7 13m-3-7 5-7q5 12 10 14M10 31q6-3 14 0t14 0m-22 4q4-2 9 0t8 1"/>
+          <circle cx="35" cy="14" r="2.4" fill="currentColor"/>
+        </g>
+      </svg>
+      <span id="chapter-number">第一幕</span><span id="chapter-name">缘溪行</span>
+    </button>
+    <div id="hud-books" class="ink-leaf" hidden>
+      <nav id="hud-top-dock" class="hud-top-dock" aria-label="卷册与功能入口">
+        <button id="journal-open" class="journal-open" type="button" aria-keyshortcuts="J">游记 <span>J</span></button>
+      </nav>
+    </div>
+  </div>
   <dialog id="journal" class="journal" aria-labelledby="journal-title">
     <header class="journal__head"><div><p class="journal__eyebrow">桃源 · 行迹</p><h2 id="journal-title">游记</h2></div><button id="journal-close" type="button" aria-label="关闭游记">合</button></header>
     <p class="journal__intro">山水有迹，偶遇成篇。记录仅保存在此浏览器中。</p>
@@ -772,21 +817,11 @@
   </dialog>
 
 
-  <div id="entry-welcome-guide" class="entry-welcome-guide" role="status" aria-live="polite" hidden>
-    <span class="entry-welcome-dot" aria-hidden="true"></span>
-    <span id="entry-welcome-text">轻点画面环顾溪山 · W/S 撑篙 · E 舍船登岸</span>
-  </div>
-  <div id="onboarding-toast" class="onboarding-toast" role="status" aria-live="polite" hidden>
-    <span class="entry-welcome-dot" aria-hidden="true"></span>
-    <span id="onboarding-toast-text"></span>
-  </div>
-  <div id="quiet-notice" class="quiet-notice" aria-live="polite"></div>
-  <button id="quiet-exit" class="quiet-exit" type="button" hidden>离开静听</button>
-  <button id="ui-toggle" class="ui-toggle" type="button" aria-pressed="false" aria-keyshortcuts="H">隐界面 <span>H</span></button>
+  <button id="ui-toggle" class="ui-toggle" type="button" aria-pressed="false" aria-keyshortcuts="H" aria-label="隐界面" title="隐界面 (H)"></button>
   <div id="hud-footer">
     <div class="hud-footer__meta">
       <div id="view" class="view view--third" aria-live="polite">
-        <span class="view__k">视角</span><span id="view-name">第三人称</span><span class="view__key">V</span>
+        <button id="view-switch" type="button" aria-keyshortcuts="V" title="切换视角 (V)"><span id="view-name">第三人称</span><span class="view__key">V</span></button>
       </div>
       <div id="fps" class="fps" aria-hidden="true" hidden><b id="fps-num">--</b><span class="fps__u">fps</span></div>
     </div>

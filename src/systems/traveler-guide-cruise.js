@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import { isModalBusy as sharedIsModalBusy } from './modal-state.js';
 import { PROJECT_META } from './project-meta.js';
 
-const SERIF = '"Songti SC", "STSong", "SimSun", "Noto Serif SC", serif';
 const STYLE_ID = 'traveler-guide-cruise-styles';
 
 const GUIDE_CSS = `
@@ -13,7 +12,7 @@ const GUIDE_CSS = `
   top: 18px;
   z-index: 8;
   padding: 8px 12px;
-  font-family: ${SERIF};
+  font-family: var(--font-serif);
   font-size: 13px;
   line-height: normal;
   letter-spacing: .16em;
@@ -79,7 +78,7 @@ body:has(#veil.ink-epilogue) #guide-open {
   background: #f3ebda;
   border: 1px solid #a99a81;
   box-shadow: 0 20px 76px rgba(23, 26, 24, .54);
-  font-family: ${SERIF};
+  font-family: var(--font-serif);
   scrollbar-width: thin;
   scrollbar-color: rgba(128, 112, 88, 0.44) transparent;
 }
@@ -225,7 +224,7 @@ body:has(#veil.ink-epilogue) #guide-open {
   transform: translateX(-50%);
   z-index: 12;
   padding: 8px 18px;
-  font-family: ${SERIF};
+  font-family: var(--font-serif);
   font-size: 13px;
   letter-spacing: .18em;
   color: #2b251f;
@@ -241,7 +240,7 @@ body:has(#veil.ink-epilogue) #guide-open {
   bottom: max(24px, env(safe-area-inset-bottom, 0px) + 16px);
   z-index: 12;
   padding: 8px 14px;
-  font-family: ${SERIF};
+  font-family: var(--font-serif);
   font-size: 13px;
   letter-spacing: .16em;
   color: #faf3e4;

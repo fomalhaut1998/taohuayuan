@@ -33,6 +33,27 @@ export function createDiscovery(options = {}) {
   }
   let cachedRect = null;
   function invalidateRect() { cachedRect = null; }
+  let hudSafeTop = -1, hudSafeTopAt = -1e9;
+  // 触屏上方的 HUD 叠成两层（题签/小图/视角条），浮签必须让出实际占用高度。
+  function touchHudTopPad(fallback) {
+    const now = Date.now();
+    if (now - hudSafeTopAt < 450) return hudSafeTop > 0 ? hudSafeTop : fallback;
+    hudSafeTopAt = now;
+    let bottom = 0;
+    const viewportH = typeof window !== 'undefined' ? window.innerHeight || 0 : 0;
+    for (const id of ['hud-ink', 'hud-almanac', 'hud-atlas', 'hud-footer', 'ui-toggle']) {
+      const el = document.getElementById?.(id);
+      if (!el || el.hidden) continue;
+      const r = el.getBoundingClientRect?.();
+      if (!r || r.width <= 0 || r.height <= 0) continue;
+      const cs = typeof window !== 'undefined' ? window.getComputedStyle?.(el) : null;
+      if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) continue;
+      if (viewportH && r.top >= viewportH * 0.55) continue;
+      if (r.bottom > bottom) bottom = r.bottom;
+    }
+    hudSafeTop = bottom > 0 ? Math.ceil(bottom + 64) : -1;
+    return hudSafeTop > 0 ? hudSafeTop : fallback;
+  }
   function getCanvasRect() {
     if (cachedRect) return cachedRect;
     cachedRect = canvas?.getBoundingClientRect?.() || { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
@@ -85,7 +106,7 @@ export function createDiscovery(options = {}) {
     let y = rect.top + (-projected.y * .5 + .5) * rect.height;
     if (rect.width > 120 && rect.height > 260) {
       const isTouch = Boolean(document.body?.classList?.contains?.('touch-active'));
-      const topPad = isTouch ? (rect.height <= 500 ? 96 : 186) : 84;
+      const topPad = isTouch ? touchHudTopPad(rect.height <= 500 ? 96 : 186) : 84;
       const botPad = isTouch ? (rect.height <= 500 ? 108 : 162) : 96;
       const sidePad = isTouch ? 54 : 68;
       x = Math.max(rect.left + sidePad, Math.min(rect.left + rect.width - sidePad, x));

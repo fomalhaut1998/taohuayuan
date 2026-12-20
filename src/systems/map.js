@@ -3,13 +3,13 @@
 import { projectionFor, paintBase, rgba } from './mapdraw.js';
 import { MAP_TIME_ANCHORS, createMapTimeTheme, mixMapColor } from './map-time-theme.js';
 import { isModalBusy, isEditableTarget } from './modal-state.js';
+import { fontStack } from './ui-fonts.js';
 import mapExpansion from '../data/map-expansion.json' with { type: 'json' };
 import wildsEasterEggsCfg from '../data/wilds-easter-eggs.json' with { type: 'json' };
 
 const TAU = Math.PI * 2;
 const HANZI = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
 const DIRS = ['北', '东北', '东', '东南', '南', '西南', '西', '西北'];
-const FONT = '"Songti SC","STSong","SimSun","Noto Serif SC",serif';
 const MAP_STORAGE_KEY = 'taohua.map.v1';
 
 function clamp(v, a, b) {
@@ -1048,7 +1048,7 @@ export function createMap(cfg, world, src) {
         const ty = p.py(32, -142);
         if (tx > 30 && tx < W - 30 && ty > 40 && ty < H - 40) {
           const chars = ['山', '岚', '复', '锁'];
-          g.font = '15px ' + FONT;
+          g.font = '15px ' + fontStack();
           g.textAlign = 'center';
           g.textBaseline = 'middle';
           g.fillStyle = rgba(pal.ink, 0.42);
@@ -1225,7 +1225,7 @@ export function createMap(cfg, world, src) {
         ctx.stroke();
       }
       // 次级题名（保持 globalAlpha === 1，透明度写在 fillStyle 中）
-      ctx.font = '11px ' + FONT;
+      ctx.font = '11px ' + fontStack();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineWidth = 3.4;
@@ -1242,7 +1242,7 @@ export function createMap(cfg, world, src) {
     }
     if (mountainLabels.length) {
       const mFade = clamp((state.zoom - semanticThreshold) * 1.35 + 0.24, 0.22, 0.64);
-      ctx.font = '500 12px ' + FONT;
+      ctx.font = '500 12px ' + fontStack();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineWidth = 3.6;
@@ -1287,7 +1287,7 @@ export function createMap(cfg, world, src) {
     }
     const sealed = Boolean(act3 && act3.caveSealed);
     ctx.save();
-    ctx.font = '9px ' + FONT;
+    ctx.font = '9px ' + fontStack();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (let i = 0; i < saved.length; i++) {
@@ -1387,7 +1387,7 @@ export function createMap(cfg, world, src) {
       ctx.lineWidth = (isHover || isDest) ? 1.5 : 1.2;
       ctx.strokeRect(sx - half, sy - half, half * 2, half * 2);
       ctx.textAlign = 'center';
-      ctx.font = (p.w < 580 ? '600 7.5px ' : '600 8.5px ') + FONT;
+      ctx.font = (p.w < 580 ? '600 7.5px ' : '600 8.5px ') + fontStack();
       ctx.fillStyle = pal.seal;
       ctx.fillText(m.glyph, sx, sy + 0.5);
       // 雅致朱笔小注
@@ -1395,7 +1395,7 @@ export function createMap(cfg, world, src) {
       const lx = clamp(sx + m.dx, 12, Math.max(12, p.w - 12 - estW));
       const ly = clamp(sy + m.dy, 14, Math.max(14, p.h - 14));
       ctx.textAlign = 'left';
-      ctx.font = (p.w < 580 ? '9.5px ' : '10.5px ') + FONT;
+      ctx.font = (p.w < 580 ? '9.5px ' : '10.5px ') + fontStack();
       ctx.lineWidth = 3.2;
       ctx.strokeStyle = rgba(pal.paper, 0.92);
       ctx.strokeText(m.label, lx, ly);
@@ -1422,7 +1422,7 @@ export function createMap(cfg, world, src) {
     ctx.globalAlpha = 1;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = (compact ? '600 7.5px ' : '600 8.5px ') + FONT;
+    ctx.font = (compact ? '600 7.5px ' : '600 8.5px ') + fontStack();
     for (let i = 0; i < eggs.length; i++) {
       const site = eggs[i];
       if (!site || !Number.isFinite(site.x) || !Number.isFinite(site.z)) continue;
@@ -1497,7 +1497,7 @@ export function createMap(cfg, world, src) {
     ctx.globalAlpha = 1;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = (compact ? '600 7.5px ' : '600 8.5px ') + FONT;
+    ctx.font = (compact ? '600 7.5px ' : '600 8.5px ') + fontStack();
     for (let i = 0; i < marks.length; i++) {
       const m = marks[i];
       if (!m || !Number.isFinite(m.x) || !Number.isFinite(m.z)) continue;
@@ -1584,7 +1584,7 @@ export function createMap(cfg, world, src) {
     ctx.strokeStyle = rgba(pal.seal, 0.92);
     ctx.lineWidth = 1.3;
     ctx.strokeRect(sx - 6, sy - 6, 12, 12);
-    ctx.font = '600 9px ' + FONT;
+    ctx.font = '600 9px ' + fontStack();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = pal.seal;
@@ -1652,7 +1652,7 @@ export function createMap(cfg, world, src) {
         ctx.stroke();
         // 序号：上一项绘制地名会改变对齐方式。
         ctx.textAlign = 'center';
-        ctx.font = (compact ? (poi.scenic ? '600 7.5px ' : '600 8px ') : (poi.scenic ? '600 8px ' : '600 9px ')) + FONT;
+        ctx.font = (compact ? (poi.scenic ? '600 7.5px ' : '600 8px ') : (poi.scenic ? '600 8px ' : '600 9px ')) + fontStack();
         ctx.fillStyle = visited ? pal.paper : pal.ink;
         ctx.fillText(badgeNumeral(i + 1), x, y + 0.5);
       }
@@ -1693,7 +1693,7 @@ export function createMap(cfg, world, src) {
     for (let k = 0; k < labelQueue.length; k++) {
       const item = labelQueue[k];
       const { poi, x, y, r, isDest, isHover } = item;
-      const fontStr = (compact ? (poi.scenic ? '10.5px ' : '11.5px ') : (poi.scenic ? '12px ' : '13px ')) + FONT;
+      const fontStr = (compact ? (poi.scenic ? '10.5px ' : '11.5px ') : (poi.scenic ? '12px ' : '13px ')) + fontStack();
       ctx.font = fontStr;
       const measuredW = typeof ctx.measureText === 'function' ? ctx.measureText(poi.name)?.width : 0;
       const tw = (Number.isFinite(measuredW) && measuredW > 0) ? measuredW : poi.name.length * (compact ? 11 : 12.5);
@@ -1840,7 +1840,7 @@ export function createMap(cfg, world, src) {
     ctx.lineTo(-5.5, -3.2);
     ctx.closePath();
     ctx.fill();
-    ctx.font = '9px ' + FONT;
+    ctx.font = '9px ' + fontStack();
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
     ctx.fillText('北', -16, 0);
@@ -1867,7 +1867,7 @@ export function createMap(cfg, world, src) {
     ctx.lineWidth = 0.7;
     ctx.strokeRect(x + inset, y + inset, s - inset * 2, s - inset * 2);
     ctx.fillStyle = mixMapColor(pal.seal, pal.ink, 0.12);
-    ctx.font = (compact ? '7.5px ' : '9px ') + FONT;
+    ctx.font = (compact ? '7.5px ' : '9px ') + fontStack();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('桃', x + p1, y + p1);
@@ -1896,7 +1896,7 @@ export function createMap(cfg, world, src) {
     drawSeal(compact ? 12 : 16, compact ? H - 34 : H - 48, compact);
     if (!(compact && state.valleyUnveiled && state.zoom < 1.35)) {
       ctx.save();
-      ctx.font = (compact ? '9.5px ' : '11px ') + FONT;
+      ctx.font = (compact ? '9.5px ' : '11px ') + fontStack();
       ctx.fillStyle = pal.ink;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
@@ -2224,7 +2224,7 @@ export function createMap(cfg, world, src) {
       g.fill();
       g.restore();
     }
-    g.font = '8px ' + FONT;
+    g.font = '8px ' + fontStack();
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillStyle = pal.ink;

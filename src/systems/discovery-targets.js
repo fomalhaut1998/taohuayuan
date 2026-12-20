@@ -11,7 +11,7 @@ const PROPS = { well: ['well', .65], mill: ['stone-mill', .6], woodpile: ['woodp
 
 // Every descriptor comes from a generator's successful-placement output, never its config candidate list.
 export function collectDiscoveryTargets(options = {}) {
-  const { field, flora, village, hinterland, villageLife, props, boats, cliff, riverSpine, fauna, habitatDetails, pondLife, waterworks, leisureGrove, qinHanHomestead, world } = options;
+  const { field, flora, village, hinterland, villageLife, props, boats, cliff, riverSpine, fauna, habitatDetails, pondLife, waterworks, leisureGrove, qinHanHomestead, seasonalFauna, mountainVillageFauna, villageRoutes, world } = options;
   const targets = [];
   const ground = (x, z) => field && typeof field.sample === 'function' ? field.sample(x, z) : NaN;
   function add(id, x, y, z, range = 7, source = '', extra = {}) {
@@ -68,7 +68,7 @@ export function collectDiscoveryTargets(options = {}) {
   for (const p of habitatDetails?.targets || []) add(p.id, p.x, p.y, p.z, p.range || 6, 'habitat');
   // Round six generators expose only their successful visible placements, never config guesses.
   const seenRefs = new Set();
-  for (const [scene, source] of [[pondLife, 'pond-life'], [waterworks, 'waterworks'], [leisureGrove, 'leisure-grove'], [qinHanHomestead, 'qin-han-homestead']]) {
+  for (const [scene, source] of [[pondLife, 'pond-life'], [waterworks, 'waterworks'], [leisureGrove, 'leisure-grove'], [qinHanHomestead, 'qin-han-homestead'], [seasonalFauna, 'seasonal-fauna'], [mountainVillageFauna, 'mountain-village-fauna'], [villageRoutes, 'village-routes']]) {
     for (const p of scene?.targets || []) {
       if (seenRefs.has(p)) continue;
       seenRefs.add(p);
